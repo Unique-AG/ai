@@ -7,6 +7,7 @@ from unique_search_proxy_core.agent_engines import AgentEngineType
 from unique_search_proxy_core.search_engines import SearchEngineType
 
 from unique_web_search.services.search_engine import (
+    AwsSearchConfig,
     BingSearchConfig,
     BraveSearchConfig,
     CustomAPIConfig,
@@ -23,6 +24,7 @@ _EXPECTED_CONFIG_BASES: dict[
     type,
 ] = {
     SearchEngineType.GOOGLE: GoogleConfig,
+    SearchEngineType.AWS: AwsSearchConfig,
     SearchEngineType.BRAVE: BraveSearchConfig,
     SearchEngineType.PERPLEXITY: PerplexitySearchConfig,
     SearchEngineType.FIRECRAWL: FirecrawlSearchConfig,
@@ -57,6 +59,7 @@ def test_search_engine_registry__config_classes__extend_static_bases() -> None:
     ("engine_key", "needs_language_model"),
     [
         (SearchEngineType.GOOGLE, False),
+        (SearchEngineType.AWS, False),
         (SearchEngineType.BRAVE, False),
         (SearchEngineType.PERPLEXITY, False),
         (SearchEngineType.FIRECRAWL, False),
@@ -66,6 +69,7 @@ def test_search_engine_registry__config_classes__extend_static_bases() -> None:
     ],
     ids=[
         "google",
+        "aws",
         "brave",
         "perplexity",
         "firecrawl",
@@ -86,6 +90,7 @@ def test_search_engine_registry__needs_language_model__per_engine(
 def test_search_engine_registry__name_to_config__has_expected_keys() -> None:
     assert set(SEARCH_ENGINE_REGISTRY.name_to_config()) == {
         "google",
+        "aws",
         "bing",
         "brave",
         "perplexity",
