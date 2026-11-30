@@ -10,6 +10,8 @@ from unique_search_proxy_core.errors import (
     UpstreamTimeoutError,
     attach_request_context,
 )
+from unique_search_proxy_core.hooks import HookPoint
+from unique_search_proxy_core.hooks.models import SearchHookPayload
 from unique_search_proxy_core.schema import (
     ProxyErrorCode,
     SearchResponse,
@@ -27,6 +29,7 @@ from unique_search_proxy_client.web.core.client import get_http_client_registry
 from unique_search_proxy_client.web.core.search_engines import (
     get_search_engine_service,
 )
+from unique_search_proxy_client.web.hooks import run_hooks
 from unique_search_proxy_client.web.monitoring.metrics import (
     record_search_error,
     record_search_success,
@@ -73,6 +76,11 @@ async def search(
     _LOGGER.info("search start engine=%s timeout=%ss", engine_id, timeout)
 
     try:
+        await run_hooks(
+            request.app,
+            HookPoint.SEARCH_BEFORE_REQUEST,
+            SearchHookPayload(query=body.query, engine=engine_id),
+        )
         registry = get_http_client_registry(request.app)
         client = await registry.client_for(get_request_context())
         engine = get_search_engine_service(

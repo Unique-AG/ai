@@ -111,6 +111,21 @@ def test_dashboard_keeps_blocked_url_count_and_url_safety_state() -> None:
     assert "unique_search_proxy_url_safety_application_checks_enabled" in state_query
 
 
+def test_dashboard_shows_hook_calls_and_contract_compatibility() -> None:
+    dashboard = json.loads(
+        (
+            CHART_DIR / "files" / "grafana" / "dashboards" / "search-proxy.json"
+        ).read_text()
+    )
+    panels = {panel["title"]: panel for panel in dashboard["panels"]}
+
+    calls_query = panels["Hook calls by hook & outcome (calls/s)"]["targets"][0]["expr"]
+    contract_query = panels["Hook contract"]["targets"][0]["expr"]
+
+    assert "unique_search_proxy_hook_runs_total" in calls_query
+    assert "unique_search_proxy_hook_contract_compatible" in contract_query
+
+
 def test_generated_template_env_vars_match_pydantic_names() -> None:
     template = (CHART_DIR / "templates" / "_generated.tpl").read_text()
     for group in generated_groups_tuple():
@@ -326,3 +341,49 @@ def test_stale_providers_template_is_absent() -> None:
     # Renamed to _generated.tpl; the old name must not linger (it would shadow
     # the current output via Helm's global define namespace).
     assert not (CHART_DIR / "templates" / "_providers.tpl").exists()
+
+
+def test_hooks_guard_pins_contracts_hook_points_and_auth_types_of_the_code() -> None:
+    """The chart refuses hook services the proxy itself would refuse to start with."""
+    from unique_search_proxy_core.hooks import HookPoint
+    from unique_search_proxy_core.hooks.contract import supported_contracts
+
+    from unique_search_proxy_client.web.helm.generator.hooks import hook_auth_types
+
+    template = (CHART_DIR / "templates" / "_generated.tpl").read_text()
+    guards = (CHART_DIR / "templates" / "guards.yaml").read_text()
+    supported = " ".join(
+        f'"{version}" {contract.revision}'
+        for version, contract in sorted(supported_contracts().items())
+    )
+
+    assert f"{{{{- $supported := dict {supported} -}}}}" in template
+    for value in [*(point.value for point in HookPoint), *hook_auth_types()]:
+        assert f'"{value}"' in template
+    assert "may be incompatible and need an upgrade" in template
+    assert "no enabled hook service covers it" in template
+    assert 'include "searchProxy.hooks.guard" .' in guards
+
+
+def test_hooks_schema_lists_the_hook_points_and_auth_types_of_the_code() -> None:
+    from unique_search_proxy_core.hooks import HookPoint
+
+    from unique_search_proxy_client.web.helm.generator.hooks import hook_auth_types
+
+    schema = json.loads((CHART_DIR / "values.additional.schema.json").read_text())
+    hooks = schema["properties"]["hooks"]
+    service = hooks["properties"]["services"]["additionalProperties"]
+
+    assert hooks["properties"]["require"]["items"]["enum"] == [
+        point.value for point in HookPoint
+    ]
+    assert service["required"] == ["apiUrl", "contract", "auth", "hookPoints"]
+    assert service["properties"]["auth"]["properties"]["type"]["enum"] == (
+        hook_auth_types()
+    )
+    assert hook_auth_types() == [
+        "none",
+        "apiKey",
+        "azureWorkloadIdentity",
+        "gcpWorkloadIdentity",
+    ]

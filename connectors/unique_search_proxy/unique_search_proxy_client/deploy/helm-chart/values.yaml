@@ -216,6 +216,33 @@ urlSafety:
     serviceSuffix: .svc
 # @helm-gen:end providers
 
+# ── Hooks ─────────────────────────────────────────────────────────────────────
+# Services asked before a request is served. A request is refused when a hook
+# blocks it or gives no decision. The chart refuses to render unless every
+# service is complete, pins the hook contract this release sends, and the hook
+# points in `require` are covered.
+hooks:
+  # -- Hook points that must be covered by an enabled service: search.before_request, agent_search.before_request, crawl.before_request.
+  require: []
+  # -- Hook services by name (lowercase words joined by '-').
+  services: {}
+  #   guard:
+  #     apiUrl: https://guard.corp.example/hooks
+  #     contract: "1.1"                 # hook contract the service was built against
+  #     auth:
+  #       type: apiKey                  # none | apiKey | azureWorkloadIdentity | gcpWorkloadIdentity
+  #       apiKey: <fromSecret or fromSecretProvider>
+  #       # header: X-Api-Key           # apiKey only; default is Authorization: Bearer
+  #       # scope: api://<app-id>/.default   # azureWorkloadIdentity
+  #       # audience: https://guard.corp.example   # gcpWorkloadIdentity
+  #     hookPoints:
+  #       - search.before_request
+  #       - agent_search.before_request
+  #     stage: 1                        # same stage runs together; stages run in order
+  #     timeoutSeconds: 5
+  #     verifyContract: true
+  #     enabled: true
+
 # ════ Exposure ════════════════════════════════════════════════════════════════
 
 # ── Service ───────────────────────────────────────────────────────────────────

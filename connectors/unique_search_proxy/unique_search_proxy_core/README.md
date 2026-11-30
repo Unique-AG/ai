@@ -205,6 +205,36 @@ from unique_search_proxy_core import (
 )
 ```
 
+### Hooks
+
+`unique_search_proxy_core.hooks` is the contract between the proxy and a hook: a service the proxy asks before it serves a request. The developer guide, with examples and diagrams, is in [`hooks/README.md`](unique_search_proxy_core/hooks/README.md); how the proxy runs hooks is in the [system README](../README.md#6-hooks).
+
+```python
+from unique_search_proxy_core.hooks import HookPoint, HookResponse, SearchBeforeRequest
+from unique_search_proxy_core.hooks.service import HookService  # needs the [hooks] extra
+
+service = HookService()
+
+
+@service.on(HookPoint.SEARCH_BEFORE_REQUEST)
+async def screen_search(request: SearchBeforeRequest) -> HookResponse:
+    return HookResponse.allow()
+
+
+app = service.app()
+```
+
+| Module | Contents |
+|--------|----------|
+| `hooks` | `HookPoint`, the request models, `HookResponse`, the `Hook` protocol, `HookError`, `HookBlockedError`, `HookUnavailableError` |
+| `hooks.service` | `HookService` and `create_hook_router` (FastAPI) |
+| `hooks.models` | Payload models, `build_hook_request`, `HookContractInfo` |
+| `hooks.errors` | The remaining error types (`HookTimeoutError`, `HookInvalidResponseError`, …) |
+| `hooks.contract` | Contract versions, the snapshot check and `pinned_contract_problem` |
+| `hooks.conformance` | `check_hook_service`, to test a hook service in CI |
+
+The wire format is versioned. `hooks/contract/v1.json` holds its JSON Schemas and revision history, and a test fails when `hooks/models.py` differs from it. Record a compatible change with `uv run poe update-hook-contract --changes "<what changed>"`; a breaking change is refused and needs a new contract version.
+
 ---
 
 ## 7. Features summary

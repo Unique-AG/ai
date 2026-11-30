@@ -1,0 +1,7 @@
+component: Connectors
+kind: Added
+body: 'Search proxy can ask hook services you deploy before it serves a search, agent search or crawl request. A request is refused when a hook blocks it (`403 HOOK_BLOCKED`) or gives no decision. The proxy logs the hook, outcome and rejection categories, never the request content or the hook's reason. Declare any number of services by name under `hooks.services` (`HOOKS_SERVICES`), each with its URL, hook points, stage and authentication (`none`, `apiKey`, `azureWorkloadIdentity`, `gcpWorkloadIdentity`), and list under `hooks.require` (`HOOKS_REQUIRE`) the hook points that must be covered. Helm refuses to render and the proxy refuses to start when a required hook point is not covered, a service is incomplete, or a service does not pin the hook contract the release sends. `unique-search-proxy-core[hooks]` provides `HookService` to build a hook service with FastAPI.'
+time: 2026-11-30T12:00:00+01:00
+custom:
+  Audience: operator
+  Ticket: UN-30757

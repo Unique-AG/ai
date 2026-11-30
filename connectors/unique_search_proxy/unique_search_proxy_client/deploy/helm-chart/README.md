@@ -46,6 +46,8 @@ search-proxy has no caller authentication. It is internal-only: do not add an In
 | googleSearch.enabled | bool | `false` |  |
 | grafana.dashboards.enabled | bool | `true` |  |
 | grafana.dashboards.replacements.%%PROMETHEUS_UID%% | string | `"prometheus"` |  |
+| hooks.require | list | `[]` | Hook points that must be covered by an enabled service: search.before_request, agent_search.before_request, crawl.before_request. |
+| hooks.services | object | `{}` | Hook services by name (lowercase words joined by '-'). |
 | httpClient.connection.perUserProxyCompanyIds | list | `[]` |  |
 | httpClient.connection.proxyAuthMode | string | `"none"` |  |
 | httpClient.connection.proxyProtocol | string | `"http"` |  |

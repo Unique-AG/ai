@@ -1,5 +1,12 @@
 from __future__ import annotations
 
+from unique_search_proxy_client.web.helm.generator.hooks import (
+    HOOKS_HAS_SERVICES_CHECK,
+    emit_hooks_defines,
+    emit_hooks_egress,
+    emit_hooks_env,
+    emit_hooks_secret_provider,
+)
 from unique_search_proxy_client.web.helm.generator.introspect import (
     HelmFieldSpec,
     iter_helm_fields,
@@ -277,6 +284,7 @@ def _emit_has_rules_block(groups: tuple[HelmSettingsGroup, ...]) -> list[str]:
     checks = [
         _egress_active_check(group) for group in groups if group.egress is not None
     ]
+    checks.append(HOOKS_HAS_SERVICES_CHECK)
     joined = " ".join(checks)
     return [f"{{{{- if or {joined} -}}}}true{{{{- end -}}}}"]
 
@@ -327,12 +335,14 @@ def render_generated_template(groups: tuple[HelmSettingsGroup, ...]) -> str:
     lines.append('{{- define "base.externalService.env.ext" -}}')
     for group in groups:
         lines.extend(_emit_group_env_block(group, hooks=False))
+    lines.extend(emit_hooks_env(hooks=False))
     lines.append("{{- end -}}")
     lines.append("")
 
     lines.append('{{- define "base.externalService.hooks.env.ext" -}}')
     for group in groups:
         lines.extend(_emit_group_env_block(group, hooks=True))
+    lines.extend(emit_hooks_env(hooks=True))
     lines.append("{{- end -}}")
     lines.append("")
 
@@ -341,6 +351,7 @@ def render_generated_template(groups: tuple[HelmSettingsGroup, ...]) -> str:
     )
     for group in groups:
         lines.extend(_emit_egress_block(group))
+    lines.extend(emit_hooks_egress())
     lines.append("{{- end -}}")
     lines.append("")
 
@@ -361,7 +372,13 @@ def render_generated_template(groups: tuple[HelmSettingsGroup, ...]) -> str:
         '{{- define "base.externalService.secretProvider.collectExtByVault.ext" -}}'
     )
     lines.extend(_emit_secret_provider_block(groups))
+    lines.extend(emit_hooks_secret_provider())
     lines.append("{{- end -}}")
+    lines.append("")
+
+    # The hooks block: helper templates and the render guard that
+    # templates/guards.yaml includes.
+    lines.extend(emit_hooks_defines())
     lines.append("")
 
     return "\n".join(lines)

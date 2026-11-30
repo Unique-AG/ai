@@ -18,6 +18,11 @@ from unique_search_proxy_core.errors import (
     ValidationProxyError,
     attach_request_context,
 )
+from unique_search_proxy_core.hooks import HookBlockedError, HookUnavailableError
+from unique_search_proxy_core.hooks.errors import (
+    HookContractMismatchError,
+    HookTimeoutError,
+)
 from unique_search_proxy_core.schema import ErrorResponse, ProxyErrorCode
 
 _CODE_TO_EXCEPTION: dict[str, type[ProxyError]] = {
@@ -30,6 +35,10 @@ _CODE_TO_EXCEPTION: dict[str, type[ProxyError]] = {
     ProxyErrorCode.UPSTREAM_TIMEOUT.value: UpstreamTimeoutError,
     ProxyErrorCode.EMPTY_SEARCH_RESULTS.value: EmptySearchResultsError,
     ProxyErrorCode.RESPONSE_TOO_LARGE.value: ResponseTooLargeError,
+    ProxyErrorCode.HOOK_BLOCKED.value: HookBlockedError,
+    ProxyErrorCode.HOOK_UNAVAILABLE.value: HookUnavailableError,
+    ProxyErrorCode.HOOK_TIMEOUT.value: HookTimeoutError,
+    ProxyErrorCode.HOOK_CONTRACT_MISMATCH.value: HookContractMismatchError,
 }
 
 

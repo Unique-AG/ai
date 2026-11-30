@@ -676,6 +676,115 @@
         }
       }
     },
+    "hooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hook services asked before a request is served. Maps to the HOOKS_* env vars.",
+      "properties": {
+        "require": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "search.before_request",
+              "agent_search.before_request",
+              "crawl.before_request"
+            ]
+          },
+          "description": "Hook points that must be covered by an enabled service."
+        },
+        "services": {
+          "type": "object",
+          "description": "Hook services by name.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "apiUrl",
+              "contract",
+              "auth",
+              "hookPoints"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "apiUrl": {
+                "type": "string",
+                "format": "uri",
+                "description": "Full URL the proxy POSTs hook requests to."
+              },
+              "contract": {
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+$",
+                "description": "Hook contract the service was built against, quoted, e.g. \"1.1\". Must equal the contract this release sends."
+              },
+              "auth": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "apiKey",
+                      "azureWorkloadIdentity",
+                      "gcpWorkloadIdentity"
+                    ]
+                  },
+                  "apiKey": {
+                    "$ref": "#/$defs/valueSourceSensitive",
+                    "description": "Required for type apiKey."
+                  },
+                  "header": {
+                    "type": "string",
+                    "description": "For type apiKey: header the key is sent in, as is. Unset sends 'Authorization: Bearer <key>'."
+                  },
+                  "scope": {
+                    "type": "string",
+                    "description": "Required for type azureWorkloadIdentity."
+                  },
+                  "audience": {
+                    "type": "string",
+                    "description": "Required for type gcpWorkloadIdentity."
+                  }
+                }
+              },
+              "hookPoints": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "search.before_request",
+                    "agent_search.before_request",
+                    "crawl.before_request"
+                  ]
+                }
+              },
+              "stage": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+              },
+              "timeoutSeconds": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "default": 5
+              },
+              "verifyContract": {
+                "type": "boolean",
+                "default": true
+              }
+            }
+          }
+        }
+      }
+    },
     "networkPolicy": {
       "properties": {
         "enabled": {
