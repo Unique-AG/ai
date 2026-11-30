@@ -110,6 +110,12 @@ from unique_sdk.cli.commands.subagent import cmd_subagent
 from unique_sdk.cli.commands.subagent import (
     is_error_output as _is_subagent_error_output,
 )
+from unique_sdk.cli.commands.user_memory import (
+    cmd_memory_write,
+)
+from unique_sdk.cli.commands.user_memory import (
+    is_error_output as _is_memory_error_output,
+)
 from unique_sdk.cli.commands.web_search import (
     QUERY_REVIEW_WAIT_TIMEOUT_SECONDS,
     cmd_web_crawl,
@@ -229,6 +235,7 @@ Examples:
   unique-cli versions cont_abc123   List archived file versions
   unique-cli restore-version cver_1 Restore a file from a version
   unique-cli elicit ask "Which?"    Ask the user a question synchronously
+  unique-cli memory write < -       Replace your memory profile from stdin
   unique-cli subagent Legal "Review" Invoke a connected space/subagent
   unique-cli web-search search "x"  Search the web via the public API
   unique-cli web-search crawl URL   Crawl a URL via the public API
@@ -1293,6 +1300,46 @@ def schedule_delete(ctx: click.Context, task_id: str) -> None:
     click.echo(output)
     if _is_schedule_error_output(output):
         ctx.exit(1)
+
+
+# -- User memory ----------------------------------------------------------
+
+
+@main.group()
+def memory() -> None:
+    """Change the signed-in user's memory profile.
+
+    \b
+    The profile is stored per user, not in a knowledge-base folder, so a
+    space's knowledge scope does not limit it.
+
+    \b
+    Subcommands:
+      write     Replace the profile body with the text on stdin
+    """
+
+
+@memory.command(name="write")
+@click.pass_context
+def memory_write(ctx: click.Context) -> None:
+    """Replace the memory profile body with the text on stdin.
+
+    \b
+    Pass the complete profile body, starting with its first `## ` section.
+    Frontmatter on stdin is ignored; the platform writes its own. The
+    text is never written to disk. Works only when the platform sets
+    $UNIQUE_USER_MEMORY_WRITE=1 for the turn.
+
+    \b
+    Examples:
+      unique-cli memory write <<'EOF'
+      ## Identity
+      - Employer: Unique AG
+      EOF
+    """
+    text = click.get_text_stream("stdin").read()
+    output = cmd_memory_write(LazyState.get(ctx), text)
+    emit(output, is_error=_is_memory_error_output)
 
 
 # -- Elicitations ----------------------------------------------------------

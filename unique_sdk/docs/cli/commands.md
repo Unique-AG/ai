@@ -556,6 +556,27 @@ unique-cli read cont_abc123 --from-page 5 --to-page 9 --max-chars 8000
 
 ---
 
+## User Memory
+
+### memory write
+
+Replace the signed-in user's memory profile body with the text on stdin. One-shot only.
+
+```bash
+unique-cli memory write <<'EOF'
+## Identity
+- Employer: Unique AG
+EOF
+```
+
+- The profile is stored per user through the context-memory API, not in a knowledge-base folder, so a space's knowledge scope does not limit it.
+- The text is read from stdin and never written to disk.
+- Pass the complete profile body. Frontmatter on stdin is ignored; the CLI writes `user_id`, `schema_version`, `last_updated` and keeps the stored `turn_count`.
+- An unchanged body writes nothing. An empty body, or one larger than 256 KiB, is refused.
+- The command works only when the platform sets `UNIQUE_USER_MEMORY_WRITE=1` for the turn. Otherwise it exits non-zero with `memory: permission denied`.
+
+---
+
 ## Shell Control
 
 ### help
