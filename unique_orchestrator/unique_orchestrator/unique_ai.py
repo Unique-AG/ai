@@ -71,6 +71,7 @@ from unique_orchestrator._builders.inject_tool_reminders import (
 )
 from unique_orchestrator._builders.skill_setup import preload_invoked_skills
 from unique_orchestrator.config import UniqueAIConfig
+from unique_orchestrator.project_memory import render_project_memory
 from unique_orchestrator.settings import env_settings
 from unique_orchestrator.utils import resolve_other_options
 
@@ -906,8 +907,15 @@ class UniqueAI:
             user_metadata=user_metadata,
             uploaded_documents_expired=uploaded_documents_expired,
             user_memory=self._user_memory_text,
-            project_memory=self._project_memory_text,
         )
+        # Project memory has its own template, appended here so the space's
+        # system prompt template needs no change.
+        project_memory_block = render_project_memory(
+            self._project_memory_text,
+            config=self._config.agent.services.project_memory_config,
+        )
+        if project_memory_block:
+            system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
         return system_message
 
     def _finalize_loop_timing(self, loop_start: float) -> None:

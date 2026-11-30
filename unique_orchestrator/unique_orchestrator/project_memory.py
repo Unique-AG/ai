@@ -1,25 +1,83 @@
-"""Load the project memory for a project chat turn (UN-29145)."""
+"""Project memory for project chat turns (UN-29145).
+
+The memory is loaded for chats in a project and rendered with its own
+template (``prompts/project_memory.jinja2``), which the orchestrator appends
+to the system prompt. The space's system prompt template needs no change.
+"""
 
 from __future__ import annotations
 
 from logging import Logger
+from pathlib import Path
+from typing import Annotated
 
+from jinja2 import TemplateError
+from pydantic import BaseModel, Field, field_validator
+from unique_toolkit._common.pydantic.rjsf_tags import RJSFMetaTag
+from unique_toolkit._common.utils.jinja.sandbox import (
+    sandboxed_template,
+    validate_sandboxed_template,
+)
+from unique_toolkit.agentic.tools.config import get_configuration_dict
 from unique_toolkit.app.schemas import ChatEvent
 from unique_toolkit.experimental.resources.project_memory import ProjectMemories
 from unique_toolkit.language_model.infos import LanguageModelInfo
+from unique_toolkit.log_redaction import redact_text
 from unique_user_memory.user_memory import count_tokens, enforce_token_cap
 
-# The nightly job keeps a memory at about this size; reading never lets more
-# through, nor more than a quarter of the model's input budget.
-PROJECT_MEMORY_MAX_TOKENS = 4000
+# Never more than a quarter of the model's input budget.
 MODEL_INPUT_SHARE = 4
 
 
-def project_memory_token_budget(language_model: LanguageModelInfo) -> int:
+class ProjectMemoryConfig(BaseModel):
+    """Project memory settings. Hidden from the space UI, like user memory's."""
+
+    model_config = get_configuration_dict(hide_input_in_errors=True)
+
+    max_tokens: Annotated[int, RJSFMetaTag.SpecialWidget.hidden()] = Field(
+        default=4000,
+        ge=500,
+        le=8000,
+        # The nightly job keeps a memory at about this size.
+        description="Maximum size of the project memory in the system prompt, in tokens.",
+    )
+    prompt_template: Annotated[str, RJSFMetaTag.SpecialWidget.hidden()] = Field(
+        default_factory=lambda: (
+            Path(__file__).parent / "prompts" / "project_memory.jinja2"
+        ).read_text(),
+        description="Jinja2 template appended to the system prompt; receives `project_memory`.",
+    )
+
+    @field_validator("prompt_template")
+    @classmethod
+    def validate_prompt_template(cls, value: str) -> str:
+        try:
+            return validate_sandboxed_template(value)
+        except TemplateError as exc:
+            redacted = redact_text(value, label="prompt")
+            raise ValueError(
+                f"Invalid prompt template {redacted} ({type(exc).__name__})."
+            ) from None
+
+
+def project_memory_token_budget(
+    language_model: LanguageModelInfo, *, max_tokens: int
+) -> int:
     """Tokens the project memory may take in this model's system prompt."""
     return min(
-        PROJECT_MEMORY_MAX_TOKENS,
+        max_tokens,
         language_model.token_limits.token_limit_input // MODEL_INPUT_SHARE,
+    )
+
+
+def render_project_memory(project_memory: str, *, config: ProjectMemoryConfig) -> str:
+    """The project memory block for the system prompt, or ``""`` without memory."""
+    if not project_memory:
+        return ""
+    return (
+        sandboxed_template(config.prompt_template)
+        .render(project_memory=project_memory)
+        .strip()
     )
 
 
@@ -28,6 +86,7 @@ async def load_project_memory_text(
     event: ChatEvent,
     logger: Logger,
     language_model: LanguageModelInfo,
+    config: ProjectMemoryConfig,
 ) -> str:
     """The project's memory document for the system prompt, or ``""``.
 
@@ -48,7 +107,7 @@ async def load_project_memory_text(
     text = (document or "").strip()
     if not text:
         return ""
-    budget = project_memory_token_budget(language_model)
+    budget = project_memory_token_budget(language_model, max_tokens=config.max_tokens)
     try:
         capped = enforce_token_cap(
             content=text, max_tokens=budget, language_model=language_model

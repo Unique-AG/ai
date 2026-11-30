@@ -512,6 +512,7 @@ async def _build_common(
         event=event,
         logger=logger,
         language_model=config.space.language_model,
+        config=config.agent.services.project_memory_config,
     )
 
     chat_title_generator = (

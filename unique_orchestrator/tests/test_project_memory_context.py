@@ -8,20 +8,23 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from jinja2 import ChainableUndefined
 from jinja2.sandbox import SandboxedEnvironment
+from unique_toolkit._common.pydantic.rjsf_tags import ui_schema_for_model
 from unique_toolkit.language_model.default_language_model import DEFAULT_LANGUAGE_MODEL
 from unique_toolkit.language_model.infos import LanguageModelInfo
 
-from unique_orchestrator.config import UniqueAIPromptConfig
+from unique_orchestrator.config import UniqueAIPromptConfig, UniqueAIServices
 from unique_orchestrator.project_memory import (
-    PROJECT_MEMORY_MAX_TOKENS,
+    ProjectMemoryConfig,
     load_project_memory_text,
     project_memory_token_budget,
+    render_project_memory,
 )
 
 DOCUMENT = "# Project memory\n\n## Decisions\n- Ship the Q4 rollout in two waves.\n"
 
 
 MODEL = LanguageModelInfo.from_name(DEFAULT_LANGUAGE_MODEL)
+CONFIG = ProjectMemoryConfig()
 
 
 def _small_model(input_tokens: int) -> LanguageModelInfo:
@@ -47,7 +50,7 @@ async def test_no_project_memory_outside_a_project(
     monkeypatch.setattr("unique_sdk.ProjectMemory.retrieve_async", sdk)
 
     text = await load_project_memory_text(
-        event=_event(None), logger=MagicMock(), language_model=MODEL
+        event=_event(None), logger=MagicMock(), language_model=MODEL, config=CONFIG
     )
 
     assert text == ""
@@ -63,7 +66,10 @@ async def test_project_chat_loads_the_document_as_the_owner(
     monkeypatch.setattr("unique_sdk.ProjectMemory.retrieve_async", sdk)
 
     text = await load_project_memory_text(
-        event=_event("custom_space_1"), logger=MagicMock(), language_model=MODEL
+        event=_event("custom_space_1"),
+        logger=MagicMock(),
+        language_model=MODEL,
+        config=CONFIG,
     )
 
     assert text == DOCUMENT.strip()
@@ -85,7 +91,10 @@ async def test_a_failed_read_runs_the_turn_without_memory(
     logger = MagicMock(spec=Logger)
 
     text = await load_project_memory_text(
-        event=_event("custom_space_1"), logger=logger, language_model=MODEL
+        event=_event("custom_space_1"),
+        logger=logger,
+        language_model=MODEL,
+        config=CONFIG,
     )
 
     assert text == ""
@@ -98,10 +107,9 @@ async def test_a_failed_read_runs_the_turn_without_memory(
 
 @pytest.mark.ai
 def test_budget_is_the_job_cap_or_a_quarter_of_the_model_input() -> None:
-    assert project_memory_token_budget(_small_model(1_000_000)) == (
-        PROJECT_MEMORY_MAX_TOKENS
-    )
-    assert project_memory_token_budget(_small_model(3_276)) == 819
+    cap = CONFIG.max_tokens
+    assert project_memory_token_budget(_small_model(1_000_000), max_tokens=cap) == cap
+    assert project_memory_token_budget(_small_model(3_276), max_tokens=cap) == 819
 
 
 @pytest.mark.ai
@@ -122,7 +130,10 @@ async def test_an_oversized_memory_is_cut_to_the_model_budget(
     logger = MagicMock(spec=Logger)
 
     text = await load_project_memory_text(
-        event=_event("custom_space_1"), logger=logger, language_model=model
+        event=_event("custom_space_1"),
+        logger=logger,
+        language_model=model,
+        config=CONFIG,
     )
 
     assert text.startswith("# Project memory")
@@ -150,7 +161,10 @@ async def test_a_tokenizer_error_runs_the_turn_without_memory(
     logger = MagicMock(spec=Logger)
 
     text = await load_project_memory_text(
-        event=_event("custom_space_1"), logger=logger, language_model=MODEL
+        event=_event("custom_space_1"),
+        logger=logger,
+        language_model=MODEL,
+        config=CONFIG,
     )
 
     assert text == ""
@@ -167,18 +181,56 @@ def _render_default(**values: object) -> str:
 
 
 @pytest.mark.ai
-def test_default_system_prompt_includes_project_memory() -> None:
+def test_default_system_prompt_has_no_project_memory_section() -> None:
+    # Project memory has its own template; the system prompt stays unchanged.
     prompt = _render_default(project_memory=DOCUMENT.strip())
 
-    assert "# What I know about this project" in prompt
-    assert "Ship the Q4 rollout in two waves." in prompt
+    assert "What I know about this project" not in prompt
+    assert "Ship the Q4 rollout" not in prompt
 
 
 @pytest.mark.ai
-@pytest.mark.parametrize("project_memory", ["", None])
-def test_default_system_prompt_has_no_section_without_memory(
-    project_memory: str | None,
-) -> None:
-    prompt = _render_default(project_memory=project_memory)
+def test_project_memory_block_renders_the_memory() -> None:
+    block = render_project_memory(DOCUMENT.strip(), config=CONFIG)
 
-    assert "What I know about this project" not in prompt
+    assert block.startswith("# What I know about this project")
+    assert block.endswith("- Ship the Q4 rollout in two waves.")
+
+
+@pytest.mark.ai
+def test_no_project_memory_block_without_memory() -> None:
+    assert render_project_memory("", config=CONFIG) == ""
+
+
+@pytest.mark.ai
+def test_project_memory_config_fields_are_hidden_in_the_ui() -> None:
+    # Same hidden widget as user memory's max_tokens and root_folder.
+    ui_schema = ui_schema_for_model(ProjectMemoryConfig)
+
+    assert ui_schema["max_tokens"]["ui:widget"] == "hidden"
+    assert ui_schema["prompt_template"]["ui:widget"] == "hidden"
+
+
+@pytest.mark.ai
+def test_project_memory_config_is_left_out_of_the_space_ui() -> None:
+    properties = UniqueAIServices.model_json_schema()["properties"]
+
+    assert "projectMemoryConfig" not in properties
+    assert "userMemoryConfig" in properties
+
+
+@pytest.mark.ai
+def test_saved_space_config_can_still_set_project_memory() -> None:
+    services = UniqueAIServices.model_validate(
+        {"projectMemoryConfig": {"maxTokens": 1000}}
+    )
+
+    assert services.project_memory_config.max_tokens == 1000
+
+
+@pytest.mark.ai
+def test_project_memory_template_is_sandboxed() -> None:
+    with pytest.raises(ValueError, match="Invalid prompt template"):
+        ProjectMemoryConfig(
+            prompt_template="{{ namespace.__init__.__globals__.os.popen('id').read() }}"
+        )

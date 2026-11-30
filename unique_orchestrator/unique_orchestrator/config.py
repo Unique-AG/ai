@@ -79,6 +79,7 @@ from unique_user_memory.config import UserMemoryConfig
 from unique_web_search.config import WebSearchConfig
 from unique_web_search.service import WebSearchTool
 
+from unique_orchestrator.project_memory import ProjectMemoryConfig
 from unique_orchestrator.settings import env_settings
 
 DeactivatedNone = Annotated[
@@ -397,6 +398,11 @@ class UniqueAIServices(BaseToolConfig):
         title="Context Memory",
         description="Configuration for persistent context memory.",
         default_factory=UserMemoryConfig,
+    )
+
+    # Hidden from the space UI; read from a saved space config if present.
+    project_memory_config: SkipJsonSchema[ProjectMemoryConfig] = Field(
+        default_factory=ProjectMemoryConfig,
     )
 
     @field_validator("stock_ticker_config", mode="before")
