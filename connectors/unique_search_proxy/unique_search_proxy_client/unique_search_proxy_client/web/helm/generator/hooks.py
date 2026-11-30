@@ -94,7 +94,7 @@ def emit_hooks_egress() -> list[str]:
         '{{- $hostParts := $parsed.host | splitList ":" }}',
         "{{- $host := first $hostParts }}",
         '{{- $port := "443" }}',
-        '{{- if eq $parsed.scheme "http" }}{{- $port = "80" }}{{- end }}',
+        '{{- if eq (lower $parsed.scheme) "http" }}{{- $port = "80" }}{{- end }}',
         "{{- if gt (len $hostParts) 1 }}{{- $port = last $hostParts }}{{- end }}",
         "- toFQDNs:",
         "  - matchName: {{ $host | quote }}",
@@ -165,8 +165,13 @@ every hook point in hooks.require is covered by an enabled service.
 {{- if not $service.apiUrl -}}
 {{- fail (printf "search-proxy: %s.apiUrl is required." $at) -}}
 {{- end -}}
-{{- if not (regexMatch "^https?://[^/]+" (toString $service.apiUrl)) -}}
+{{- $url := urlParse (toString $service.apiUrl) -}}
+{{- $scheme := lower (toString $url.scheme) -}}
+{{- if or (not (has $scheme (list "http" "https"))) (not $url.hostname) -}}
 {{- fail (printf "search-proxy: %s.apiUrl must be an http(s) URL with a host." $at) -}}
+{{- end -}}
+{{- if $url.userinfo -}}
+{{- fail (printf "search-proxy: %s.apiUrl must not contain credentials; use %s.auth." $at $at) -}}
 {{- end -}}
 {{- if not $service.hookPoints -}}
 {{- fail (printf "search-proxy: %s.hookPoints must list at least one hook point (%s)." $at (join ", " $hookPoints)) -}}
@@ -190,7 +195,7 @@ every hook point in hooks.require is covered by an enabled service.
 {{- if and (eq $authType "gcpWorkloadIdentity") (not $service.auth.audience) -}}
 {{- fail (printf "search-proxy: %s.auth.audience is required when auth.type is gcpWorkloadIdentity." $at) -}}
 {{- end -}}
-{{- if and (ne $authType "none") (not (hasPrefix "https://" (toString $service.apiUrl))) (ne (toString (get $service "allowInsecureHttp")) "true") -}}
+{{- if and (ne $authType "none") (ne $scheme "https") (ne (toString (get $service "allowInsecureHttp")) "true") -}}
 {{- fail (printf "search-proxy: %s.apiUrl must use https when the service is sent credentials (auth.type %s). Set %s.allowInsecureHttp to true to send them over http on a trusted network." $at $authType $at) -}}
 {{- end -}}
 {{- if not $service.contract -}}

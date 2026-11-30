@@ -441,7 +441,7 @@ The wire format is a versioned contract, written `<version>.<revision>` (current
 
 | Change in the proxy | Contract | What you do |
 |---------------------|----------|-------------|
-| New optional request field, new hook point, new response action | Revision bump, e.g. `1.1` → `1.2` | What you receive today keeps its shape. Run the conformance check and tell the operator to pin `1.2`. Only use what the revision added once the proxy sends it: a proxy on `1.1` rejects an action added in `1.2`. |
+| New optional request field, new hook point, new response action | Revision bump, e.g. `1.1` → `1.2` | What you receive today keeps its shape. Upgrade your service to the core release that has `1.2`, run the conformance check with it, then tell the operator to pin `1.2`. The check sends the requests of the core version it runs with and compares the contract version only, so run from an older core it does not confirm `1.2`. Only use what the revision added once the proxy sends it: a proxy on `1.1` rejects an action added in `1.2`. |
 | Removed or retyped field, new required answer field, answers with unknown fields no longer accepted | New version, e.g. `2.1` | Upgrade your service to the new version, then the operator pins it. |
 
 The operator pins, per service, the contract it was built against. A proxy release that sends a different contract refuses to deploy until the pin is updated, so a change never reaches your service unannounced.

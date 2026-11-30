@@ -254,6 +254,27 @@ class TestHooksSettings:
             _service(api_url=api_url)
 
     @pytest.mark.parametrize(
+        "api_url",
+        [
+            "http://user:secret@guard.example.com/hooks",
+            "https://user:secret@guard.example.com/hooks",
+            "https://token@guard.example.com/hooks",
+        ],
+    )
+    @pytest.mark.parametrize("allow_insecure_http", [False, True])
+    def test_api_url_must_not_carry_credentials(
+        self,
+        api_url: str,
+        allow_insecure_http: bool,
+    ) -> None:
+        """httpx would send them as Basic auth, past the auth setting and https rule."""
+        with pytest.raises(ValidationError, match="must not contain credentials"):
+            _service(api_url=api_url, allow_insecure_http=allow_insecure_http)
+
+    def test_api_url_scheme_is_not_case_sensitive(self) -> None:
+        assert _service(api_url="HTTPS://guard.example.com/hooks").api_url
+
+    @pytest.mark.parametrize(
         "auth",
         [
             {"type": "apiKey"},
@@ -792,6 +813,32 @@ class TestHookRunner:
 
         assert excinfo.value.hook_name == "flaky"
         assert _runs("flaky", "failed") == before + 1
+
+    @pytest.mark.parametrize("alone", [True, False])
+    async def test_hook_that_cancels_its_own_task_rejects_only_the_request_decision(
+        self,
+        alone: bool,
+    ) -> None:
+        """The hook's task is cancelled, not the request: the caller gets a hook error."""
+
+        class CancelsItself(_StubHook):
+            async def handle(self, request: HookRequest) -> HookResponse:
+                task = asyncio.current_task()
+                assert task is not None
+                task.cancel()
+                await asyncio.sleep(0)
+                return HookResponse.allow()
+
+        before = _runs("selfish", "failed")
+        registrations = [_registration(CancelsItself("selfish"))]
+        if not alone:
+            registrations.append(_registration(_StubHook("allows", delay=0.01)))
+
+        with pytest.raises(HookUnavailableError, match="cancelled") as excinfo:
+            await _runner(*registrations).run(_SEARCH, _PAYLOAD, context=_CONTEXT)
+
+        assert excinfo.value.hook_name == "selfish"
+        assert _runs("selfish", "failed") == before + 1
 
     async def test_cancelling_the_request_is_not_turned_into_a_hook_failure(
         self,

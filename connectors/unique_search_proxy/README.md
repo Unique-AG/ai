@@ -289,7 +289,7 @@ hooks:
 
 - a hook point in `require` is not covered by an enabled service;
 - a service is incomplete: no `apiUrl`, no `hookPoints`, an unknown hook point, a missing or unknown `auth.type`, or a missing setting of its auth type;
-- a service's `apiUrl` is not an http(s) URL, or is `http://` while the service is sent credentials and `allowInsecureHttp` is not set;
+- a service's `apiUrl` is not an http(s) URL with a host, holds credentials (`user:password@`), or is `http://` while the service is sent credentials and `allowInsecureHttp` is not set;
 - a service's `auth` has a field that belongs to another auth type;
 - a service's `contract` is not the contract the release sends.
 
@@ -399,7 +399,7 @@ flowchart TD
     H --> OK
 ```
 
-At runtime the proxy also asks each hook service which contracts it implements and flags a mismatch on the Grafana dashboard without stopping requests.
+At runtime the proxy also asks each hook service which contracts it implements, at startup and then about every 5 minutes, and flags a mismatch on the Grafana dashboard without stopping requests.
 
 Current limits: hooks can allow or block but not rewrite a request, and only `before_request` hook points exist.
 

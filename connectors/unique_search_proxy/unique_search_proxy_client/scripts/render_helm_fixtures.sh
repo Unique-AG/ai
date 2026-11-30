@@ -178,6 +178,10 @@ expect_hook_failure "auth" --set-json 'hooks.services.guard.auth={"type":"azureW
 expect_hook_failure "must use https when the service is sent credentials" --set-string hooks.services.guard.apiUrl=http://guard.corp.example/hooks
 render_defaults -f "${hook_fixture}" --set-string hooks.services.guard.apiUrl=http://guard.corp.example/hooks --set hooks.services.guard.allowInsecureHttp=true >/dev/null
 expect_hook_failure "apiUrl" --set-string hooks.services.guard.apiUrl=guard.corp.example/hooks
+expect_hook_failure "must be an http(s) URL with a host" --set-string hooks.services.guard.apiUrl=https://:443/hooks
+expect_hook_failure "must not contain credentials" --set-string hooks.services.guard.apiUrl=https://user:secret@guard.corp.example/hooks
+# The scheme is not case-sensitive, as in the proxy.
+render_defaults -f "${hook_fixture}" --set-string hooks.services.guard.apiUrl=HTTPS://guard.corp.example/hooks >/dev/null
 # Requiring a hook point without any service refuses the render too.
 err="$(render_defaults --set 'hooks.require={search.before_request}' 2>&1 >/dev/null || true)"
 if ! grep -qF "no enabled hook service covers it" <<<"${err}"; then

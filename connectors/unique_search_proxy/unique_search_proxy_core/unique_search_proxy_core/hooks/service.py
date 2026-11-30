@@ -141,7 +141,12 @@ def create_hook_router(
             body = await request.json()
         except ValueError:
             return
-        sent = body.get("contractVersion") if isinstance(body, dict) else None
+        # Validation accepts the field by alias and by name; so does this check.
+        sent = (
+            body.get("contractVersion", body.get("contract_version"))
+            if isinstance(body, dict)
+            else None
+        )
         if not is_supported(sent):
             raise HTTPException(
                 status_code=UNSUPPORTED_CONTRACT_STATUS,

@@ -118,10 +118,7 @@ class HookRunner:
             contract_version=self._contract_id,
         )
         for stage in _stages(registrations):
-            if len(stage) == 1:
-                await self._run_hook(stage[0], _own_copy(request))
-            else:
-                await self._run_stage(stage, request)
+            await self._run_stage(stage, request)
 
     async def _run_stage(
         self,
@@ -139,8 +136,10 @@ class HookRunner:
                 ]
         except BaseExceptionGroup as failures:
             raise _stage_failure(failures) from None
-        # A task group ends normally when a child was cancelled on its own. That
-        # hook gave no decision, so the request must not continue.
+        # A task group ends normally when a child was cancelled on its own, for
+        # example a hook that cancels its own task. That hook gave no decision,
+        # so the request must not continue. Every stage runs in child tasks,
+        # even one with a single hook, so that this cannot cancel the request.
         for registration, task in zip(stage, tasks, strict=True):
             if task.cancelled():
                 name = registration.hook.name

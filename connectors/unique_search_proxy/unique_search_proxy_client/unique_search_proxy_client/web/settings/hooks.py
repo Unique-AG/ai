@@ -157,6 +157,11 @@ class HookServiceSettings(BaseModel):
         if url.scheme not in {"http", "https"} or not url.host:
             msg = "apiUrl must be an http(s) URL with a host"
             raise ValueError(msg)
+        if url.userinfo:
+            # httpx would send them as Basic auth, outside the auth settings and
+            # the https rule below, and the URL is shown in the startup log.
+            msg = "apiUrl must not contain credentials; use the auth setting"
+            raise ValueError(msg)
         if (
             url.scheme != "https"
             and self.auth.type != "none"

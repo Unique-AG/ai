@@ -93,6 +93,18 @@ async def test_other_revision_of_a_supported_version_is_accepted() -> None:
     assert response.status_code == 200
 
 
+async def test_contract_version_is_read_by_field_name_as_validation_does() -> None:
+    body = _search_body()
+    body["contract_version"] = body.pop("contractVersion")
+
+    async with _client() as client:
+        supported = await client.post(_URL, json=body)
+        unsupported = await client.post(_URL, json={**body, "contract_version": "99.1"})
+
+    assert supported.status_code == 200
+    assert unsupported.status_code == UNSUPPORTED_CONTRACT_STATUS
+
+
 @pytest.mark.parametrize("contract_version", ["99.1", "latest", None])
 async def test_unsupported_contract_is_refused_before_validation(
     contract_version: str | None,
