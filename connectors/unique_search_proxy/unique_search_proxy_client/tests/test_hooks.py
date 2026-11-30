@@ -29,6 +29,7 @@ from unique_search_proxy_core.hooks.errors import (
     HookTimeoutError,
 )
 from unique_search_proxy_core.hooks.models import (
+    CrawlHookPayload,
     HookContractInfo,
     SearchHookPayload,
     build_hook_request,
@@ -133,7 +134,7 @@ class _StubHook:
     def __init__(
         self,
         name: str,
-        outcome: HookResponse | Exception | None = None,
+        outcome: HookResponse | BaseException | None = None,
         *,
         delay: float = 0.0,
         events: list[str] | None = None,
@@ -153,7 +154,7 @@ class _StubHook:
             self._events.append(f"{self.name}:cancelled")
             raise
         self._events.append(f"{self.name}:end")
-        if isinstance(self._outcome, Exception):
+        if isinstance(self._outcome, BaseException):
             raise self._outcome
         return self._outcome
 
@@ -238,6 +239,39 @@ class TestHooksSettings:
     ) -> None:
         with pytest.raises(ValidationError, match=expected):
             _service(**overrides)
+
+    @pytest.mark.parametrize(
+        "api_url",
+        [
+            "guard.example.com/hooks",
+            "ftp://guard.example.com",
+            "http://",
+            "http://host:abc/hooks",
+        ],
+    )
+    def test_api_url_must_be_an_http_url_with_a_host(self, api_url: str) -> None:
+        with pytest.raises(ValidationError, match="apiUrl"):
+            _service(api_url=api_url)
+
+    @pytest.mark.parametrize(
+        "auth",
+        [
+            {"type": "apiKey"},
+            {"type": "azureWorkloadIdentity", "scope": "api://x/.default"},
+            {"type": "gcpWorkloadIdentity", "audience": "https://x"},
+        ],
+    )
+    def test_credentials_are_not_sent_over_http_unless_the_service_opts_in(
+        self,
+        auth: dict[str, str],
+    ) -> None:
+        url = "http://guard.internal:8080/hooks"
+
+        with pytest.raises(ValidationError, match="must use https"):
+            _service(api_url=url, auth=auth)
+
+        assert _service(api_url=url, auth=auth, allow_insecure_http=True).api_url == url
+        assert _service(api_url=url, auth={"type": "none"}).api_url == url
 
     def test_api_key_env_var_is_derived_from_the_service_name(self) -> None:
         assert api_key_env_var("guard") == "HOOKS_API_KEY_GUARD"
@@ -714,6 +748,64 @@ class TestHookRunner:
             "late:end",
         ]
 
+    async def test_each_hook_gets_its_own_copy_of_the_request(self) -> None:
+        """A hook that edits its request must not change what another hook checks."""
+        urls = ["https://a.example", "https://restricted.example"]
+
+        class DropsRestrictedUrls(_StubHook):
+            async def handle(self, request: HookRequest) -> HookResponse:
+                request.payload.urls.remove("https://restricted.example")  # type: ignore[union-attr]
+                return await super().handle(request)
+
+        editing = DropsRestrictedUrls("editing")
+        same_stage = _StubHook("same-stage", delay=0.01)
+        later_stage = _StubHook("later-stage")
+        crawl = frozenset({_CRAWL})
+        runner = _runner(
+            _registration(editing, hook_points=crawl),
+            _registration(same_stage, hook_points=crawl),
+            _registration(later_stage, hook_points=crawl, stage=2),
+        )
+        payload = CrawlHookPayload(urls=list(urls), crawler="Basic")
+
+        await runner.run(_CRAWL, payload, context=_CONTEXT)
+
+        assert same_stage.requests[0].payload.urls == urls  # type: ignore[union-attr]
+        assert later_stage.requests[0].payload.urls == urls  # type: ignore[union-attr]
+        assert payload.urls == urls
+
+    @pytest.mark.parametrize("alone", [True, False])
+    async def test_hook_that_is_cancelled_on_its_own_rejects_the_request(
+        self,
+        alone: bool,
+    ) -> None:
+        """A cancelled hook gave no decision; an allowing sibling must not carry it."""
+        before = _runs("flaky", "failed")
+        registrations = [
+            _registration(_StubHook("flaky", asyncio.CancelledError())),
+        ]
+        if not alone:
+            registrations.append(_registration(_StubHook("allows", delay=0.01)))
+
+        with pytest.raises(HookUnavailableError, match="cancelled") as excinfo:
+            await _runner(*registrations).run(_SEARCH, _PAYLOAD, context=_CONTEXT)
+
+        assert excinfo.value.hook_name == "flaky"
+        assert _runs("flaky", "failed") == before + 1
+
+    async def test_cancelling_the_request_is_not_turned_into_a_hook_failure(
+        self,
+    ) -> None:
+        runner = _runner(_registration(_StubHook("slow", delay=5.0)))
+        task = asyncio.create_task(
+            runner.run(_SEARCH, _PAYLOAD, context=_CONTEXT),
+        )
+        await asyncio.sleep(0.01)
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
     async def test_block_skips_later_stages(self) -> None:
         later = _StubHook("later")
         runner = _runner(
@@ -877,6 +969,21 @@ class TestVerifyHookContracts:
         assert results == {"old": False}
         assert self._compatible_gauge("old") == 0.0
         assert "may be incompatible and need an upgrade hook=old" in caplog.text
+
+    async def test_service_on_a_newer_revision_is_compatible_but_logged(
+        self,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        current = current_contract()
+        newer = f"{current.version}.{current.revision + 1}"
+        hook = _ContractHook("ahead", HookContractInfo(contracts=[newer]))
+
+        with caplog.at_level(logging.WARNING):
+            results = await verify_hook_contracts(self._registry(hook))
+
+        assert results == {"ahead": True}
+        assert "newer contract revision than this proxy sends" in caplog.text
+        assert f"service_implements={newer}" in caplog.text
 
     async def test_unreachable_service_is_flagged_without_raising(self) -> None:
         hook = _ContractHook("down", HookUnavailableError("down"))

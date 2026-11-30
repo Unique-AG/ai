@@ -51,9 +51,20 @@ class HookBlockedError(HookError):
 
     @classmethod
     def from_response(cls, response: HookResponse, *, hook: str) -> HookBlockedError:
-        # The reason is free text written by the hook and may quote the request.
-        # It goes in ``details`` for the caller, never in the message: messages
-        # are logged.
+        """Turn a hook's block decision into the error returned to the caller.
+
+        The reason is free text written by the hook and may quote the request.
+        It goes in the error ``details`` for the caller, never in the message,
+        because messages are logged.
+
+        Args:
+            response (HookResponse): The block decision.
+            hook (str): Name of the hook that decided.
+
+        Returns:
+            (HookBlockedError): An error whose details carry the hook's name,
+                its reason and its categories.
+        """
         details: list[dict[str, Any]] = []
         if response.reason:
             details.append({"reason": response.reason})

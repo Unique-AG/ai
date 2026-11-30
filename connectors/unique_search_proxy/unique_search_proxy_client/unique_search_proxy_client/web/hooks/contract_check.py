@@ -45,6 +45,14 @@ def _versions(contracts: list[str]) -> set[int]:
     return versions
 
 
+def _is_newer_revision(contract: str, version: int, revision: int) -> bool:
+    try:
+        other_version, other_revision = parse_contract_id(contract)
+    except ValueError:
+        return False
+    return other_version == version and other_revision > revision
+
+
 def _checked(registry: HookRegistry) -> list[HookRegistration]:
     return [
         registration
@@ -70,6 +78,23 @@ async def _check_one(registration: HookRegistration) -> bool:
             exc.message,
         )
         return False
+    pinned_revision = parse_contract_id(registration.contract)[1]
+    newer = [
+        contract
+        for contract in info.contracts
+        if _is_newer_revision(contract, pinned_version, pinned_revision)
+    ]
+    if newer:
+        # Still compatible, but the service may use what this proxy does not
+        # know yet, such as a response action added in the newer revision.
+        _LOGGER.warning(
+            "hook service implements a newer contract revision than this proxy "
+            "sends; upgrade the proxy before relying on what it added hook=%s "
+            "pinned=%s service_implements=%s",
+            registration.hook.name,
+            registration.contract,
+            ",".join(newer),
+        )
     if pinned_version not in _versions(info.contracts):
         _LOGGER.warning(
             "hook service may be incompatible and need an upgrade hook=%s "

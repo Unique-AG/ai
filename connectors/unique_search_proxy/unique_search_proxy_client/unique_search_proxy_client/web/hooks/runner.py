@@ -53,6 +53,16 @@ def _stages(
         yield list(group)
 
 
+def _own_copy(request: HookRequest) -> HookRequest:
+    """Copy the request for one hook.
+
+    Hooks run in the proxy's process share nothing mutable, so a hook that edits
+    its request (say, drops URLs from a crawl) cannot change what another hook
+    checks.
+    """
+    return request.model_copy(deep=True)
+
+
 def _flatten(group: BaseExceptionGroup) -> Iterator[BaseException]:
     for exc in group.exceptions:
         if isinstance(exc, BaseExceptionGroup):
@@ -109,7 +119,7 @@ class HookRunner:
         )
         for stage in _stages(registrations):
             if len(stage) == 1:
-                await self._run_hook(stage[0], request)
+                await self._run_hook(stage[0], _own_copy(request))
             else:
                 await self._run_stage(stage, request)
 
@@ -118,12 +128,26 @@ class HookRunner:
         stage: Sequence[HookRegistration],
         request: HookRequest,
     ) -> None:
+        tasks: list[asyncio.Task[None]] = []
         try:
             async with asyncio.TaskGroup() as group:
-                for registration in stage:
-                    group.create_task(self._run_hook(registration, request))
+                tasks = [
+                    group.create_task(
+                        self._run_hook(registration, _own_copy(request)),
+                    )
+                    for registration in stage
+                ]
         except BaseExceptionGroup as failures:
             raise _stage_failure(failures) from None
+        # A task group ends normally when a child was cancelled on its own. That
+        # hook gave no decision, so the request must not continue.
+        for registration, task in zip(stage, tasks, strict=True):
+            if task.cancelled():
+                name = registration.hook.name
+                record_hook_run(name, request.event.value, "failed", 0.0)
+                raise HookUnavailableError(
+                    f"Hook '{name}' was cancelled before it decided",
+                ).for_hook(name)
 
     async def _run_hook(
         self,
@@ -144,6 +168,16 @@ class HookRunner:
             )
         except HookUnavailableError as exc:
             failure = exc
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                # The request, or the stage after another hook decided, is
+                # being cancelled: let it propagate.
+                raise
+            # The hook cancelled itself, e.g. by awaiting a cancelled future.
+            failure = HookUnavailableError(
+                f"Hook '{name}' was cancelled before it decided",
+            )
         duration = time.perf_counter() - started
 
         if failure is not None:

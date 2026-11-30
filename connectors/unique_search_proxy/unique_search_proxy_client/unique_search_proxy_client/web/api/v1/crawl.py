@@ -118,6 +118,7 @@ async def crawl(
 
     try:
         _enforce_url_limits(body.urls)
+        # Hooks must see what the caller sent, unchanged: they decide on it.
         await run_hooks(
             request.app,
             HookPoint.CRAWL_BEFORE_REQUEST,

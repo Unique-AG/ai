@@ -36,6 +36,8 @@ class HookAuthenticator(Protocol):
 
 
 class NoAuth:
+    """Sends no credentials; the network decides who reaches the hook."""
+
     async def headers(self) -> dict[str, str]:
         return {}
 
@@ -134,7 +136,20 @@ def build_authenticator(
     *,
     environ: Mapping[str, str],
 ) -> HookAuthenticator:
-    """Build the authenticator of a service; raise ``ValueError`` when it cannot work."""
+    """Build the authenticator for a hook service's ``auth`` setting.
+
+    Args:
+        service_name (str): The service's name; its API key env var is derived
+            from it.
+        auth (HookAuth): The service's ``auth`` setting.
+        environ (Mapping[str, str]): Where the API key is read from.
+
+    Returns:
+        (HookAuthenticator): Produces the credential headers of each request.
+
+    Raises:
+        ValueError: The type is ``apiKey`` and the key's env var is not set.
+    """
     match auth:
         case NoHookAuth():
             return NoAuth()

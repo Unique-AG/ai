@@ -66,14 +66,25 @@ async def check_hook_service(
     headers: Mapping[str, str] | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> list[str]:
-    """Return what is wrong with the hook service at ``url``; empty when it conforms.
+    """Check a hook service against the current contract.
 
-    Sends one sample request per hook point (all of them unless ``hook_points``
-    is given) and checks that each answer is a valid decision, then checks that
-    the service reports the current contract version. Authenticate with
-    ``api_key`` (bearer token) or with your own ``headers``.
+    Sends one sample request per hook point and checks that each answer is a
+    valid decision, then checks that the service reports the current contract
+    version on its contract route.
+
+    Args:
+        url (str): The service's hook URL, e.g. ``https://host/hooks``.
+        hook_points (list[HookPoint] | None): Hook points to check; all when None.
+        api_key (str | None): Sent as ``Authorization: Bearer <key>`` when given.
+        headers (Mapping[str, str] | None): Extra headers, e.g. a custom key header.
+        http_client (httpx.AsyncClient | None): Client to use; one is created and
+            closed when None.
+
+    Returns:
+        (list[str]): One line per problem, including requests that could not be
+            sent; empty when the service conforms.
     """
-    headers = {
+    request_headers = {
         **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
         **(headers or {}),
     }
@@ -81,7 +92,11 @@ async def check_hook_service(
     problems: list[str] = []
     try:
         for point, body in sample_requests(hook_points).items():
-            response = await client.post(url, json=body, headers=headers)
+            try:
+                response = await client.post(url, json=body, headers=request_headers)
+            except httpx.HTTPError as exc:
+                problems.append(f"{point.value}: no answer ({type(exc).__name__})")
+                continue
             if not response.is_success:
                 problems.append(f"{point.value}: answered HTTP {response.status_code}")
                 continue
@@ -90,20 +105,27 @@ async def check_hook_service(
             except (ValueError, ValidationError) as exc:
                 problems.append(f"{point.value}: answer is not a decision ({exc})")
 
-        response = await client.get(f"{url.rstrip('/')}/contract", headers=headers)
+        try:
+            response = await client.get(
+                f"{url.rstrip('/')}/contract",
+                headers=request_headers,
+            )
+        except httpx.HTTPError as exc:
+            problems.append(f"contract: no answer ({type(exc).__name__})")
+            return problems
         if not response.is_success:
             problems.append(f"contract: answered HTTP {response.status_code}")
-        else:
-            try:
-                info = HookContractInfo.model_validate(response.json())
-            except (ValueError, ValidationError) as exc:
-                problems.append(f"contract: answer is not contract info ({exc})")
-            else:
-                version = str(current_contract().version)
-                if version not in {item.split(".")[0] for item in info.contracts}:
-                    problems.append(
-                        f"contract: version {version} is not among {info.contracts}",
-                    )
+            return problems
+        try:
+            info = HookContractInfo.model_validate(response.json())
+        except (ValueError, ValidationError) as exc:
+            problems.append(f"contract: answer is not contract info ({exc})")
+            return problems
+        version = str(current_contract().version)
+        if version not in {item.split(".")[0] for item in info.contracts}:
+            problems.append(
+                f"contract: version {version} is not among {info.contracts}",
+            )
     finally:
         if http_client is None:
             await client.aclose()

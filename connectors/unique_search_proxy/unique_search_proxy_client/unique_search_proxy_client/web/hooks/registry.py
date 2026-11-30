@@ -119,9 +119,21 @@ def build_hook_registry(
 ) -> HookRegistry:
     """Build the registry from the hook settings and the in-process hooks.
 
-    Raises ``HookConfigurationError`` naming every problem when a service cannot
-    run (invalid name, contract other than the one this release sends, missing
-    credentials) or a required hook point is not covered by an enabled service.
+    Args:
+        settings (HooksSettings): The hook services and required hook points.
+        in_process_hooks (Sequence[HookRegistration]): Hooks that run inside the
+            proxy; registered before the services.
+        environ (Mapping[str, str] | None): Where API keys are read from; the
+            process environment when None.
+
+    Returns:
+        (HookRegistry): The in-process hooks and every enabled service.
+
+    Raises:
+        HookConfigurationError: Names every problem at once: a service that
+            cannot run (invalid name, contract other than the one this release
+            sends, missing credentials) or a required hook point that no enabled
+            service covers.
     """
     environ = os.environ if environ is None else environ
     problems: list[str] = []

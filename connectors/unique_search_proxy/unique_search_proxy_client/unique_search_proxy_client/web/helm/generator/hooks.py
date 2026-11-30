@@ -27,6 +27,11 @@ HOOKS_HAS_SERVICES_CHECK = f"({_ENABLED_SERVICES.format(root='.')})"
 
 
 def hook_auth_types() -> list[str]:
+    """List the ``auth.type`` values the proxy accepts.
+
+    Returns:
+        (list[str]): The discriminator of each auth settings model, in order.
+    """
     return [
         str(get_args(model.model_fields["type"].annotation)[0])
         for model in HOOK_AUTH_MODELS
@@ -42,7 +47,17 @@ def _go_list(values: list[str]) -> str:
 
 
 def emit_hooks_env(*, hooks: bool) -> list[str]:
-    """Env vars of the hook settings: the services, the required hook points, the keys."""
+    """Emit the env vars of the hook settings.
+
+    Args:
+        hooks (bool): True for the Helm-hook (job) env block, whose root context
+            is ``.ctx``; False for the deployment env block.
+
+    Returns:
+        (list[str]): Template lines setting ``HOOKS_REQUIRE``, ``HOOKS_SERVICES``
+            and one ``HOOKS_API_KEY_<NAME>`` per service with an API key. They
+            render nothing when no hook is configured.
+    """
     root = ".ctx" if hooks else "."
     values = ".ctx.Values" if hooks else ".Values"
     return [
@@ -66,7 +81,12 @@ def emit_hooks_env(*, hooks: bool) -> list[str]:
 
 
 def emit_hooks_egress() -> list[str]:
-    """One Cilium rule per enabled hook service, for the host of its ``apiUrl``."""
+    """Emit the egress rules of the hook services.
+
+    Returns:
+        (list[str]): Template lines rendering one Cilium rule per enabled
+            service, for the host and port of its ``apiUrl``.
+    """
     return [
         f"{{{{- range $name, $service := ({_ENABLED_SERVICES.format(root='.')}) }}}}",
         '{{- $parsed := urlParse (required (printf "hooks.services.%s.apiUrl is '
@@ -87,6 +107,12 @@ def emit_hooks_egress() -> list[str]:
 
 
 def emit_hooks_secret_provider() -> list[str]:
+    """Emit the secret-provider collection of the hook services' API keys.
+
+    Returns:
+        (list[str]): Template lines registering the ``auth.apiKey`` reference of
+            each enabled service that has one.
+    """
     return [
         "{{- range $name, $service := "
         f"({_ENABLED_SERVICES.format(root='.ctx')}) -}}}}",
@@ -139,6 +165,9 @@ every hook point in hooks.require is covered by an enabled service.
 {{- if not $service.apiUrl -}}
 {{- fail (printf "search-proxy: %s.apiUrl is required." $at) -}}
 {{- end -}}
+{{- if not (regexMatch "^https?://[^/]+" (toString $service.apiUrl)) -}}
+{{- fail (printf "search-proxy: %s.apiUrl must be an http(s) URL with a host." $at) -}}
+{{- end -}}
 {{- if not $service.hookPoints -}}
 {{- fail (printf "search-proxy: %s.hookPoints must list at least one hook point (%s)." $at (join ", " $hookPoints)) -}}
 {{- end -}}
@@ -160,6 +189,9 @@ every hook point in hooks.require is covered by an enabled service.
 {{- end -}}
 {{- if and (eq $authType "gcpWorkloadIdentity") (not $service.auth.audience) -}}
 {{- fail (printf "search-proxy: %s.auth.audience is required when auth.type is gcpWorkloadIdentity." $at) -}}
+{{- end -}}
+{{- if and (ne $authType "none") (not (hasPrefix "https://" (toString $service.apiUrl))) (ne (toString (get $service "allowInsecureHttp")) "true") -}}
+{{- fail (printf "search-proxy: %s.apiUrl must use https when the service is sent credentials (auth.type %s). Set %s.allowInsecureHttp to true to send them over http on a trusted network." $at $authType $at) -}}
 {{- end -}}
 {{- if not $service.contract -}}
 {{- fail (printf "search-proxy: %s.contract is required: pin the hook contract the service was built against, such as '%s'." $at $current) -}}
@@ -190,7 +222,12 @@ every hook point in hooks.require is covered by an enabled service.
 
 
 def emit_hooks_defines() -> list[str]:
-    """Helper templates and the render guard of the hooks block."""
+    """Emit the helper templates and the render guard of the hooks block.
+
+    Returns:
+        (list[str]): Template lines with the supported contracts, hook points
+            and auth types of this release filled in.
+    """
     contracts = supported_contracts()
     supported = " ".join(
         f'"{version}" {contract.revision}'
@@ -206,8 +243,65 @@ def emit_hooks_defines() -> list[str]:
     )
 
 
+# Fields each auth type takes besides ``type``. The proxy rejects any other
+# field, so the schema must too, or a value file could pass Helm and then stop
+# the pod from starting.
+_AUTH_FIELDS: dict[str, dict[str, dict[str, Any]]] = {
+    "none": {},
+    "apiKey": {
+        "apiKey": {
+            "$ref": "#/$defs/valueSourceSensitive",
+            "description": "The key, as a secret reference. Required.",
+        },
+        "header": {
+            "type": "string",
+            "description": (
+                "Header the key is sent in, as is. Unset sends "
+                "'Authorization: Bearer <key>'."
+            ),
+        },
+    },
+    "azureWorkloadIdentity": {
+        "scope": {
+            "type": "string",
+            "description": "Scope the token is requested for. Required.",
+        },
+    },
+    "gcpWorkloadIdentity": {
+        "audience": {
+            "type": "string",
+            "description": "Audience the ID token is issued for. Required.",
+        },
+    },
+}
+
+
+def _auth_schema() -> dict[str, Any]:
+    auth_types = hook_auth_types()
+    if set(auth_types) != set(_AUTH_FIELDS):
+        msg = f"_AUTH_FIELDS must describe exactly the auth types {auth_types}"
+        raise ValueError(msg)
+    return {
+        "type": "object",
+        "required": ["type"],
+        "properties": {"type": {"type": "string", "enum": auth_types}},
+        "oneOf": [
+            {
+                "additionalProperties": False,
+                "properties": {"type": {"const": auth_type}, **_AUTH_FIELDS[auth_type]},
+            }
+            for auth_type in auth_types
+        ],
+    }
+
+
 def hooks_schema() -> dict[str, Any]:
-    """JSON Schema of the chart's ``hooks`` values block."""
+    """Build the JSON Schema of the chart's ``hooks`` values block.
+
+    Returns:
+        (dict[str, Any]): The schema, allowing per auth type only the fields the
+            proxy accepts for it.
+    """
     hook_point = {"type": "string", "enum": _hook_points()}
     service = {
         "type": "object",
@@ -228,37 +322,19 @@ def hooks_schema() -> dict[str, Any]:
                     'e.g. "1.1". Must equal the contract this release sends.'
                 ),
             },
-            "auth": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["type"],
-                "properties": {
-                    "type": {"type": "string", "enum": hook_auth_types()},
-                    "apiKey": {
-                        "$ref": "#/$defs/valueSourceSensitive",
-                        "description": "Required for type apiKey.",
-                    },
-                    "header": {
-                        "type": "string",
-                        "description": (
-                            "For type apiKey: header the key is sent in, as is. "
-                            "Unset sends 'Authorization: Bearer <key>'."
-                        ),
-                    },
-                    "scope": {
-                        "type": "string",
-                        "description": "Required for type azureWorkloadIdentity.",
-                    },
-                    "audience": {
-                        "type": "string",
-                        "description": "Required for type gcpWorkloadIdentity.",
-                    },
-                },
-            },
+            "auth": _auth_schema(),
             "hookPoints": {"type": "array", "minItems": 1, "items": hook_point},
             "stage": {"type": "integer", "minimum": 1, "default": 1},
             "timeoutSeconds": {"type": "number", "exclusiveMinimum": 0, "default": 5},
             "verifyContract": {"type": "boolean", "default": True},
+            "allowInsecureHttp": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "Allow an http:// apiUrl for a service that is sent "
+                    "credentials. Only for a trusted network."
+                ),
+            },
         },
     }
     return {

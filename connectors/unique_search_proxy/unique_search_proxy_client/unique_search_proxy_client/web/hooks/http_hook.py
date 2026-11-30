@@ -114,7 +114,7 @@ class HttpHook:
                 f"Hook '{self._name}' did not answer within "
                 f"{self._settings.timeout_seconds}s",
             ) from exc
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             # Error class only: httpx messages can carry the hook URL.
             raise HookUnavailableError(
                 f"Hook '{self._name}' could not be reached ({type(exc).__name__})",

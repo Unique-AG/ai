@@ -88,22 +88,64 @@ def schema_fingerprint(schemas: dict[str, Any]) -> str:
 
 
 def snapshot_path(version: int) -> Path:
+    """Where the snapshot of a contract version is stored.
+
+    Args:
+        version (int): The contract version.
+
+    Returns:
+        (Path): ``contract/v<version>.json``; the file may not exist.
+    """
     return CONTRACT_DIR / f"v{version}.json"
 
 
 def load_snapshot(version: int) -> dict[str, Any]:
+    """Read the snapshot of a contract version.
+
+    Args:
+        version (int): The contract version.
+
+    Returns:
+        (dict[str, Any]): The version, its revision history and its schemas.
+
+    Raises:
+        OSError: The snapshot file does not exist or cannot be read.
+        json.JSONDecodeError: The snapshot file is not valid JSON.
+    """
     return json.loads(snapshot_path(version).read_text(encoding="utf-8"))
 
 
+def snapshot_versions() -> list[int]:
+    """Contract versions that have a snapshot file, in ascending order.
+
+    Returns:
+        (list[int]): The ``<n>`` of every ``contract/v<n>.json``.
+    """
+    versions = [
+        int(match.group(1))
+        for path in CONTRACT_DIR.glob("v*.json")
+        if (match := _SNAPSHOT_NAME_RE.match(path.name)) is not None
+    ]
+    return sorted(versions)
+
+
 def supported_contracts() -> dict[int, HookContract]:
-    """Every contract version this release can send, at its latest revision."""
+    """Every contract version this release can send, at its latest revision.
+
+    Returns:
+        (dict[int, HookContract]): The contracts by version.
+
+    Raises:
+        ValueError: A snapshot has no revision history.
+        OSError: A snapshot file cannot be read.
+        json.JSONDecodeError: A snapshot file is not valid JSON.
+    """
     contracts: dict[int, HookContract] = {}
-    for path in sorted(CONTRACT_DIR.glob("v*.json")):
-        match = _SNAPSHOT_NAME_RE.match(path.name)
-        if match is None:
-            continue
-        version = int(match.group(1))
-        revisions = load_snapshot(version)["revisions"]
+    for version in snapshot_versions():
+        revisions = load_snapshot(version).get("revisions") or []
+        if not revisions:
+            msg = f"v{version}: snapshot has no revision history"
+            raise ValueError(msg)
         contracts[version] = HookContract(
             version=version,
             revision=revisions[-1]["revision"],
@@ -112,6 +154,15 @@ def supported_contracts() -> dict[int, HookContract]:
 
 
 def current_contract() -> HookContract:
+    """The contract the models in ``models.py`` describe, at its latest revision.
+
+    Returns:
+        (HookContract): The contract of ``CONTRACT_VERSION``.
+
+    Raises:
+        KeyError: ``CONTRACT_VERSION`` has no snapshot file.
+        ValueError: Its snapshot has no revision history.
+    """
     return supported_contracts()[CONTRACT_VERSION]
 
 
@@ -198,6 +249,15 @@ def _definition_changes(
         for prop in sorted(new_required - old_required):
             problems.append(f"{name}.{prop} became required")
 
+    if (
+        side == "response"
+        and new.get("additionalProperties") is False
+        and old.get("additionalProperties") is not False
+    ):
+        # Hooks may send fields the proxy does not know; a closed object would
+        # start rejecting answers that validated before.
+        problems.append(f"{name} no longer accepts unknown fields")
+
     for value in old.get("enum", []):
         if value not in new.get("enum", []):
             problems.append(f"{name} lost the value {value!r}")
@@ -225,19 +285,30 @@ def breaking_changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
 
 
 def snapshot_drift() -> list[str]:
-    """Ways the committed snapshots disagree with the models or with themselves."""
+    """Ways the committed snapshots disagree with the models or with themselves.
+
+    Returns:
+        (list[str]): One line per problem; empty when the snapshots are in order.
+
+    Raises:
+        OSError: A snapshot file cannot be read.
+        json.JSONDecodeError: A snapshot file is not valid JSON.
+    """
     problems: list[str] = []
-    for version in supported_contracts():
+    for version in snapshot_versions():
         snapshot = load_snapshot(version)
-        revisions = snapshot["revisions"]
-        if [entry["revision"] for entry in revisions] != list(
+        revisions = snapshot.get("revisions") or []
+        if not revisions:
+            problems.append(f"v{version}: snapshot has no revision history")
+            continue
+        if [entry.get("revision") for entry in revisions] != list(
             range(1, len(revisions) + 1),
         ):
             problems.append(f"v{version}: revisions are not numbered 1..n")
         if any(not str(entry.get("changes", "")).strip() for entry in revisions):
             problems.append(f"v{version}: every revision needs a 'changes' note")
         stored = {key: snapshot[key] for key in _SIDES}
-        if schema_fingerprint(stored) != revisions[-1]["sha256"]:
+        if schema_fingerprint(stored) != revisions[-1].get("sha256"):
             problems.append(
                 f"v{version}: schemas were edited without adding a revision",
             )
@@ -247,12 +318,30 @@ def snapshot_drift() -> list[str]:
         return problems
     current = load_snapshot(CONTRACT_VERSION)
     stored = {key: current[key] for key in _SIDES}
-    if schema_fingerprint(stored) != schema_fingerprint(build_schemas()):
+    schemas = build_schemas()
+    if schema_fingerprint(stored) != schema_fingerprint(schemas):
         problems.append(
             f"v{CONTRACT_VERSION}: models differ from the snapshot; run "
             "`python -m unique_search_proxy_core.hooks.contract --changes ...`",
         )
+    elif stored != schemas:
+        # Same contract, but hook authors read these descriptions.
+        problems.append(
+            f"v{CONTRACT_VERSION}: descriptions differ from the models; run "
+            "`python -m unique_search_proxy_core.hooks.contract` to refresh them",
+        )
     return problems
+
+
+def _write_snapshot(revisions: list[dict[str, Any]], schemas: dict[str, Any]) -> None:
+    snapshot_path(CONTRACT_VERSION).write_text(
+        json.dumps(
+            {"version": CONTRACT_VERSION, "revisions": revisions, **schemas},
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 def update_snapshot(changes: str) -> HookContract:
@@ -268,6 +357,10 @@ def update_snapshot(changes: str) -> HookContract:
         revisions = snapshot["revisions"]
         stored = {key: snapshot[key] for key in _SIDES}
         if schema_fingerprint(stored) == schema_fingerprint(schemas):
+            if stored != schemas:
+                # Only descriptions or titles changed: refresh the text, keep
+                # the revision.
+                _write_snapshot(revisions, schemas)
             return current_contract()
         problems = breaking_changes(stored, schemas)
         if problems:
@@ -289,18 +382,20 @@ def update_snapshot(changes: str) -> HookContract:
             "changes": changes.strip(),
         },
     )
-    path.write_text(
-        json.dumps(
-            {"version": CONTRACT_VERSION, "revisions": revisions, **schemas},
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    _write_snapshot(revisions, schemas)
     return current_contract()
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Check the snapshots, or record the models as the current contract.
+
+    Args:
+        argv (list[str] | None): Command-line arguments; ``sys.argv`` when None.
+
+    Returns:
+        (int): 0 on success. 1 when ``--check`` finds drift, when a change is
+            breaking, or when a compatible change comes without ``--changes``.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Exit 1 on drift.")
     parser.add_argument("--changes", default="", help="What changed, for operators.")

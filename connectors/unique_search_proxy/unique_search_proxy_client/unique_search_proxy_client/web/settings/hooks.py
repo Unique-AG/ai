@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from unique_search_proxy_core.hooks import HookPoint
@@ -137,6 +138,36 @@ class HookServiceSettings(BaseModel):
         default=True,
         description="Set false to switch the service off without removing it.",
     )
+    allow_insecure_http: bool = Field(
+        default=False,
+        description=(
+            "Allow an http:// URL for a service that is sent credentials. The "
+            "credentials and the request then travel unencrypted; use it only "
+            "on a trusted network, such as localhost or inside the cluster."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_api_url(self) -> HookServiceSettings:
+        try:
+            url = httpx.URL(self.api_url)
+        except httpx.InvalidURL as exc:
+            msg = "apiUrl is not a valid URL"
+            raise ValueError(msg) from exc
+        if url.scheme not in {"http", "https"} or not url.host:
+            msg = "apiUrl must be an http(s) URL with a host"
+            raise ValueError(msg)
+        if (
+            url.scheme != "https"
+            and self.auth.type != "none"
+            and not self.allow_insecure_http
+        ):
+            msg = (
+                "apiUrl must use https when the service is sent credentials; "
+                "set allowInsecureHttp to true to send them over http"
+            )
+            raise ValueError(msg)
+        return self
 
 
 @helm_settings(
@@ -167,15 +198,40 @@ class HooksSettings(BaseSettings):
 
 
 def is_valid_service_name(name: str) -> bool:
+    """Check a hook service name.
+
+    Args:
+        name (str): The key of the service under ``hooks.services``.
+
+    Returns:
+        (bool): Whether it is lowercase words joined by ``-``, which is what the
+            API key env var name is derived from.
+    """
     return _SERVICE_NAME_RE.match(name) is not None
 
 
 def api_key_env_var(service_name: str) -> str:
-    """Env var holding the API key of ``service_name``."""
+    """Name the env var that holds a service's API key.
+
+    Args:
+        service_name (str): The key of the service under ``hooks.services``.
+
+    Returns:
+        (str): ``HOOKS_API_KEY_<NAME>``, e.g. ``HOOKS_API_KEY_CRAWL_POLICY`` for
+            ``crawl-policy``.
+    """
     return f"{HOOKS_ENV_PREFIX}API_KEY_{service_name.upper().replace('-', '_')}"
 
 
 def get_hooks_settings() -> HooksSettings:
+    """Load the hook settings from ``HOOKS_*`` env vars.
+
+    Returns:
+        (HooksSettings): The required hook points and the hook services.
+
+    Raises:
+        pydantic.ValidationError: A service is incomplete or has unknown keys.
+    """
     return get_settings(HooksSettings, env_prefix=HOOKS_ENV_PREFIX)
 
 

@@ -241,6 +241,7 @@ hooks:
   #     stage: 1                        # same stage runs together; stages run in order
   #     timeoutSeconds: 5
   #     verifyContract: true
+  #     allowInsecureHttp: false      # true to send credentials to an http:// apiUrl
   #     enabled: true
 
 # ════ Exposure ════════════════════════════════════════════════════════════════

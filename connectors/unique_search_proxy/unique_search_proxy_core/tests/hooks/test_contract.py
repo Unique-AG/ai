@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 from typing import Any
 
@@ -183,6 +184,18 @@ class TestBreakingChanges:
             "response: (root).score became required",
         ]
 
+    def test_response_that_stops_accepting_unknown_fields_is_breaking(
+        self,
+        schemas: dict[str, Any],
+    ) -> None:
+        new = copy.deepcopy(schemas)
+        new["response"]["additionalProperties"] = False
+
+        assert breaking_changes(schemas, new) == [
+            "response: (root) no longer accepts unknown fields",
+        ]
+        assert breaking_changes(new, copy.deepcopy(new)) == []
+
     def test_removed_hook_point_is_breaking(self, schemas: dict[str, Any]) -> None:
         new = copy.deepcopy(schemas)
         new["request"]["oneOf"] = [
@@ -286,3 +299,36 @@ class TestUpdateSnapshot:
             "edited without adding a revision" in problem
             for problem in snapshot_drift()
         )
+
+    def test_description_change_refreshes_the_snapshot_without_a_revision(
+        self,
+        scratch_contract_dir: Path,
+        schemas: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        before = current_contract()
+        schemas["response"]["properties"]["reason"]["description"] = "reworded"
+        monkeypatch.setattr(contract_module, "build_schemas", lambda: schemas)
+
+        assert any("descriptions differ" in problem for problem in snapshot_drift())
+
+        assert update_snapshot("") == before
+        stored = load_snapshot(before.version)
+        assert stored["response"]["properties"]["reason"]["description"] == "reworded"
+        assert snapshot_drift() == []
+
+    def test_snapshot_without_revisions_is_reported_not_raised(
+        self,
+        scratch_contract_dir: Path,
+    ) -> None:
+        path = scratch_contract_dir / f"v{CONTRACT_VERSION}.json"
+        snapshot = json.loads(path.read_text())
+        snapshot["revisions"] = []
+        path.write_text(json.dumps(snapshot))
+
+        assert snapshot_drift() == [
+            f"v{CONTRACT_VERSION}: snapshot has no revision history",
+        ]
+        assert contract_module.main(["--check"]) == 1
+        with pytest.raises(ValueError, match="no revision history"):
+            supported_contracts()

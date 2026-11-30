@@ -171,6 +171,13 @@ expect_hook_failure "auth.apiKey is required" --set-json 'hooks.services.guard.a
 expect_hook_failure "auth.scope is required" --set-json 'hooks.services.guard.auth={"type":"azureWorkloadIdentity"}'
 expect_hook_failure "auth.audience is required" --set-json 'hooks.services.guard.auth={"type":"gcpWorkloadIdentity"}'
 expect_hook_failure "hookPoints" --set 'hooks.services.guard.hookPoints={search.after_response}'
+# A field of another auth type is refused, as the proxy would refuse it at startup.
+expect_hook_failure "auth" --set-json 'hooks.services.guard.auth={"type":"none","scope":"api://x/.default"}'
+expect_hook_failure "auth" --set-json 'hooks.services.guard.auth={"type":"azureWorkloadIdentity","scope":"api://x/.default","header":"X-Api-Key"}'
+# Credentials are not sent over http unless the service opts in.
+expect_hook_failure "must use https when the service is sent credentials" --set-string hooks.services.guard.apiUrl=http://guard.corp.example/hooks
+render_defaults -f "${hook_fixture}" --set-string hooks.services.guard.apiUrl=http://guard.corp.example/hooks --set hooks.services.guard.allowInsecureHttp=true >/dev/null
+expect_hook_failure "apiUrl" --set-string hooks.services.guard.apiUrl=guard.corp.example/hooks
 # Requiring a hook point without any service refuses the render too.
 err="$(render_defaults --set 'hooks.require={search.before_request}' 2>&1 >/dev/null || true)"
 if ! grep -qF "no enabled hook service covers it" <<<"${err}"; then

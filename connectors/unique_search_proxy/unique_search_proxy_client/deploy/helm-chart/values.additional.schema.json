@@ -722,7 +722,6 @@
               },
               "auth": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "type"
                 ],
@@ -735,24 +734,58 @@
                       "azureWorkloadIdentity",
                       "gcpWorkloadIdentity"
                     ]
-                  },
-                  "apiKey": {
-                    "$ref": "#/$defs/valueSourceSensitive",
-                    "description": "Required for type apiKey."
-                  },
-                  "header": {
-                    "type": "string",
-                    "description": "For type apiKey: header the key is sent in, as is. Unset sends 'Authorization: Bearer <key>'."
-                  },
-                  "scope": {
-                    "type": "string",
-                    "description": "Required for type azureWorkloadIdentity."
-                  },
-                  "audience": {
-                    "type": "string",
-                    "description": "Required for type gcpWorkloadIdentity."
                   }
-                }
+                },
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "none"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "apiKey"
+                      },
+                      "apiKey": {
+                        "$ref": "#/$defs/valueSourceSensitive",
+                        "description": "The key, as a secret reference. Required."
+                      },
+                      "header": {
+                        "type": "string",
+                        "description": "Header the key is sent in, as is. Unset sends 'Authorization: Bearer <key>'."
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "azureWorkloadIdentity"
+                      },
+                      "scope": {
+                        "type": "string",
+                        "description": "Scope the token is requested for. Required."
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "gcpWorkloadIdentity"
+                      },
+                      "audience": {
+                        "type": "string",
+                        "description": "Audience the ID token is issued for. Required."
+                      }
+                    }
+                  }
+                ]
               },
               "hookPoints": {
                 "type": "array",
@@ -779,6 +812,11 @@
               "verifyContract": {
                 "type": "boolean",
                 "default": true
+              },
+              "allowInsecureHttp": {
+                "type": "boolean",
+                "default": false,
+                "description": "Allow an http:// apiUrl for a service that is sent credentials. Only for a trusted network."
               }
             }
           }

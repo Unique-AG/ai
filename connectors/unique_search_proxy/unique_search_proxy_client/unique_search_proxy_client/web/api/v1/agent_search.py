@@ -91,6 +91,7 @@ async def agent_search(
     )
 
     try:
+        # Hooks must see what the caller sent, unchanged: they decide on it.
         await run_hooks(
             request.app,
             HookPoint.AGENT_SEARCH_BEFORE_REQUEST,
@@ -188,6 +189,7 @@ async def agent_search_stream(
     )
 
     try:
+        # Hooks must see what the caller sent, unchanged: they decide on it.
         await run_hooks(
             request.app,
             HookPoint.AGENT_SEARCH_BEFORE_REQUEST,

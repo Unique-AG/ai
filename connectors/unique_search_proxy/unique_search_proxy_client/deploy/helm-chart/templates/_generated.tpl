@@ -603,6 +603,9 @@ every hook point in hooks.require is covered by an enabled service.
 {{- if not $service.apiUrl -}}
 {{- fail (printf "search-proxy: %s.apiUrl is required." $at) -}}
 {{- end -}}
+{{- if not (regexMatch "^https?://[^/]+" (toString $service.apiUrl)) -}}
+{{- fail (printf "search-proxy: %s.apiUrl must be an http(s) URL with a host." $at) -}}
+{{- end -}}
 {{- if not $service.hookPoints -}}
 {{- fail (printf "search-proxy: %s.hookPoints must list at least one hook point (%s)." $at (join ", " $hookPoints)) -}}
 {{- end -}}
@@ -624,6 +627,9 @@ every hook point in hooks.require is covered by an enabled service.
 {{- end -}}
 {{- if and (eq $authType "gcpWorkloadIdentity") (not $service.auth.audience) -}}
 {{- fail (printf "search-proxy: %s.auth.audience is required when auth.type is gcpWorkloadIdentity." $at) -}}
+{{- end -}}
+{{- if and (ne $authType "none") (not (hasPrefix "https://" (toString $service.apiUrl))) (ne (toString (get $service "allowInsecureHttp")) "true") -}}
+{{- fail (printf "search-proxy: %s.apiUrl must use https when the service is sent credentials (auth.type %s). Set %s.allowInsecureHttp to true to send them over http on a trusted network." $at $authType $at) -}}
 {{- end -}}
 {{- if not $service.contract -}}
 {{- fail (printf "search-proxy: %s.contract is required: pin the hook contract the service was built against, such as '%s'." $at $current) -}}

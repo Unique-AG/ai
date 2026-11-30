@@ -274,6 +274,7 @@ hooks:
 | `stage` | When it runs: services of the same stage run at the same time, stages run in ascending order. Default 1. |
 | `timeoutSeconds` | How long the proxy waits for the service. Default 5. |
 | `enabled` | Default true. Set false to switch a service off in one environment without removing it. |
+| `allowInsecureHttp` | Default false. Credentials are only sent to an `https://` URL; set true to allow `http://` on a trusted network, such as inside the cluster. |
 
 **Authentication types:**
 
@@ -288,6 +289,8 @@ hooks:
 
 - a hook point in `require` is not covered by an enabled service;
 - a service is incomplete: no `apiUrl`, no `hookPoints`, an unknown hook point, a missing or unknown `auth.type`, or a missing setting of its auth type;
+- a service's `apiUrl` is not an http(s) URL, or is `http://` while the service is sent credentials and `allowInsecureHttp` is not set;
+- a service's `auth` has a field that belongs to another auth type;
 - a service's `contract` is not the contract the release sends.
 
 So removing the `guard` service, switching it off, or dropping `search.before_request` from its `hookPoints` while search is required fails the deployment instead of silently serving unguarded searches. With `require` empty and no services, the proxy runs without hooks.

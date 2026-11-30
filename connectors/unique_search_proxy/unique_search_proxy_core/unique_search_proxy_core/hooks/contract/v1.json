@@ -10,6 +10,7 @@
   "request": {
     "$defs": {
       "AgentSearchBeforeRequest": {
+        "description": "What a hook receives before a grounded search is sent to an agent engine.",
         "properties": {
           "contractVersion": {
             "description": "Contract the request follows, as \"<version>.<revision>\".",
@@ -57,6 +58,7 @@
         "type": "object"
       },
       "CrawlBeforeRequest": {
+        "description": "What a hook receives before URLs are fetched by a crawler.",
         "properties": {
           "contractVersion": {
             "description": "Contract the request follows, as \"<version>.<revision>\".",
@@ -131,6 +133,7 @@
         "type": "object"
       },
       "SearchBeforeRequest": {
+        "description": "What a hook receives before a search is sent to a search engine.",
         "properties": {
           "contractVersion": {
             "description": "Contract the request follows, as \"<version>.<revision>\".",
@@ -201,6 +204,7 @@
   "response": {
     "$defs": {
       "HookAction": {
+        "description": "What a hook decides: let the request continue, or refuse it.",
         "enum": [
           "allow",
           "block"
@@ -224,11 +228,11 @@
           }
         ],
         "default": null,
-        "description": "Why the request was blocked; returned to the caller.",
+        "description": "Why the request was blocked. Returned to the caller, never logged by the proxy.",
         "title": "Reason"
       },
       "categories": {
-        "description": "Hook-defined labels for what matched, e.g. 'prompt_injection'.",
+        "description": "Hook-defined labels for the kind of rule that matched, e.g. 'prompt_injection'. Logged by the proxy, so never put request content in them.",
         "items": {
           "type": "string"
         },
@@ -237,7 +241,7 @@
       },
       "metadata": {
         "additionalProperties": true,
-        "description": "Free-form data the hook wants logged with its decision.",
+        "description": "Free-form data about the decision. Not logged by the proxy.",
         "title": "Metadata",
         "type": "object"
       }

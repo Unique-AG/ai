@@ -370,7 +370,7 @@ CMD ["uvicorn", "my_hook:app", "--host", "0.0.0.0", "--port", "8080"]
 |-------|----------------|
 | Availability | Run at least two replicas. A request is refused when your hook gives no decision, so a hook outage is an outage of the endpoints it guards. |
 | Probes | Point liveness and readiness at `GET /health`. |
-| Network | The proxy calls the hook directly, not through its corporate egress proxy. It must be reachable from the search-proxy pod. |
+| Network | The proxy calls the hook directly, not through its corporate egress proxy. It must be reachable from the search-proxy pod. Serve it over https: the proxy only sends credentials to an `http://` URL when the operator sets `allowInsecureHttp`. |
 | Logging | The proxy logs your decision and categories, never the request or your reason. Apply the same care in your service: queries and URLs can contain client-identifying data. |
 
 **Authentication.** Choose how the proxy proves who it is; the operator sets the matching `auth.type` for your service.
@@ -378,7 +378,7 @@ CMD ["uvicorn", "my_hook:app", "--host", "0.0.0.0", "--port", "8080"]
 | Proxy `auth.type` | In your service |
 |-------------------|-----------------|
 | `none` | `HookService()`. Restrict access with a network policy or service mesh. |
-| `apiKey` | `HookService(api_key=…)` for `Authorization: Bearer <key>`, plus `api_key_header="X-Api-Key"` when the operator sets `header`. |
+| `apiKey` | `HookService(api_key=…)` for `Authorization: Bearer <key>`, plus `api_key_header="X-Api-Key"` when the operator sets `header`. An empty key is refused at startup, so an unset variable cannot leave the service open. |
 | `azureWorkloadIdentity`, `gcpWorkloadIdentity` | The proxy sends a signed, short-lived token as a bearer token. Verify it in front of your service (API gateway, ingress, mesh), or pass `HookService(authenticate=…)`. |
 
 `authenticate` is a function, sync or async, that receives the request headers and returns whether to serve the caller. Verify the token's signature, issuer and audience in it with your platform's library:
@@ -441,8 +441,8 @@ The wire format is a versioned contract, written `<version>.<revision>` (current
 
 | Change in the proxy | Contract | What you do |
 |---------------------|----------|-------------|
-| New optional field, new hook point | Revision bump, e.g. `1.1` → `1.2` | Nothing breaks. Run the conformance check and tell the operator to pin `1.2`. |
-| Removed or retyped field, new required answer field | New version, e.g. `2.1` | Upgrade your service to the new version, then the operator pins it. |
+| New optional request field, new hook point, new response action | Revision bump, e.g. `1.1` → `1.2` | What you receive today keeps its shape. Run the conformance check and tell the operator to pin `1.2`. Only use what the revision added once the proxy sends it: a proxy on `1.1` rejects an action added in `1.2`. |
+| Removed or retyped field, new required answer field, answers with unknown fields no longer accepted | New version, e.g. `2.1` | Upgrade your service to the new version, then the operator pins it. |
 
 The operator pins, per service, the contract it was built against. A proxy release that sends a different contract refuses to deploy until the pin is updated, so a change never reaches your service unannounced.
 

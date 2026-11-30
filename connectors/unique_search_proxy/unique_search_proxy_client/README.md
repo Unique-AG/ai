@@ -270,6 +270,7 @@ Settings of one service (unknown keys are rejected):
 | `timeoutSeconds` | `5` | How long to wait for one decision. |
 | `verifyContract` | `true` | Asks the service which contracts it implements and flags a mismatch. |
 | `enabled` | `true` | Set false to switch the service off without removing it. |
+| `allowInsecureHttp` | `false` | Credentials are only sent to an `https://` `apiUrl`. Set true to allow `http://` on a trusted network (localhost, in-cluster). |
 
 Service names are lowercase words joined by `-`.
 
@@ -294,13 +295,14 @@ The first block or failure ends the run: later stages are skipped and hooks stil
 
 - a hook point in `HOOKS_REQUIRE` is not covered by an enabled service;
 - a service is incomplete (URL, hook points, auth type and its settings, API key);
+- a service's `apiUrl` is not an http(s) URL with a host, or is `http://` while the service is sent credentials without `allowInsecureHttp`;
 - a service's `contract` is not the contract the release sends, or names a version it no longer supports.
 
 The message lists every problem and names the service or hook point. A service with `enabled: false` is not checked.
 
 **The hook contract.** What the proxy sends and expects back is a versioned contract, written `<version>.<revision>`, defined in [core](../unique_search_proxy_core/README.md#hooks). An additive change bumps the revision; a breaking change gets a new version. A hook service is upgraded on its owner's schedule, so each service pins the contract it was built against and a release that sends another one does not deploy until the pin is updated.
 
-A mismatch in the running service is flagged, not fatal. The proxy asks `GET <apiUrl>/contract` at startup and every 5 minutes. A service that reports another contract version, or cannot be asked, sets `unique_search_proxy_hook_contract_compatible{hook}` to 0, logs a warning and shows as "Check service" on the Grafana dashboard's Hooks row.
+A mismatch in the running service is flagged, not fatal. The proxy asks `GET <apiUrl>/contract` at startup and every 5 minutes. A service that reports another contract version, or cannot be asked, sets `unique_search_proxy_hook_contract_compatible{hook}` to 0, logs a warning and shows as "Check service" on the Grafana dashboard's Hooks row. A service on a newer revision of the same version stays compatible and is logged, since it may use something this proxy does not know yet. The row shows "No contract data" when no service is checked, including services with `verifyContract: false`.
 
 **Network.** Hooks are called directly, not through the `HTTP_CLIENT_` corporate proxy. The Helm chart adds a Cilium `toFQDNs` egress rule for the host of each enabled service's `apiUrl`; a hook running as a service in the same cluster needs its own network policy rule.
 

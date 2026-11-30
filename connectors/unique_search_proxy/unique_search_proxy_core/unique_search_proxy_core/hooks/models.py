@@ -36,6 +36,14 @@ class HookContext(BaseModel):
 
     @classmethod
     def from_request_context(cls, context: RequestContext) -> HookContext:
+        """Take the identity a hook is told about from the proxy's request context.
+
+        Args:
+            context (RequestContext): The caller identity of the current request.
+
+        Returns:
+            (HookContext): Its company, user and chat ids; nothing else is copied.
+        """
         return cls(
             company_id=context.company_id,
             user_id=context.user_id,
@@ -71,6 +79,8 @@ class CrawlHookPayload(BaseModel):
 
 
 class _HookRequestBase(BaseModel):
+    """Fields every hook request carries, whatever its hook point."""
+
     model_config = _wire_config
 
     contract_version: str = Field(
@@ -80,16 +90,22 @@ class _HookRequestBase(BaseModel):
 
 
 class SearchBeforeRequest(_HookRequestBase):
+    """What a hook receives before a search is sent to a search engine."""
+
     event: Literal[HookPoint.SEARCH_BEFORE_REQUEST]
     payload: SearchHookPayload
 
 
 class AgentSearchBeforeRequest(_HookRequestBase):
+    """What a hook receives before a grounded search is sent to an agent engine."""
+
     event: Literal[HookPoint.AGENT_SEARCH_BEFORE_REQUEST]
     payload: AgentSearchHookPayload
 
 
 class CrawlBeforeRequest(_HookRequestBase):
+    """What a hook receives before URLs are fetched by a crawler."""
+
     event: Literal[HookPoint.CRAWL_BEFORE_REQUEST]
     payload: CrawlHookPayload
 
@@ -117,7 +133,22 @@ def build_hook_request(
     context: RequestContext,
     contract_version: str,
 ) -> HookRequest:
-    """Build the request for ``point``; the payload must be the one it expects."""
+    """Build the request a hook receives at a hook point.
+
+    Args:
+        point (HookPoint): The hook point the request is for.
+        payload (HookPayload): What the endpoint is about to do. It must be the
+            payload model of ``point``.
+        context (RequestContext): The caller identity of the current request.
+        contract_version (str): The contract the request follows, as
+            ``"<version>.<revision>"``.
+
+    Returns:
+        (HookRequest): The request model of ``point``.
+
+    Raises:
+        pydantic.ValidationError: ``payload`` is not the payload model of ``point``.
+    """
     model = _REQUEST_MODEL_BY_POINT[point]
     return model.model_validate(  # type: ignore[return-value]
         {
@@ -130,6 +161,8 @@ def build_hook_request(
 
 
 class HookAction(StrEnum):
+    """What a hook decides: let the request continue, or refuse it."""
+
     ALLOW = "allow"
     BLOCK = "block"
 
@@ -162,6 +195,11 @@ class HookResponse(BaseModel):
 
     @classmethod
     def allow(cls) -> HookResponse:
+        """Let the request continue.
+
+        Returns:
+            (HookResponse): A decision with action ``allow``.
+        """
         return cls(action=HookAction.ALLOW)
 
     @classmethod
@@ -171,6 +209,16 @@ class HookResponse(BaseModel):
         *,
         categories: list[str] | None = None,
     ) -> HookResponse:
+        """Refuse the request.
+
+        Args:
+            reason (str | None): Why, for the caller. Never logged by the proxy.
+            categories (list[str] | None): The kinds of rule that matched. Logged
+                by the proxy, so they must not hold request content.
+
+        Returns:
+            (HookResponse): A decision with action ``block``.
+        """
         return cls(
             action=HookAction.BLOCK,
             reason=reason,
@@ -179,6 +227,7 @@ class HookResponse(BaseModel):
 
     @property
     def allowed(self) -> bool:
+        """Whether the request may continue."""
         return self.action is HookAction.ALLOW
 
 

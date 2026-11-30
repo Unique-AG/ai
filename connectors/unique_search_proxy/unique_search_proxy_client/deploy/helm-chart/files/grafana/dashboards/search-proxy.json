@@ -1584,7 +1584,7 @@
       "id": 77,
       "type": "stat",
       "title": "Hook contract",
-      "description": "Whether each hook service implements the contract its hook is pinned to. 'Check service' means the service reported another contract version or could not be asked: it may be incompatible and need an upgrade.",
+      "description": "Whether each hook service implements the contract its hook is pinned to. 'Check service' means the service reported another contract version or could not be asked: it may be incompatible and need an upgrade. 'No contract data' means no hook service is checked: none is configured, or contract verification is off for it (verifyContract: false).",
       "datasource": { "type": "prometheus", "uid": "%%PROMETHEUS_UID%%" },
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 100 },
       "fieldConfig": {
@@ -1598,7 +1598,7 @@
               }
             }
           ],
-          "noValue": "No hooks"
+          "noValue": "No contract data"
         },
         "overrides": []
       },

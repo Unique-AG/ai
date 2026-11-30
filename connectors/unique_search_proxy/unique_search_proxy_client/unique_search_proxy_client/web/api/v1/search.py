@@ -76,6 +76,7 @@ async def search(
     _LOGGER.info("search start engine=%s timeout=%ss", engine_id, timeout)
 
     try:
+        # Hooks must see what the caller sent, unchanged: they decide on it.
         await run_hooks(
             request.app,
             HookPoint.SEARCH_BEFORE_REQUEST,

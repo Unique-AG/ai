@@ -13,7 +13,10 @@ from unique_search_proxy_core.hooks.conformance import (
     check_hook_service,
     sample_requests,
 )
-from unique_search_proxy_core.hooks.contract import current_contract
+from unique_search_proxy_core.hooks.contract import (
+    current_contract,
+    supported_contracts,
+)
 from unique_search_proxy_core.hooks.service import (
     UNSUPPORTED_CONTRACT_STATUS,
     HookHandler,
@@ -24,6 +27,7 @@ from unique_search_proxy_core.hooks.service import (
 pytestmark = pytest.mark.ai
 
 _URL = "http://hook.test/hooks"
+_SUPPORTED_IDS = [contract.id for contract in supported_contracts().values()]
 
 
 async def _screen_search(request: SearchBeforeRequest) -> HookResponse:
@@ -101,7 +105,7 @@ async def test_unsupported_contract_is_refused_before_validation(
     assert response.status_code == UNSUPPORTED_CONTRACT_STATUS
     detail = response.json()["detail"]
     assert detail["code"] == "UNSUPPORTED_CONTRACT_VERSION"
-    assert detail["supported"] == [current_contract().id]
+    assert detail["supported"] == _SUPPORTED_IDS
 
 
 async def test_invalid_body_is_a_422() -> None:
@@ -130,7 +134,7 @@ async def test_contract_route_lists_contracts_and_handled_hook_points() -> None:
         response = await client.get(f"{_URL}/contract")
 
     assert response.json() == {
-        "contracts": [current_contract().id],
+        "contracts": _SUPPORTED_IDS,
         "hookPoints": ["search.before_request"],
     }
 
@@ -317,3 +321,38 @@ class TestHookService:
     def test_api_key_and_authenticate_cannot_be_combined(self) -> None:
         with pytest.raises(ValueError, match="either api_key or authenticate"):
             HookService(api_key="k", authenticate=lambda _headers: True)
+
+    @pytest.mark.parametrize("api_key", ["", "   "])
+    @pytest.mark.parametrize("header", [None, "X-Api-Key"])
+    def test_empty_api_key_is_refused_instead_of_opening_the_service(
+        self,
+        api_key: str,
+        header: str | None,
+    ) -> None:
+        """An empty key in a custom header would match a request with no key."""
+        with pytest.raises(ValueError, match="api_key must not be empty"):
+            HookService(api_key=api_key, api_key_header=header)
+
+    def test_api_key_header_needs_an_api_key(self) -> None:
+        with pytest.raises(ValueError, match="api_key_header needs an api_key"):
+            HookService(api_key_header="X-Api-Key")
+
+
+class TestConformanceTransportErrors:
+    async def test_unreachable_service_is_reported_per_request(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if "agent_search" in request.content.decode():
+                raise httpx.ConnectTimeout("slow", request=request)
+            if request.method == "GET":
+                raise httpx.ConnectError("down", request=request)
+            return httpx.Response(200, json={"action": "allow"})
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            problems = await check_hook_service(_URL, http_client=client)
+
+        assert problems == [
+            "agent_search.before_request: no answer (ConnectTimeout)",
+            "contract: no answer (ConnectError)",
+        ]
