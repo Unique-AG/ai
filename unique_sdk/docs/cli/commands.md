@@ -558,22 +558,32 @@ unique-cli read cont_abc123 --from-page 5 --to-page 9 --max-chars 8000
 
 ## User Memory
 
-### memory write
+Both commands are one-shot only. They work only when the platform sets `UNIQUE_USER_MEMORY_WRITE=1` for the turn; otherwise they exit non-zero with `memory: permission denied`.
 
-Replace the signed-in user's memory profile body with the text on stdin. One-shot only.
+The profile is stored per user through the context-memory API, not in a knowledge-base folder, so a space's knowledge scope does not limit it. Text moves through stdin and stdout and is never written to disk.
+
+### memory read
+
+Print the stored profile body, preceded by a `version:` line. A user without a profile reads `version: none`. A failed read exits non-zero with `memory: read failed`.
 
 ```bash
-unique-cli memory write <<'EOF'
+unique-cli memory read
+```
+
+### memory write
+
+Replace the profile body with the text on stdin, if the stored profile still has the version `memory read` printed.
+
+```bash
+unique-cli memory write --expect-version 2026-11-30T12:00:00Z <<'EOF'
 ## Identity
 - Employer: Unique AG
 EOF
 ```
 
-- The profile is stored per user through the context-memory API, not in a knowledge-base folder, so a space's knowledge scope does not limit it.
-- The text is read from stdin and never written to disk.
-- Pass the complete profile body. Frontmatter on stdin is ignored; the CLI writes `user_id`, `schema_version`, `last_updated` and keeps the stored `turn_count`.
+- Pass the complete profile body, starting with its first `## ` section heading. Frontmatter on stdin is ignored; the CLI writes `user_id`, `schema_version`, `last_updated` and keeps the stored `turn_count`.
+- When the stored profile changed since it was read, the write is refused. Read again and reapply the change.
 - An unchanged body writes nothing. An empty body, or one larger than 256 KiB, is refused.
-- The command works only when the platform sets `UNIQUE_USER_MEMORY_WRITE=1` for the turn. Otherwise it exits non-zero with `memory: permission denied`.
 
 ---
 

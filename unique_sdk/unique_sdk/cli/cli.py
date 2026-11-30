@@ -111,7 +111,12 @@ from unique_sdk.cli.commands.subagent import (
     is_error_output as _is_subagent_error_output,
 )
 from unique_sdk.cli.commands.user_memory import (
+    MAX_STDIN_BYTES,
+    MEMORY_ERROR_PREFIX,
+    access_denied_output,
+    cmd_memory_read,
     cmd_memory_write,
+    memory_access_enabled,
 )
 from unique_sdk.cli.commands.user_memory import (
     is_error_output as _is_memory_error_output,
@@ -235,7 +240,7 @@ Examples:
   unique-cli versions cont_abc123   List archived file versions
   unique-cli restore-version cver_1 Restore a file from a version
   unique-cli elicit ask "Which?"    Ask the user a question synchronously
-  unique-cli memory write < -       Replace your memory profile from stdin
+  unique-cli memory read            Show your memory profile and its version
   unique-cli subagent Legal "Review" Invoke a connected space/subagent
   unique-cli web-search search "x"  Search the web via the public API
   unique-cli web-search crawl URL   Crawl a URL via the public API
@@ -1307,38 +1312,75 @@ def schedule_delete(ctx: click.Context, task_id: str) -> None:
 
 @main.group()
 def memory() -> None:
-    """Change the signed-in user's memory profile.
+    """Read or change the signed-in user's memory profile.
 
     \b
     The profile is stored per user, not in a knowledge-base folder, so a
-    space's knowledge scope does not limit it.
+    space's knowledge scope does not limit it. Both commands work only
+    when the platform sets $UNIQUE_USER_MEMORY_WRITE=1 for the turn.
 
     \b
     Subcommands:
+      read      Print the profile body and its version
       write     Replace the profile body with the text on stdin
     """
 
 
-@memory.command(name="write")
+@memory.command(name="read")
 @click.pass_context
-def memory_write(ctx: click.Context) -> None:
+def memory_read(ctx: click.Context) -> None:
+    """Print the memory profile body, preceded by a `version:` line.
+
+    \b
+    Pass that version to `unique-cli memory write --expect-version`.
+    A user without a profile reads `version: none`.
+
+    \b
+    Examples:
+      unique-cli memory read
+    """
+    if not memory_access_enabled():
+        emit(access_denied_output(), is_error=_is_memory_error_output)
+        return
+    emit(cmd_memory_read(LazyState.get(ctx)), is_error=_is_memory_error_output)
+
+
+@memory.command(name="write")
+@click.option(
+    "--expect-version",
+    required=True,
+    help="The version `unique-cli memory read` printed. The write is "
+    "refused when the stored profile changed since then.",
+)
+@click.pass_context
+def memory_write(ctx: click.Context, expect_version: str) -> None:
     """Replace the memory profile body with the text on stdin.
 
     \b
     Pass the complete profile body, starting with its first `## ` section.
     Frontmatter on stdin is ignored; the platform writes its own. The
-    text is never written to disk. Works only when the platform sets
-    $UNIQUE_USER_MEMORY_WRITE=1 for the turn.
+    text is never written to disk.
 
     \b
     Examples:
-      unique-cli memory write <<'EOF'
+      unique-cli memory write --expect-version 2026-11-30T12:00:00Z <<'EOF'
       ## Identity
       - Employer: Unique AG
       EOF
     """
-    text = click.get_text_stream("stdin").read()
-    output = cmd_memory_write(LazyState.get(ctx), text)
+    if not memory_access_enabled():
+        emit(access_denied_output(), is_error=_is_memory_error_output)
+        return
+    raw = click.get_binary_stream("stdin").read(MAX_STDIN_BYTES + 1)
+    if len(raw) > MAX_STDIN_BYTES:
+        emit(
+            f"{MEMORY_ERROR_PREFIX} input is larger than {MAX_STDIN_BYTES} "
+            "bytes; nothing was saved.",
+            is_error=_is_memory_error_output,
+        )
+        return
+    text = raw.decode("utf-8", errors="replace")
+    output = cmd_memory_write(LazyState.get(ctx), text, expect_version=expect_version)
     emit(output, is_error=_is_memory_error_output)
 
 

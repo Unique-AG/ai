@@ -1,7 +1,9 @@
-"""Tests for unique-cli memory write."""
+"""Tests for unique-cli memory read and memory write."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -12,10 +14,14 @@ import unique_sdk
 from unique_sdk.cli.cli import main
 from unique_sdk.cli.commands.user_memory import (
     MAX_PROFILE_BYTES,
+    MAX_STDIN_BYTES,
     MEMORY_WRITE_ENV,
+    cmd_memory_read,
     cmd_memory_write,
+    profile_body,
 )
 
+_VERSION = "2026-11-30T12:00:00.000Z"
 _PREVIOUS = (
     "---\n"
     "user_id: user-1\n"
@@ -40,32 +46,81 @@ def enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(MEMORY_WRITE_ENV, "1")
 
 
-def _patch_memory(*, document: str = _PREVIOUS, retrieve_exc: Exception | None = None):
-    retrieve = (
-        patch.object(unique_sdk.ContextMemory, "retrieve", side_effect=retrieve_exc)
+@pytest.fixture
+def cli_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNIQUE_USER_ID", "user-1")
+    monkeypatch.setenv("UNIQUE_COMPANY_ID", "company-1")
+
+
+@contextmanager
+def _memory_api(
+    *,
+    document: str = _PREVIOUS,
+    version: str = _VERSION,
+    retrieve_exc: Exception | None = None,
+    modify_exc: Exception | None = None,
+) -> Iterator[tuple[MagicMock, MagicMock]]:
+    retrieve_kwargs: dict[str, object] = (
+        {"side_effect": retrieve_exc}
         if retrieve_exc is not None
-        else patch.object(
-            unique_sdk.ContextMemory,
-            "retrieve",
-            return_value=SimpleNamespace(document=document),
-        )
+        else {"return_value": SimpleNamespace(document=document, updatedAt=version)}
     )
-    modify = patch.object(unique_sdk.ContextMemory, "modify")
-    return retrieve, modify
+    modify_kwargs: dict[str, object] = (
+        {"side_effect": modify_exc} if modify_exc is not None else {}
+    )
+    with (
+        patch.object(
+            unique_sdk.ContextMemory, "retrieve", **retrieve_kwargs
+        ) as retrieved,
+        patch.object(unique_sdk.ContextMemory, "modify", **modify_kwargs) as modified,
+    ):
+        yield retrieved, modified
 
 
 @pytest.mark.ai
-def test_write_is_denied_without_the_platform_switch(
+def test_read_and_write_are_denied_without_the_platform_switch(
     state: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(MEMORY_WRITE_ENV, raising=False)
-    retrieve, modify = _patch_memory()
-    with retrieve as retrieved, modify as modified:
-        output = cmd_memory_write(state, "## Identity\n- Bob\n")
+    with _memory_api() as (retrieved, modified):
+        read = cmd_memory_read(state)
+        write = cmd_memory_write(state, "## Identity\n- Bob\n", expect_version=_VERSION)
 
-    assert output.startswith("memory: permission denied")
+    assert read.startswith("memory: permission denied")
+    assert write.startswith("memory: permission denied")
     retrieved.assert_not_called()
     modified.assert_not_called()
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled")
+def test_read_prints_the_version_and_the_body_without_frontmatter(
+    state: MagicMock,
+) -> None:
+    with _memory_api():
+        output = cmd_memory_read(state)
+
+    assert output == f"version: {_VERSION}\n\n## Identity\n- Ada"
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled")
+def test_read_without_a_profile_reports_version_none(state: MagicMock) -> None:
+    missing = unique_sdk.InvalidRequestError("not found", None, http_status=404)
+    with _memory_api(retrieve_exc=missing):
+        output = cmd_memory_read(state)
+
+    assert output.startswith("version: none\n")
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled")
+def test_a_failed_read_is_an_error_not_an_empty_profile(state: MagicMock) -> None:
+    boom = unique_sdk.APIError("boom", None, http_status=500)
+    with _memory_api(retrieve_exc=boom):
+        output = cmd_memory_read(state)
+
+    assert output.startswith("memory: read failed")
 
 
 @pytest.mark.ai
@@ -73,12 +128,12 @@ def test_write_is_denied_without_the_platform_switch(
 def test_write_keeps_the_turn_count_and_replaces_frontmatter(
     state: MagicMock,
 ) -> None:
-    retrieve, modify = _patch_memory()
-    with retrieve, modify as modified:
+    with _memory_api() as (_, modified):
         output = cmd_memory_write(
             state,
             "---\nuser_id: someone-else\nturn_count: 99\n---\n\n"
             "## Identity\n- Ada\n- Employer: Unique AG\n",
+            expect_version=_VERSION,
         )
 
     assert output.startswith("Memory saved")
@@ -92,10 +147,25 @@ def test_write_keeps_the_turn_count_and_replaces_frontmatter(
 
 @pytest.mark.ai
 @pytest.mark.usefixtures("enabled")
+def test_write_is_refused_when_the_profile_changed_since_it_was_read(
+    state: MagicMock,
+) -> None:
+    with _memory_api(version="2026-11-30T13:00:00.000Z") as (_, modified):
+        output = cmd_memory_write(
+            state, "## Identity\n- Bob\n", expect_version=_VERSION
+        )
+
+    assert output.startswith("memory: the profile changed since it was read")
+    modified.assert_not_called()
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled")
 def test_unchanged_body_is_not_written(state: MagicMock) -> None:
-    retrieve, modify = _patch_memory()
-    with retrieve, modify as modified:
-        output = cmd_memory_write(state, "## Identity\n- Ada\n")
+    with _memory_api() as (_, modified):
+        output = cmd_memory_write(
+            state, "## Identity\n- Ada\n", expect_version=_VERSION
+        )
 
     assert output == "Memory unchanged; nothing was saved."
     modified.assert_not_called()
@@ -103,11 +173,12 @@ def test_unchanged_body_is_not_written(state: MagicMock) -> None:
 
 @pytest.mark.ai
 @pytest.mark.usefixtures("enabled")
-def test_first_profile_starts_at_turn_count_zero(state: MagicMock) -> None:
+def test_first_profile_needs_version_none_and_starts_at_turn_count_zero(
+    state: MagicMock,
+) -> None:
     missing = unique_sdk.InvalidRequestError("not found", None, http_status=404)
-    retrieve, modify = _patch_memory(retrieve_exc=missing)
-    with retrieve, modify as modified:
-        output = cmd_memory_write(state, "## Identity\n- Ada\n")
+    with _memory_api(retrieve_exc=missing) as (_, modified):
+        output = cmd_memory_write(state, "## Identity\n- Ada\n", expect_version="none")
 
     assert output.startswith("Memory saved")
     assert "turn_count: 0\n" in modified.call_args.kwargs["document"]
@@ -115,11 +186,13 @@ def test_first_profile_starts_at_turn_count_zero(state: MagicMock) -> None:
 
 @pytest.mark.ai
 @pytest.mark.usefixtures("enabled")
-@pytest.mark.parametrize("text", ["", "  \n", "---\nuser_id: u\n---\n"])
+@pytest.mark.parametrize(
+    "text",
+    ["", "  \n", "---\nuser_id: u\n---\n", "---\nuser_id: u\n---"],
+)
 def test_empty_profile_is_refused(state: MagicMock, text: str) -> None:
-    retrieve, modify = _patch_memory()
-    with retrieve, modify as modified:
-        output = cmd_memory_write(state, text)
+    with _memory_api() as (_, modified):
+        output = cmd_memory_write(state, text, expect_version=_VERSION)
 
     assert output.startswith("memory: empty profile")
     modified.assert_not_called()
@@ -127,33 +200,85 @@ def test_empty_profile_is_refused(state: MagicMock, text: str) -> None:
 
 @pytest.mark.ai
 @pytest.mark.usefixtures("enabled")
-def test_oversized_profile_is_refused(state: MagicMock) -> None:
-    retrieve, modify = _patch_memory()
-    with retrieve, modify as modified:
-        output = cmd_memory_write(state, "x" * (MAX_PROFILE_BYTES + 1))
+def test_a_body_without_a_section_heading_is_refused(state: MagicMock) -> None:
+    with _memory_api() as (_, modified):
+        output = cmd_memory_write(
+            state,
+            f"version: {_VERSION}\n\n## Identity\n- Ada\n",
+            expect_version=_VERSION,
+        )
 
-    assert output.startswith("memory: profile is larger")
+    assert output.startswith("memory: the profile must start")
     modified.assert_not_called()
 
 
 @pytest.mark.ai
+def test_frontmatter_closed_at_end_of_input_is_removed() -> None:
+    assert profile_body("---\nuser_id: other\n---") == ""
+    assert profile_body("---\nuser_id: other\n---\n\n## Identity\n") == "## Identity"
+
+
+@pytest.mark.ai
 @pytest.mark.usefixtures("enabled")
-def test_api_failure_is_reported_and_exits_non_zero(
+def test_the_size_limit_applies_to_the_body_not_the_frontmatter(
+    state: MagicMock,
+) -> None:
+    body = "## Identity\n" + "x" * (MAX_PROFILE_BYTES - len("## Identity\n"))
+    with _memory_api() as (_, modified):
+        fits = cmd_memory_write(
+            state, f"---\nuser_id: u\n---\n{body}", expect_version=_VERSION
+        )
+        too_big = cmd_memory_write(state, body + "x", expect_version=_VERSION)
+
+    assert fits.startswith("Memory saved")
+    assert too_big.startswith("memory: profile is larger")
+    assert modified.call_count == 1
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("cli_env")
+def test_cli_refuses_before_reading_stdin_when_switched_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("UNIQUE_USER_ID", "user-1")
-    monkeypatch.setenv("UNIQUE_COMPANY_ID", "company-1")
-    boom = unique_sdk.APIError("boom", None, http_status=500)
+    monkeypatch.delenv(MEMORY_WRITE_ENV, raising=False)
+    stdin = MagicMock()
     with (
-        patch.object(
-            unique_sdk.ContextMemory,
-            "retrieve",
-            return_value=SimpleNamespace(document=_PREVIOUS),
-        ),
-        patch.object(unique_sdk.ContextMemory, "modify", side_effect=boom),
+        patch("unique_sdk.cli.cli.click.get_binary_stream", return_value=stdin),
+        _memory_api(),
     ):
         result = CliRunner().invoke(
-            main, ["memory", "write"], input="## Identity\n- Bob\n"
+            main, ["memory", "write", "--expect-version", _VERSION]
+        )
+
+    assert result.exit_code == 1
+    assert "memory: permission denied" in result.output
+    stdin.read.assert_not_called()
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled", "cli_env")
+def test_cli_refuses_oversized_stdin_without_reading_all_of_it() -> None:
+    with _memory_api() as (_, modified):
+        result = CliRunner().invoke(
+            main,
+            ["memory", "write", "--expect-version", _VERSION],
+            input=b"## Identity\n" + b"x" * MAX_STDIN_BYTES,
+        )
+
+    assert result.exit_code == 1
+    assert "memory: input is larger" in result.output
+    modified.assert_not_called()
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled", "cli_env")
+def test_api_failure_is_reported_and_exits_non_zero() -> None:
+    boom = unique_sdk.APIError("boom", None, http_status=500)
+    with _memory_api(modify_exc=boom):
+        result = CliRunner().invoke(
+            main,
+            ["memory", "write", "--expect-version", _VERSION],
+            input="## Identity\n- Bob\n",
         )
 
     assert result.exit_code == 1
@@ -161,17 +286,24 @@ def test_api_failure_is_reported_and_exits_non_zero(
 
 
 @pytest.mark.ai
-@pytest.mark.usefixtures("enabled")
-def test_cli_reads_the_profile_from_stdin(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("UNIQUE_USER_ID", "user-1")
-    monkeypatch.setenv("UNIQUE_COMPANY_ID", "company-1")
-    retrieve, modify = _patch_memory()
-    with retrieve, modify as modified:
+@pytest.mark.usefixtures("enabled", "cli_env")
+def test_cli_reads_the_profile_from_stdin() -> None:
+    with _memory_api() as (_, modified):
         result = CliRunner().invoke(
-            main, ["memory", "write"], input="## Identity\n- Bob\n"
+            main,
+            ["memory", "write", "--expect-version", _VERSION],
+            input="## Identity\n- Bob\n",
         )
 
     assert result.exit_code == 0, result.output
     assert modified.call_args.kwargs["document"].endswith("## Identity\n- Bob\n")
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled", "cli_env")
+def test_cli_read_prints_version_and_body() -> None:
+    with _memory_api():
+        result = CliRunner().invoke(main, ["memory", "read"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith(f"version: {_VERSION}\n")
