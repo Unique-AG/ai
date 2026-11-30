@@ -22,7 +22,9 @@ MAX_PROFILE_BYTES = 256 * 1024
 MAX_STDIN_BYTES = MAX_PROFILE_BYTES + 16 * 1024
 NO_PROFILE_VERSION = "none"
 
-_FRONTMATTER_RE = re.compile(r"^---\n(?:.*?\n)?---[ \t]*(?:\n|\Z)", re.DOTALL)
+# The empty case comes first so `---\n---` never scans ahead to a later
+# `---` horizontal rule in the body.
+_FRONTMATTER_RE = re.compile(r"^---\n(?:---|.*?\n---)[ \t]*(?:\n|\Z)", re.DOTALL)
 _TURN_COUNT_RE = re.compile(r"^turn_count:\s*(\d+)\s*$", re.MULTILINE)
 
 

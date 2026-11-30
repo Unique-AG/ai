@@ -227,6 +227,13 @@ def test_frontmatter_and_line_endings_are_normalised(text: str) -> None:
 
 
 @pytest.mark.ai
+def test_empty_frontmatter_keeps_a_body_with_horizontal_rules() -> None:
+    text = "---\n---\n## Identity\n- Ada\n---\n## Preferences\n- Tea\n"
+
+    assert profile_body(text) == "## Identity\n- Ada\n---\n## Preferences\n- Tea"
+
+
+@pytest.mark.ai
 def test_frontmatter_closed_at_end_of_input_is_removed() -> None:
     assert profile_body("---\nuser_id: other\n---") == ""
     assert profile_body("---\nuser_id: other\n---\n\n## Identity\n") == "## Identity"
