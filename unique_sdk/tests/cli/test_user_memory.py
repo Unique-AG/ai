@@ -213,6 +213,20 @@ def test_a_body_without_a_section_heading_is_refused(state: MagicMock) -> None:
 
 
 @pytest.mark.ai
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\r\nuser_id: u\r\n---\r\n\r\n## Identity\r\n- Ada\r\n",
+        "---\n---\n## Identity\n- Ada\n",
+        "---\nuser_id: u\nturn_count: 1\n---\n\n## Identity\n- Ada\n",
+        "## Identity\r\n- Ada\r\n",
+    ],
+)
+def test_frontmatter_and_line_endings_are_normalised(text: str) -> None:
+    assert profile_body(text) == "## Identity\n- Ada"
+
+
+@pytest.mark.ai
 def test_frontmatter_closed_at_end_of_input_is_removed() -> None:
     assert profile_body("---\nuser_id: other\n---") == ""
     assert profile_body("---\nuser_id: other\n---\n\n## Identity\n") == "## Identity"

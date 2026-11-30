@@ -22,7 +22,7 @@ MAX_PROFILE_BYTES = 256 * 1024
 MAX_STDIN_BYTES = MAX_PROFILE_BYTES + 16 * 1024
 NO_PROFILE_VERSION = "none"
 
-_FRONTMATTER_RE = re.compile(r"^---\n.*?\n---[ \t]*(?:\n|\Z)", re.DOTALL)
+_FRONTMATTER_RE = re.compile(r"^---\n(?:.*?\n)?---[ \t]*(?:\n|\Z)", re.DOTALL)
 _TURN_COUNT_RE = re.compile(r"^turn_count:\s*(\d+)\s*$", re.MULTILINE)
 
 
@@ -52,8 +52,9 @@ def access_denied_output() -> str:
 
 
 def profile_body(text: str) -> str:
-    """The profile without its YAML frontmatter."""
-    return _FRONTMATTER_RE.sub("", text, count=1).strip()
+    """The profile without its YAML frontmatter, with LF line endings."""
+    normalized = text.replace("\r\n", "\n")
+    return _FRONTMATTER_RE.sub("", normalized, count=1).strip()
 
 
 def stored_profile(*, body: str, previous: str, user_id: str) -> str:
