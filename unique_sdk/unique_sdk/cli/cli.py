@@ -1359,7 +1359,8 @@ def memory_write(ctx: click.Context, expect_version: str) -> None:
     \b
     Pass the complete profile body, starting with its first `## ` section.
     Frontmatter on stdin is ignored; the platform writes its own. The
-    text is never written to disk.
+    text is never written to disk. stdin may hold at most 272 KiB, and
+    the body after frontmatter at most 256 KiB.
 
     \b
     Examples:

@@ -17,7 +17,8 @@ from unique_sdk.cli.state import ShellState
 MEMORY_ERROR_PREFIX = "memory:"
 MEMORY_WRITE_ENV = "UNIQUE_USER_MEMORY_WRITE"
 MAX_PROFILE_BYTES = 256 * 1024
-# Room for frontmatter on stdin, which is dropped before the body limit applies.
+# The whole of stdin is bounded too. The 16 KiB on top of the body limit is
+# room for frontmatter, which is dropped before the body limit applies.
 MAX_STDIN_BYTES = MAX_PROFILE_BYTES + 16 * 1024
 NO_PROFILE_VERSION = "none"
 

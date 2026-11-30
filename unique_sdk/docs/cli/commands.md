@@ -583,7 +583,7 @@ EOF
 
 - Pass the complete profile body, starting with its first `## ` section heading. Frontmatter on stdin is ignored; the CLI writes `user_id`, `schema_version`, `last_updated` and keeps the stored `turn_count`.
 - When the stored profile changed since it was read, the write is refused. Read again and reapply the change.
-- An unchanged body writes nothing. An empty body, or one larger than 256 KiB, is refused.
+- An unchanged body writes nothing. An empty body, or one larger than 256 KiB, is refused. stdin as a whole, frontmatter included, may hold at most 272 KiB.
 
 ---
 

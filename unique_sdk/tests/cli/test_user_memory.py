@@ -272,6 +272,22 @@ def test_cli_refuses_oversized_stdin_without_reading_all_of_it() -> None:
 
 @pytest.mark.ai
 @pytest.mark.usefixtures("enabled", "cli_env")
+def test_cli_accepts_a_full_size_body_behind_frontmatter() -> None:
+    body = b"## Identity\n" + b"x" * (MAX_PROFILE_BYTES - len(b"## Identity\n"))
+    frontmatter = b"---\nuser_id: u\nturn_count: 3\n---\n"
+    with _memory_api() as (_, modified):
+        result = CliRunner().invoke(
+            main,
+            ["memory", "write", "--expect-version", _VERSION],
+            input=frontmatter + body,
+        )
+
+    assert result.exit_code == 0, result.output
+    assert modified.call_count == 1
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled", "cli_env")
 def test_api_failure_is_reported_and_exits_non_zero() -> None:
     boom = unique_sdk.APIError("boom", None, http_status=500)
     with _memory_api(modify_exc=boom):
