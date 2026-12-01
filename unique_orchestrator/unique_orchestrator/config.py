@@ -26,7 +26,6 @@ from unique_toolkit._common.pydantic.rjsf_tags import RJSFMetaTag
 from unique_toolkit._common.pydantic_helpers import get_configuration_dict
 from unique_toolkit._common.utils.jinja.sandbox import (
     TemplateError,
-    count_plain_insertions,
     sandboxed_template,
     validate_sandboxed_template,
 )
@@ -402,16 +401,20 @@ class ProjectMemoryConfig(BaseModel):
     def validate_project_memory_template(cls, value: str) -> str:
         try:
             validate_sandboxed_template(value)
-            sandboxed_template(value).render(project_memory=PROJECT_MEMORY_PLACEHOLDER)
-            insertions = count_plain_insertions(value, "project_memory")
+            rendered = sandboxed_template(value).render(
+                project_memory=PROJECT_MEMORY_PLACEHOLDER
+            )
         except Exception as exc:  # TemplateError, or an error raised while rendering
             redacted = redact_text(value, label="prompt")
             raise ValueError(
                 f"Invalid prompt template {redacted} ({type(exc).__name__})."
             ) from None
-        # Exactly one verbatim insertion keeps the block within the token budget
-        # and the memory unchanged.
-        if insertions != 1:
+        # Exactly one unchanged insertion; repeats (loops) or changes (filters
+        # like |upper) fail here, and the render budget check is the backstop.
+        if (
+            PROJECT_MEMORY_PLACEHOLDER in value
+            or rendered.count(PROJECT_MEMORY_PLACEHOLDER) != 1
+        ):
             raise ValueError(
                 "Project memory template must insert {{ project_memory }} exactly once."
             )

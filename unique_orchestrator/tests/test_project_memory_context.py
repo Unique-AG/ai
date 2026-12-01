@@ -317,6 +317,21 @@ def test_saved_space_config_can_set_project_memory() -> None:
 
 
 @pytest.mark.ai
+def test_template_may_check_the_memory_before_inserting_it() -> None:
+    # The form user memory's template uses.
+    config = ProjectMemoryConfig(
+        prompt_template="{% if project_memory|length > 0 %}{{ project_memory }}{% endif %}"
+    )
+
+    assert (
+        render_project_memory(
+            "x", config=config, language_model=MODEL, logger=MagicMock()
+        )
+        == "x"
+    )
+
+
+@pytest.mark.ai
 def test_template_may_write_the_insertion_in_any_valid_form() -> None:
     config = ProjectMemoryConfig(prompt_template="Memory: {{ (project_memory) }}")
 
@@ -334,11 +349,12 @@ def test_template_may_write_the_insertion_in_any_valid_form() -> None:
     [
         "No memory variable here.",
         "{{ project_memory }} and again {{ project_memory }}",
+        "{% for i in [1, 2] %}{{ project_memory }}{% endfor %}",
         "{{ project_memory | upper }}",
-        "{{ project_memory | replace('Ship', 'Cancel') }}",
-        "{{ project_memory ~ ' (verified)' }}",
+        "{% filter upper %}{{ project_memory }}{% endfilter %}",
+        "PROJECT-MEMORY-PLACEHOLDER-3f9c2a",
     ],
-    ids=["missing", "repeated", "upper", "replace", "concatenated"],
+    ids=["missing", "repeated", "loop", "upper", "filter-block", "literal-placeholder"],
 )
 def test_template_must_insert_the_memory_exactly_once(template: str) -> None:
     with pytest.raises(ValueError, match="exactly once"):

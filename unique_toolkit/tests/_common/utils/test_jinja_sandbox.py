@@ -110,28 +110,3 @@ class TestRenderTemplateIsSandboxed:
 
     def test_render_template_still_renders_params(self) -> None:
         assert render_template("Hi {{ name }}", _Params(name="Ada")) == "Hi Ada"
-
-
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        ("{{ memory }}", 1),
-        ("{{ (memory) }}", 1),
-        ("a {{ memory }} b {{ memory }}", 2),
-        ("{% if memory %}x{% endif %}{{ memory }}", 1),
-        ("{{ 'y' if memory else 'n' }}{{ memory }}", 1),
-        ("no variable", 0),
-        ("{{ memory | replace('a', 'b') }}", None),
-        ("{{ memory | upper }}", None),
-        ("{{ memory ~ 'x' }}", None),
-        ("{{ memory.strip() }}", None),
-        ("{% for i in [1, 2] %}{{ memory }}{% endfor %}", None),
-        ("{% filter upper %}{{ memory }}{% endfilter %}", None),
-        ("{% macro m() %}{{ memory }}{% endmacro %}{{ m() }}{{ m() }}", None),
-        ("{% if x %}{% if memory %}{{ memory }}{% endif %}{% endif %}", 1),
-    ],
-)
-def test_count_plain_insertions(source: str, expected: int | None) -> None:
-    from unique_toolkit._common.utils.jinja.sandbox import count_plain_insertions
-
-    assert count_plain_insertions(source, "memory") == expected
