@@ -874,3 +874,36 @@ class TestMagicTableSheetUserAbortedAt:
             _minimal_sheet_payload(userAbortedAt="2026-09-07T12:00:00.000Z")
         )
         assert sheet.user_aborted_at == datetime(2026, 9, 7, 12, 0, tzinfo=timezone.utc)
+
+
+class TestMagicTableSheetProcessingRows:
+    """Parse ``processingRows`` from the public GET sheet payload (UN-30867)."""
+
+    @pytest.mark.ai
+    def test_magic_table_sheet__defaults_processing_rows_to_empty__when_payload_lacks_field(
+        self,
+    ):
+        """
+        Purpose: Sheets without processingRows still validate.
+        Why this matters: Older backends omit the field; it must read as "no row rerun is live".
+        Setup summary: Validate a legacy GET sheet payload and assert processing_rows is empty.
+        """
+        sheet = MagicTableSheet.model_validate(_minimal_sheet_payload())
+        assert sheet.processing_rows == []
+
+    @pytest.mark.ai
+    def test_magic_table_sheet__parses_processing_rows__from_payload(self):
+        """
+        Purpose: The rows a row rerun is processing are available to the agent.
+        Why this matters: A row rerun leaves the sheet IDLE, so processingRows is the only sign it is still running.
+        Setup summary: Validate a payload with one processing row and assert its fields.
+        """
+        sheet = MagicTableSheet.model_validate(
+            _minimal_sheet_payload(
+                processingRows=[{"rowOrder": 3, "runId": "run_1", "action": "RerunRow"}]
+            )
+        )
+        assert len(sheet.processing_rows) == 1
+        assert sheet.processing_rows[0].row_order == 3
+        assert sheet.processing_rows[0].run_id == "run_1"
+        assert sheet.processing_rows[0].action == "RerunRow"

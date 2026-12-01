@@ -485,6 +485,15 @@ class MagicTableCell(BaseModel):
     )
 
 
+class MagicTableProcessingRow(BaseModel):
+    """A row a live row rerun is processing."""
+
+    model_config = get_configuration_dict()
+    row_order: int = Field(description="The row's current row order.")
+    run_id: str = Field(description="The run that holds the row.")
+    action: str = Field(description="The worker action that claimed the row.")
+
+
 class MagicTableSheet(BaseModel):
     model_config = get_configuration_dict()
     sheet_id: str
@@ -516,6 +525,15 @@ class MagicTableSheet(BaseModel):
     )
     magic_table_sheet_metadata: list[RowMetadataEntry] = Field(
         default_factory=list, description="The metadata for the sheet"
+    )
+    processing_rows: list[MagicTableProcessingRow] = Field(
+        default_factory=list,
+        description=(
+            "Rows that live row reruns are processing. A row rerun leaves "
+            "`state` IDLE, so the sheet is busy while `state` is PROCESSING "
+            "or this list is not empty. Empty when an older backend omits "
+            "the field."
+        ),
     )
 
 

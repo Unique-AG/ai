@@ -135,6 +135,7 @@ from .api_resources._agentic_table import (
     AgenticTable as AgenticTable,
     AgenticTableCell as AgenticTableCell,
     AgenticTableCellMetaData as AgenticTableCellMetaData,
+    AgenticTableProcessingRow as AgenticTableProcessingRow,
     AgenticTableSheet as AgenticTableSheet,
     AgenticTableSheetState as AgenticTableSheetState,
     LogEntry as LogEntry,

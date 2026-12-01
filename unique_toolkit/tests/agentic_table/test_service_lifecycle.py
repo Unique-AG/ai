@@ -229,45 +229,85 @@ class TestSheetMetadata:
                 )
 
 
+def _sheet(state, processing_rows=None):
+    sheet = {"state": state}
+    if processing_rows is not None:
+        sheet["processingRows"] = [
+            {"rowOrder": row_order, "runId": "run_1", "action": "RerunRow"}
+            for row_order in processing_rows
+        ]
+    return sheet
+
+
 class TestWaitForRun:
     async def test_waits_for_processing_then_idle(self, service):
-        states = [
-            AgenticTableSheetState.IDLE,
-            AgenticTableSheetState.PROCESSING,
-            AgenticTableSheetState.PROCESSING,
-            AgenticTableSheetState.IDLE,
+        sheets = [
+            _sheet(AgenticTableSheetState.IDLE, []),
+            _sheet(AgenticTableSheetState.PROCESSING, []),
+            _sheet(AgenticTableSheetState.PROCESSING, []),
+            _sheet(AgenticTableSheetState.IDLE, []),
         ]
-        with _patch("get_sheet_state", side_effect=states):
+        with _patch("get_sheet_data", side_effect=sheets) as mock:
+            final = await service.wait_for_run(
+                start_timeout=10, completion_timeout=10, poll_interval=0
+            )
+        assert final == AgenticTableSheetState.IDLE
+        mock.assert_awaited_with(
+            user_id=USER_ID, company_id=COMPANY_ID, tableId=TABLE_ID, includeCells=False
+        )
+
+    async def test_waits_for_a_row_rerun_while_the_sheet_stays_idle(self, service):
+        sheets = [
+            _sheet(AgenticTableSheetState.IDLE, []),
+            _sheet(AgenticTableSheetState.IDLE, [1]),
+            _sheet(AgenticTableSheetState.IDLE, [1]),
+            _sheet(AgenticTableSheetState.IDLE, []),
+        ]
+        with _patch("get_sheet_data", side_effect=sheets) as mock:
+            final = await service.wait_for_run(
+                start_timeout=10, completion_timeout=10, poll_interval=0
+            )
+        assert final == AgenticTableSheetState.IDLE
+        assert mock.await_count == 4
+
+    async def test_works_with_a_backend_that_omits_processing_rows(self, service):
+        sheets = [
+            _sheet(AgenticTableSheetState.PROCESSING),
+            _sheet(AgenticTableSheetState.IDLE),
+        ]
+        with _patch("get_sheet_data", side_effect=sheets):
             final = await service.wait_for_run(
                 start_timeout=10, completion_timeout=10, poll_interval=0
             )
         assert final == AgenticTableSheetState.IDLE
 
     async def test_returns_stopped_by_user(self, service):
-        states = [
-            AgenticTableSheetState.PROCESSING,
-            AgenticTableSheetState.STOPPED_BY_USER,
+        sheets = [
+            _sheet(AgenticTableSheetState.PROCESSING, []),
+            _sheet(AgenticTableSheetState.STOPPED_BY_USER, []),
         ]
-        with _patch("get_sheet_state", side_effect=states):
+        with _patch("get_sheet_data", side_effect=sheets):
             final = await service.wait_for_run(
                 start_timeout=10, completion_timeout=10, poll_interval=0
             )
         assert final == AgenticTableSheetState.STOPPED_BY_USER
 
     async def test_ignores_stopped_state_left_over_from_previous_run(self, service):
-        states = [
-            AgenticTableSheetState.STOPPED_BY_USER,
-            AgenticTableSheetState.PROCESSING,
-            AgenticTableSheetState.IDLE,
+        sheets = [
+            _sheet(AgenticTableSheetState.STOPPED_BY_USER, []),
+            _sheet(AgenticTableSheetState.PROCESSING, []),
+            _sheet(AgenticTableSheetState.IDLE, []),
         ]
-        with _patch("get_sheet_state", side_effect=states):
+        with _patch("get_sheet_data", side_effect=sheets):
             final = await service.wait_for_run(
                 start_timeout=10, completion_timeout=10, poll_interval=0
             )
         assert final == AgenticTableSheetState.IDLE
 
     async def test_raises_when_run_never_starts(self, service):
-        with _patch("get_sheet_state", return_value=AgenticTableSheetState.IDLE):
+        with _patch(
+            "get_sheet_data", return_value=_sheet(AgenticTableSheetState.IDLE, [])
+        ):
             with pytest.raises(AgenticTableRunNotStartedError):
                 await service.wait_for_run(
                     start_timeout=0, completion_timeout=10, poll_interval=0
@@ -275,7 +315,8 @@ class TestWaitForRun:
 
     async def test_raises_when_stopped_state_never_enters_processing(self, service):
         with _patch(
-            "get_sheet_state", return_value=AgenticTableSheetState.STOPPED_BY_USER
+            "get_sheet_data",
+            return_value=_sheet(AgenticTableSheetState.STOPPED_BY_USER, []),
         ):
             with pytest.raises(AgenticTableRunNotStartedError):
                 await service.wait_for_run(
@@ -283,7 +324,18 @@ class TestWaitForRun:
                 )
 
     async def test_raises_when_run_never_completes(self, service):
-        with _patch("get_sheet_state", return_value=AgenticTableSheetState.PROCESSING):
+        with _patch(
+            "get_sheet_data", return_value=_sheet(AgenticTableSheetState.PROCESSING, [])
+        ):
+            with pytest.raises(AgenticTableRunTimeoutError):
+                await service.wait_for_run(
+                    start_timeout=10, completion_timeout=0, poll_interval=0
+                )
+
+    async def test_raises_when_row_rerun_never_completes(self, service):
+        with _patch(
+            "get_sheet_data", return_value=_sheet(AgenticTableSheetState.IDLE, [2])
+        ):
             with pytest.raises(AgenticTableRunTimeoutError):
                 await service.wait_for_run(
                     start_timeout=10, completion_timeout=0, poll_interval=0
