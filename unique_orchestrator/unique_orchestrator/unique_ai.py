@@ -71,6 +71,7 @@ from unique_orchestrator._builders.inject_tool_reminders import (
 )
 from unique_orchestrator._builders.skill_setup import preload_invoked_skills
 from unique_orchestrator.config import UniqueAIConfig
+from unique_orchestrator.project_memory import render_project_memory
 from unique_orchestrator.settings import env_settings
 from unique_orchestrator.utils import resolve_other_options
 
@@ -129,6 +130,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
+        project_memory_text: str | None = None,
     ) -> None: ...
 
     # Responses API Dependencies
@@ -156,6 +158,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
+        project_memory_text: str | None = None,
     ) -> None: ...
 
     def __init__(
@@ -182,6 +185,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
+        project_memory_text: str | None = None,
     ) -> None:
         self._logger = logger
         self._event = event
@@ -190,6 +194,7 @@ class UniqueAI:
         self._content_service = content_service
         self._uploaded_documents = uploaded_documents or []
         self._user_memory_text = user_memory_text
+        self._project_memory_text = project_memory_text
         self._skill_choices: list[SkillReference] = getattr(
             event.payload, "skill_choices", []
         )
@@ -903,6 +908,16 @@ class UniqueAI:
             uploaded_documents_expired=uploaded_documents_expired,
             user_memory=self._user_memory_text,
         )
+        # Project chats only; the block has its own template, appended here.
+        if self._event.payload.project_id:
+            project_memory_block = render_project_memory(
+                self._project_memory_text,
+                config=self._config.agent.services.project_memory_config,
+                language_model=self._config.space.language_model,
+                logger=self._logger,
+            )
+            if project_memory_block:
+                system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
         return system_message
 
     def _finalize_loop_timing(self, loop_start: float) -> None:

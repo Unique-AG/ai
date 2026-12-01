@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable, Sequence
 from logging import Logger
 from typing import Any, NamedTuple, cast
@@ -100,6 +101,7 @@ from unique_orchestrator.config import (
     UniqueAIConfig,
     UploadedSearchToolConfig,
 )
+from unique_orchestrator.project_memory import load_project_memory_text
 from unique_orchestrator.unique_ai import UniqueAI
 from unique_orchestrator.utils import filter_uploaded_documents_by_selection
 
@@ -240,6 +242,7 @@ class _CommonComponents(NamedTuple):
     a2a_manager: A2AManager
     mcp_servers: list[McpServer]
     user_memory_text: str
+    project_memory_text: str | None
     chat_title_generator: ChatTitleGenerator | None
 
 
@@ -335,6 +338,78 @@ def _is_switchable_language_model_choice(
         selected_model == switchable_model.language_model
         for switchable_model in switchable_language_models
     )
+
+
+async def _load_user_memory(
+    *,
+    event: ChatEvent,
+    config: UniqueAIConfig,
+    logger: Logger,
+    message_step_logger: MessageStepLogger,
+    postprocessor_manager: PostprocessorManager,
+) -> str:
+    """Load the user memory for the system prompt and register its postprocessor."""
+    user_memory_text = ""
+    if config.space.allow_user_memory:
+        user_memory_config = config.agent.services.user_memory_config
+        # The postprocessor consolidates memory with the orchestrator model or the
+        # configured one depending on this flag. Token capping at load time must use
+        # the same model so the loaded baseline matches what consolidation expects;
+        # otherwise a mismatched tokenizer can truncate memory.md differently.
+        memory_language_model = (
+            config.space.language_model
+            if user_memory_config.use_orchestrator_language_model
+            else user_memory_config.language_model
+        )
+        memory_message_step_logger = UserMemoryMessageLogger(
+            message_step_logger,
+            logger=logger,
+        )
+        await memory_message_step_logger.log_loading_start()
+        user_memory_state = None
+        load_succeeded = False
+        try:
+            user_memory_state = await load_user_memory(
+                event=event,
+                config=user_memory_config,
+                language_model=memory_language_model,
+                logger=logger,
+            )
+            load_succeeded = True
+        except Exception as exc:
+            # Soft-fail like a None return: keep the turn running without
+            # memory, but always close the RUNNING loading Step first.
+            logger.warning(
+                "[user-memory] load raised - running without memory: [%s] %s",
+                type(exc).__name__,
+                exc,
+            )
+        finally:
+            if not load_succeeded:
+                await memory_message_step_logger.log_loading_failed()
+
+        if load_succeeded and user_memory_state is not None:
+            await memory_message_step_logger.log_loading_complete(
+                with_settings_entry=True
+            )
+            # The postprocessor keeps the full file (it needs the frontmatter to
+            # carry turn_count forward); the prompt only gets the Markdown body.
+            user_memory_text = profile_body(user_memory_state.text)
+            postprocessor_manager.add_postprocessor(
+                UserMemoryPostprocessor(
+                    config=user_memory_config,
+                    language_model=memory_language_model,
+                    event=event,
+                    state=user_memory_state,
+                    logger=logger,
+                    message_step_logger=memory_message_step_logger,
+                )
+            )
+        elif load_succeeded:
+            await memory_message_step_logger.log_loading_complete(
+                with_settings_entry=False
+            )
+    return user_memory_text
 
 
 async def _build_common(
@@ -445,66 +520,31 @@ async def _build_common(
             )
         )
 
-    user_memory_text = ""
-    if config.space.allow_user_memory:
-        user_memory_config = config.agent.services.user_memory_config
-        # The postprocessor consolidates memory with the orchestrator model or the
-        # configured one depending on this flag. Token capping at load time must use
-        # the same model so the loaded baseline matches what consolidation expects;
-        # otherwise a mismatched tokenizer can truncate memory.md differently.
-        memory_language_model = (
-            config.space.language_model
-            if user_memory_config.use_orchestrator_language_model
-            else user_memory_config.language_model
-        )
-        memory_message_step_logger = UserMemoryMessageLogger(
-            message_step_logger,
-            logger=logger,
-        )
-        await memory_message_step_logger.log_loading_start()
-        user_memory_state = None
-        load_succeeded = False
-        try:
-            user_memory_state = await load_user_memory(
+    # User and project memory are read concurrently.
+    async with asyncio.TaskGroup() as task_group:
+        user_memory = task_group.create_task(
+            _load_user_memory(
                 event=event,
-                config=user_memory_config,
-                language_model=memory_language_model,
+                config=config,
                 logger=logger,
+                message_step_logger=message_step_logger,
+                postprocessor_manager=postprocessor_manager,
             )
-            load_succeeded = True
-        except Exception as exc:
-            # Soft-fail like a None return: keep the turn running without
-            # memory, but always close the RUNNING loading Step first.
-            logger.warning(
-                "[user-memory] load raised - running without memory: [%s] %s",
-                type(exc).__name__,
-                exc,
-            )
-        finally:
-            if not load_succeeded:
-                await memory_message_step_logger.log_loading_failed()
-
-        if load_succeeded and user_memory_state is not None:
-            await memory_message_step_logger.log_loading_complete(
-                with_settings_entry=True
-            )
-            # The postprocessor keeps the full file (it needs the frontmatter to
-            # carry turn_count forward); the prompt only gets the Markdown body.
-            user_memory_text = profile_body(user_memory_state.text)
-            postprocessor_manager.add_postprocessor(
-                UserMemoryPostprocessor(
-                    config=user_memory_config,
-                    language_model=memory_language_model,
+        )
+        project_memory = (
+            task_group.create_task(
+                load_project_memory_text(
                     event=event,
-                    state=user_memory_state,
                     logger=logger,
-                    message_step_logger=memory_message_step_logger,
+                    language_model=config.space.language_model,
+                    config=config.agent.services.project_memory_config,
                 )
             )
-        elif load_succeeded:
-            await memory_message_step_logger.log_loading_complete(
-                with_settings_entry=False
-            )
+            if event.payload.project_id
+            else None
+        )
+    user_memory_text = user_memory.result()
+    project_memory_text = project_memory.result() if project_memory else None
 
     chat_title_generator = (
         ChatTitleGenerator(
@@ -532,6 +572,7 @@ async def _build_common(
         tool_manager_config=tool_manager_config,
         mcp_servers=event.payload.mcp_servers,
         user_memory_text=user_memory_text,
+        project_memory_text=project_memory_text,
         postprocessor_manager=postprocessor_manager,
         response_watcher=response_watcher,
         message_step_logger=message_step_logger,
@@ -773,6 +814,7 @@ async def _build_responses(
         loop_iteration_runner=loop_iteration_runner,
         agent_file_registry=agent_file_registry,
         user_memory_text=common_components.user_memory_text,
+        project_memory_text=common_components.project_memory_text,
         selected_uploaded_content_ids=(
             frozenset(selected_uploaded_content_ids)
             if selected_uploaded_content_ids is not None
@@ -880,6 +922,7 @@ async def _build_completions(
         message_step_logger=common_components.message_step_logger,
         loop_iteration_runner=loop_iteration_runner,
         user_memory_text=common_components.user_memory_text,
+        project_memory_text=common_components.project_memory_text,
         chat_title_generator=common_components.chat_title_generator,
     )
 

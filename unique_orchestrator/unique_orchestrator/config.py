@@ -4,6 +4,7 @@ from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import (
     AliasChoices,
+    BaseModel,
     Field,
     ValidationInfo,
     field_validator,
@@ -25,6 +26,7 @@ from unique_toolkit._common.pydantic.rjsf_tags import RJSFMetaTag
 from unique_toolkit._common.pydantic_helpers import get_configuration_dict
 from unique_toolkit._common.utils.jinja.sandbox import (
     TemplateError,
+    sandboxed_template,
     validate_sandboxed_template,
 )
 from unique_toolkit._common.validators import (
@@ -371,6 +373,54 @@ class UniqueAIPromptConfig(BaseToolConfig):
             ) from None
 
 
+# Rendered in place of the memory to check and measure the project memory template.
+PROJECT_MEMORY_PLACEHOLDER = "PROJECT-MEMORY-PLACEHOLDER-3f9c2a"
+
+
+class ProjectMemoryConfig(BaseModel):
+    """Project memory settings. Hidden from the space UI, like user memory's."""
+
+    model_config = get_configuration_dict(hide_input_in_errors=True)
+
+    max_tokens: Annotated[int, RJSFMetaTag.SpecialWidget.hidden()] = Field(
+        default=4000,
+        ge=500,
+        le=8000,
+        # The nightly job keeps a memory at about this size.
+        description="Maximum size of the project memory block in the system prompt, in tokens.",
+    )
+    prompt_template: Annotated[str, RJSFMetaTag.SpecialWidget.hidden()] = Field(
+        default_factory=lambda: (
+            Path(__file__).parent / "prompts" / "project_memory.jinja2"
+        ).read_text(),
+        description="Jinja2 template appended to the system prompt; inserts `{{ project_memory }}` exactly once.",
+    )
+
+    @field_validator("prompt_template")
+    @classmethod
+    def validate_project_memory_template(cls, value: str) -> str:
+        try:
+            validate_sandboxed_template(value)
+            rendered = sandboxed_template(value).render(
+                project_memory=PROJECT_MEMORY_PLACEHOLDER
+            )
+        except Exception as exc:  # TemplateError, or an error raised while rendering
+            redacted = redact_text(value, label="prompt")
+            raise ValueError(
+                f"Invalid prompt template {redacted} ({type(exc).__name__})."
+            ) from None
+        # Exactly one unchanged insertion; repeats (loops) or changes (filters
+        # like |upper) fail here, and the render budget check is the backstop.
+        if (
+            PROJECT_MEMORY_PLACEHOLDER in value
+            or rendered.count(PROJECT_MEMORY_PLACEHOLDER) != 1
+        ):
+            raise ValueError(
+                "Project memory template must insert {{ project_memory }} exactly once."
+            )
+        return value
+
+
 class UniqueAIServices(BaseToolConfig):
     """Determine the services the agent is using
 
@@ -397,6 +447,14 @@ class UniqueAIServices(BaseToolConfig):
         title="Context Memory",
         description="Configuration for persistent context memory.",
         default_factory=UserMemoryConfig,
+    )
+
+    project_memory_config: Annotated[
+        ProjectMemoryConfig, RJSFMetaTag.SpecialWidget.hidden()
+    ] = Field(
+        title="Project Memory",
+        description="Configuration for the project memory added to project chats.",
+        default_factory=ProjectMemoryConfig,
     )
 
     @field_validator("stock_ticker_config", mode="before")

@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Added
+body: Chat events carry an optional `project_id` (the project of a project chat), and `unique_toolkit.project_memory.ProjectMemories` reads a project's memory as the project owner, returning a typed `ProjectMemory` (`from_context`, `from_settings`, `from_event`; `get`, `get_async`).
+time: 2026-11-26T14:40:08.900236+01:00
+custom:
+    Audience: developer
+    Ticket: UN-29145
