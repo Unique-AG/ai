@@ -24,15 +24,16 @@ from unique_toolkit.language_model.schemas import (
 
 from unique_user_memory.config import UserMemoryConfig
 from unique_user_memory.user_memory import (
+    _DEFAULT_LANGUAGE_MODEL,
     UserMemoryState,
     _gate_max_tokens,
+    _hard_cut,
     _is_well_formed_profile,
     _sanitize_for_xml_context,
     condense_user_memory,
     consolidate_user_memory,
     count_tokens,
     download_user_memory,
-    enforce_token_cap,
     ensure_user_memory_folder,
     fit_user_memory,
     profile_body,
@@ -216,22 +217,26 @@ def test_profile_body_returns_empty_for_frontmatter_only_profile() -> None:
     assert profile_body("---\nuser_id: 42\nturn_count: 0\n---\n") == ""
 
 
-def test_enforce_token_cap_truncates_long_content() -> None:
+def test_hard_cut_truncates_long_content() -> None:
     content = "\n\n".join(f"paragraph {index} " + "word " * 40 for index in range(50))
 
-    capped = enforce_token_cap(content=content, max_tokens=120)
+    capped = _hard_cut(
+        content=content, max_tokens=120, language_model=_DEFAULT_LANGUAGE_MODEL
+    )
 
     assert "<!-- truncated to fit memory budget -->" in capped
     assert len(capped) < len(content)
 
 
-def test_enforce_token_cap_keeps_body_when_section_exceeds_budget() -> None:
+def test_hard_cut_keeps_body_when_section_exceeds_budget() -> None:
     # A single section whose bullets are joined by single newlines used to be
     # treated as one indivisible paragraph, dropping the whole body.
     bullets = "\n".join(f"- fact number {index} about the user" for index in range(200))
     content = f"# User Memory\n\n## Identity\n{bullets}"
 
-    capped = enforce_token_cap(content=content, max_tokens=120)
+    capped = _hard_cut(
+        content=content, max_tokens=120, language_model=_DEFAULT_LANGUAGE_MODEL
+    )
 
     assert "<!-- truncated to fit memory budget -->" in capped
     assert "# User Memory" in capped
@@ -239,6 +244,28 @@ def test_enforce_token_cap_keeps_body_when_section_exceeds_budget() -> None:
     # Some individual bullets survive rather than only the heading.
     assert "- fact number 0 about the user" in capped
     assert count_tokens(content=capped) <= 120
+
+
+@pytest.mark.asyncio
+async def test_stored_profile_cut_leaves_no_broken_character() -> None:
+    # One long line of emoji forces a token-level cut; at this budget the
+    # old cut split a character and left U+FFFD in the profile (UN-30836).
+    profile = "🧠🚀🎯📊💡🔥✅🧩" * 600
+
+    result = await consolidate_user_memory(
+        current_memory=profile,
+        user_id="u1",
+        user_message="",
+        assistant_message="",
+        config=UserMemoryConfig(max_tokens=502),
+        language_model=_DEFAULT_LANGUAGE_MODEL,
+        event=MagicMock(),
+        logger=MagicMock(),
+    )
+
+    assert "\ufffd" not in result
+    assert result.endswith("<!-- truncated to fit memory budget -->")
+    assert count_tokens(content=result) <= 502
 
 
 @pytest.mark.asyncio
