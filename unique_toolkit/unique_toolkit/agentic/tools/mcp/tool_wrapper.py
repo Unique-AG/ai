@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import mimetypes
+import re
 import uuid
 from collections import Counter
 from typing import Any
@@ -34,6 +35,8 @@ from unique_toolkit.language_model.schemas import (
 logger = logging.getLogger(__name__)
 
 REFERENCE_META_KEY = "unique.app/reference"
+
+_LINK_PATTERN = re.compile(r"[a-z][a-z0-9+.-]*://[^\s<>\"'()\[\]{}\\]+", re.IGNORECASE)
 
 
 class MCPToolWrapper(Tool[MCPToolConfig]):
@@ -156,6 +159,7 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
                 content_chunks, references, remainder = (
                     self._try_extract_record_references(result)
                 )
+            self._log_uncited_links(result, content_chunks)
             content_str, image_data_urls = await asyncio.to_thread(
                 self._process_mcp_result, result
             )
@@ -389,6 +393,41 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
             )
         return chunks, references, remainder
 
+    def _log_uncited_links(
+        self, result: dict[str, Any], chunks: list[ContentChunk]
+    ) -> None:
+        """Logs counts and schemes only: the links themselves can carry client data."""
+        if self._is_error_result(result):
+            return
+        found = _links_in(self._extract_content_items(result))
+        if not found:
+            return
+        cited = {chunk.url for chunk in chunks if chunk.url}
+        for chunk in chunks:
+            if chunk.url:
+                cited.update(_find_links(chunk.text or ""))
+        uncited = found - cited
+        openable = [link for link in uncited if _is_openable(link)]
+        unsupported = [link for link in uncited if not _is_openable(link)]
+        if openable:
+            self.logger.info(
+                "MCP tool %s on server %s: %d of %d links are uncited although Unique can open them (%s)",
+                self.name,
+                self._mcp_server.name,
+                len(openable),
+                len(found),
+                _count_by_scheme(openable),
+            )
+        if unsupported:
+            self.logger.info(
+                "MCP tool %s on server %s: %d of %d links are uncited and use schemes Unique cannot open (%s)",
+                self.name,
+                self._mcp_server.name,
+                len(unsupported),
+                len(found),
+                _count_by_scheme(unsupported),
+            )
+
     def _source_name(self) -> str:
         return self.display_name() or self.name
 
@@ -512,6 +551,43 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
         except Exception as e:
             self.logger.error(f"SDK call failed for MCP tool {self.name}: {e}")
             raise
+
+
+def _find_links(text: str) -> set[str]:
+    return {link.rstrip(".,;:!?") for link in _LINK_PATTERN.findall(text)}
+
+
+_OPENABLE_LINK_PREFIXES = ("http://", "https://", "unique://content/")
+
+
+def _is_openable(link: str) -> bool:
+    return link.lower().startswith(_OPENABLE_LINK_PREFIXES)
+
+
+def _scheme_label(link: str) -> str:
+    """``unique://`` links are told apart by resource type, such as ``unique://folder``."""
+    scheme, _, rest = link.partition("://")
+    scheme = scheme.lower()
+    if scheme == "unique":
+        return f"unique://{rest.split('/', 1)[0].lower()}"
+    return scheme
+
+
+def _count_by_scheme(links: list[str]) -> str:
+    counts = Counter(_scheme_label(link) for link in links)
+    return ", ".join(f"{label}: {count}" for label, count in sorted(counts.items()))
+
+
+def _links_in(content_items: list[Any]) -> set[str]:
+    links: set[str] = set()
+    for item in content_items:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "text":
+            links |= _find_links(str(item.get("text") or ""))
+        elif item.get("type") == "resource_link" and item.get("uri"):
+            links |= _find_links(str(item["uri"]))
+    return links
 
 
 def _link_label(item: dict[str, Any]) -> str | None:

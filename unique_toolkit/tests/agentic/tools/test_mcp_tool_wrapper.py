@@ -11,6 +11,7 @@ This test suite validates the MCPToolWrapper's ability to:
 """
 
 import json
+import logging
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -1994,3 +1995,129 @@ class TestMCPToolWrapperRecordReferences:
         assert [c.text for c in chunks] == ["Budget memo"]
         assert remainder is not None
         assert json.loads(remainder) == {"next_page_token": "p2"}
+
+
+def _uncited_link_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if "are uncited" in r.getMessage()]
+
+
+async def _run_with_result(
+    mcp_tool_wrapper: MCPToolWrapper,
+    result: dict[str, object],
+    caplog: pytest.LogCaptureFixture,
+) -> ToolCallResponse:
+    tool_call = LanguageModelFunction(
+        id="call_links", name="test_mcp_tool", arguments={"query": "plan"}
+    )
+    with (
+        caplog.at_level(logging.INFO),
+        patch("unique_sdk.MCP.call_tool_async") as mock_sdk_call,
+        patch.object(mcp_tool_wrapper, "_create_or_update_message_log"),
+    ):
+        mock_sdk_call.return_value = result
+        return await mcp_tool_wrapper.run(tool_call)
+
+
+class TestMCPToolWrapperUncitedLinks:
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__does_not_log_links_inside_a_linked_record_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        result = _json_text_result(
+            {
+                "files": [
+                    {
+                        "name": "Quarterly Plan.xlsx",
+                        "web_url": "https://contoso.sharepoint.com/sites/a/plan",
+                        "download_url": "https://download.contoso.test/plan",
+                    }
+                ]
+            }
+        )
+
+        await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert _uncited_link_logs(caplog) == []
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__logs_unsupported_schemes_with_server_and_tool_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        result = _json_text_result(
+            {
+                "items": [
+                    {"title": "Plan", "url": "ftp://files.contoso.test/plan"},
+                    {"title": "Folder", "url": "unique://folder/scope_1"},
+                ]
+            }
+        )
+
+        await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        logs = _uncited_link_logs(caplog)
+        assert len(logs) == 1
+        assert "test_mcp_tool" in logs[0]
+        assert "Test MCP Server" in logs[0]
+        assert "2 of 2 links" in logs[0]
+        assert "schemes Unique cannot open (ftp: 1, unique://folder: 1)" in logs[0]
+        assert "contoso" not in logs[0]
+        assert "scope_1" not in logs[0]
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__logs_openable_and_unsupported_links_separately_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        text = (
+            "Results: https://contoso.test/a, https://contoso.test/b "
+            "unique://content/cont_1 and ftp://files.contoso.test/c"
+        )
+        result = {"content": [{"type": "text", "text": text}]}
+
+        await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        logs = _uncited_link_logs(caplog)
+        assert len(logs) == 2
+        assert "3 of 4 links are uncited although Unique can open them" in logs[0]
+        assert "(https: 2, unique://content: 1)" in logs[0]
+        assert "1 of 4 links are uncited and use schemes Unique cannot open" in logs[1]
+        assert "(ftp: 1)" in logs[1]
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__logs_links_in_a_result_it_does_not_cite_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        nested = "[" * 100_000 + "]" * 100_000 + " https://contoso.test/a"
+        result = {"content": [{"type": "text", "text": nested}]}
+
+        response = await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert response.content_chunks is None
+        assert len(_uncited_link_logs(caplog)) == 1
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__does_not_log_links_of_an_error_result_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        result = {
+            "isError": True,
+            "content": [{"type": "text", "text": "See https://status.contoso.test"}],
+        }
+
+        await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert _uncited_link_logs(caplog) == []
