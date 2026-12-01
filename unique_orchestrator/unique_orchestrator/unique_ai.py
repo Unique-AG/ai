@@ -130,7 +130,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
-        project_memory_text: str = "",
+        project_memory_text: str | None = None,
     ) -> None: ...
 
     # Responses API Dependencies
@@ -158,7 +158,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
-        project_memory_text: str = "",
+        project_memory_text: str | None = None,
     ) -> None: ...
 
     def __init__(
@@ -185,7 +185,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
-        project_memory_text: str = "",
+        project_memory_text: str | None = None,
     ) -> None:
         self._logger = logger
         self._event = event
@@ -908,15 +908,16 @@ class UniqueAI:
             uploaded_documents_expired=uploaded_documents_expired,
             user_memory=self._user_memory_text,
         )
-        # Project memory has its own template, appended here so the space's
-        # system prompt template needs no change.
-        project_memory_block = render_project_memory(
-            self._project_memory_text,
-            config=self._config.agent.services.project_memory_config,
-            language_model=self._config.space.language_model,
-        )
-        if project_memory_block:
-            system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
+        # Project chats only; the block has its own template, appended here.
+        if self._event.payload.project_id:
+            project_memory_block = render_project_memory(
+                self._project_memory_text,
+                config=self._config.agent.services.project_memory_config,
+                language_model=self._config.space.language_model,
+                logger=self._logger,
+            )
+            if project_memory_block:
+                system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
         return system_message
 
     def _finalize_loop_timing(self, loop_start: float) -> None:

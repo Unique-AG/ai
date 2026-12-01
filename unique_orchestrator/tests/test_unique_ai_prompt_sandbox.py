@@ -178,6 +178,18 @@ class TestPromptTemplatesAreSandboxed:
         assert await unique_ai._render_system_prompt() == "Unique: be nice"
 
     @pytest.mark.asyncio
+    async def test_system_prompt_has_no_project_memory_outside_a_project(
+        self, unique_ai: "UniqueAI"
+    ) -> None:
+        unique_ai._config.agent.prompt_config.system_prompt_template = (
+            "{{ project_name }}: {{ custom_instructions }}"
+        )
+        unique_ai._event.payload.project_id = None
+        unique_ai._project_memory_text = "## Decisions\n- Ship in two waves."
+
+        assert await unique_ai._render_system_prompt() == "Unique: be nice"
+
+    @pytest.mark.asyncio
     async def test_user_prompt_renders_query(self, unique_ai: "UniqueAI") -> None:
         unique_ai._config.agent.prompt_config.user_message_prompt_template = (
             "Q: {{ query }}"

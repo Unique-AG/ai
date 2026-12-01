@@ -11,7 +11,12 @@ from jinja2.sandbox import (
     SandboxedEnvironment,
 )
 
-__all__ = ["TemplateError", "sandboxed_template", "validate_sandboxed_template"]
+__all__ = [
+    "TemplateError",
+    "count_plain_insertions",
+    "sandboxed_template",
+    "validate_sandboxed_template",
+]
 
 _UNSAFE_STATIC_ATTRIBUTES: frozenset[str] = frozenset(
     {
@@ -54,3 +59,44 @@ def validate_sandboxed_template(source: str, *, lstrip_blocks: bool = False) -> 
             raise SecurityError("access to private or internal attribute is unsafe.")
     env.from_string(source)
     return source
+
+
+def count_plain_insertions(source: str, variable: str) -> int | None:
+    """Count plain ``{{ variable }}`` insertions in a template.
+
+    Returns ``None`` when ``variable`` is used any other way than inserted as
+    is or tested in an ``if``, or when an insertion sits anywhere but at the
+    top level or inside an ``if`` (a loop, macro or filter block could repeat
+    or change it), so callers can require that its value is inserted verbatim.
+    """
+    ast = _sandboxed_environment(lstrip_blocks=False).parse(source)
+    count = 0
+
+    def walk(node: nodes.Node, *, plain_context: bool) -> bool:
+        nonlocal count
+        if isinstance(node, nodes.Output):
+            for child in node.nodes:
+                if _is_name(child, variable):
+                    if not plain_context:
+                        return False
+                    count += 1
+                elif not walk(child, plain_context=False):
+                    return False
+            return True
+        if isinstance(node, (nodes.If, nodes.CondExpr)) and _is_name(
+            node.test, variable
+        ):
+            children = node.iter_child_nodes(exclude=("test",))
+        elif _is_name(node, variable):
+            return False
+        else:
+            children = node.iter_child_nodes()
+        # Only the template and if-branches keep an insertion plain.
+        keeps_plain = plain_context and isinstance(node, (nodes.Template, nodes.If))
+        return all(walk(child, plain_context=keeps_plain) for child in children)
+
+    return count if walk(ast, plain_context=True) else None
+
+
+def _is_name(node: nodes.Node, variable: str) -> bool:
+    return isinstance(node, nodes.Name) and node.name == variable
