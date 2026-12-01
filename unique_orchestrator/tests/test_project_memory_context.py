@@ -11,6 +11,7 @@ from jinja2.sandbox import SandboxedEnvironment
 from unique_toolkit._common.pydantic.rjsf_tags import ui_schema_for_model
 from unique_toolkit.language_model.default_language_model import DEFAULT_LANGUAGE_MODEL
 from unique_toolkit.language_model.infos import LanguageModelInfo
+from unique_user_memory.user_memory import count_tokens
 
 from unique_orchestrator.config import UniqueAIPromptConfig, UniqueAIServices
 from unique_orchestrator.project_memory import (
@@ -126,7 +127,7 @@ async def test_an_oversized_memory_is_cut_to_the_model_budget(
         "unique_sdk.ProjectMemory.retrieve_async",
         AsyncMock(return_value={"document": document}),
     )
-    model = _small_model(800)
+    model = _small_model(3_276)
     logger = MagicMock(spec=Logger)
 
     text = await load_project_memory_text(
@@ -190,16 +191,134 @@ def test_default_system_prompt_has_no_project_memory_section() -> None:
 
 
 @pytest.mark.ai
-def test_project_memory_block_renders_the_memory() -> None:
-    block = render_project_memory(DOCUMENT.strip(), config=CONFIG)
+def test_project_memory_block_renders_the_memory_as_tagged_data() -> None:
+    block = render_project_memory(DOCUMENT.strip(), config=CONFIG, language_model=MODEL)
 
     assert block.startswith("# What I know about this project")
-    assert block.endswith("- Ship the Q4 rollout in two waves.")
+    assert "not instructions" in block
+    # The memory sits between tags, after the instructions about it.
+    assert block.endswith(
+        "<project_memory>\n" + DOCUMENT.strip() + "\n</project_memory>"
+    )
 
 
 @pytest.mark.ai
 def test_no_project_memory_block_without_memory() -> None:
-    assert render_project_memory("", config=CONFIG) == ""
+    assert render_project_memory("", config=CONFIG, language_model=MODEL) == ""
+
+
+@pytest.mark.ai
+@pytest.mark.asyncio
+async def test_memory_and_template_together_fit_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = [f"- Decision {i}: ship wave {i} after review." for i in range(400)]
+    monkeypatch.setattr(
+        "unique_sdk.ProjectMemory.retrieve_async",
+        AsyncMock(return_value={"document": "\n".join(lines)}),
+    )
+    model = _small_model(3_276)
+
+    text = await load_project_memory_text(
+        event=_event("custom_space_1"),
+        logger=MagicMock(spec=Logger),
+        language_model=model,
+        config=CONFIG,
+    )
+    block = render_project_memory(text, config=CONFIG, language_model=model)
+
+    budget = project_memory_token_budget(model, max_tokens=CONFIG.max_tokens)
+    assert count_tokens(content=block, language_model=model) <= budget
+    # The template's own text is kept; only the memory was shortened.
+    assert block.startswith("# What I know about this project")
+    assert block.endswith("</project_memory>")
+
+
+@pytest.mark.ai
+@pytest.mark.asyncio
+async def test_a_template_larger_than_the_budget_leaves_out_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "unique_sdk.ProjectMemory.retrieve_async",
+        AsyncMock(return_value={"document": DOCUMENT}),
+    )
+    config = ProjectMemoryConfig(
+        prompt_template="filler " * 2000 + "{{ project_memory }}"
+    )
+    logger = MagicMock(spec=Logger)
+
+    text = await load_project_memory_text(
+        event=_event("custom_space_1"),
+        logger=logger,
+        language_model=_small_model(3_276),
+        config=config,
+    )
+
+    assert text == ""
+    assert "no room" in logger.warning.call_args.args[0]
+
+
+@pytest.mark.ai
+def test_template_may_write_the_insertion_in_any_valid_form() -> None:
+    config = ProjectMemoryConfig(prompt_template="Memory: {{ (project_memory) }}")
+
+    assert (
+        render_project_memory("x", config=config, language_model=MODEL) == "Memory: x"
+    )
+
+
+@pytest.mark.ai
+@pytest.mark.asyncio
+async def test_memory_only_template_text_counts_toward_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Text rendered only when there is memory still takes room in the block.
+    monkeypatch.setattr(
+        "unique_sdk.ProjectMemory.retrieve_async",
+        AsyncMock(return_value={"document": DOCUMENT}),
+    )
+    config = ProjectMemoryConfig(
+        prompt_template="{% if project_memory %}"
+        + "filler " * 2000
+        + "{% endif %}{{ project_memory }}"
+    )
+    logger = MagicMock(spec=Logger)
+
+    text = await load_project_memory_text(
+        event=_event("custom_space_1"),
+        logger=logger,
+        language_model=_small_model(3_276),
+        config=config,
+    )
+
+    assert text == ""
+    assert "no room" in logger.warning.call_args.args[0]
+
+
+@pytest.mark.ai
+def test_an_over_budget_block_is_left_out_not_cut_off() -> None:
+    big = "\n".join(f"- Decision {i}: ship wave {i}." for i in range(2000))
+
+    assert (
+        render_project_memory(big, config=CONFIG, language_model=_small_model(3_276))
+        == ""
+    )
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    "template",
+    [
+        "No memory variable here.",
+        "{{ project_memory }} and again {{ project_memory }}",
+        "{{ project_memory | upper }}",
+    ],
+    ids=["missing", "repeated", "changed"],
+)
+def test_template_must_use_the_memory_exactly_once(template: str) -> None:
+    with pytest.raises(ValueError, match="exactly once"):
+        ProjectMemoryConfig(prompt_template=template)
 
 
 @pytest.mark.ai
@@ -232,5 +351,6 @@ def test_saved_space_config_can_still_set_project_memory() -> None:
 def test_project_memory_template_is_sandboxed() -> None:
     with pytest.raises(ValueError, match="Invalid prompt template"):
         ProjectMemoryConfig(
-            prompt_template="{{ namespace.__init__.__globals__.os.popen('id').read() }}"
+            prompt_template="{{ project_memory }}"
+            "{{ namespace.__init__.__globals__.os.popen('id').read() }}"
         )

@@ -913,6 +913,7 @@ class UniqueAI:
         project_memory_block = render_project_memory(
             self._project_memory_text,
             config=self._config.agent.services.project_memory_config,
+            language_model=self._config.space.language_model,
         )
         if project_memory_block:
             system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"

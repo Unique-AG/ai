@@ -1,14 +1,4 @@
-"""The :class:`ProjectMemories` service: read a project's memory document.
-
-.. warning::
-
-    **Experimental.** Lives under :mod:`unique_toolkit.experimental`. The
-    public API may change without notice.
-
-Wraps :class:`unique_sdk.ProjectMemory` for one project of one user. Only the
-project's owner can call the endpoint; the nightly memory job writes it, so
-this service only reads the ``document`` that chats use.
-"""
+"""Experimental :class:`ProjectMemories`: read a project's memory document as its owner."""
 
 from __future__ import annotations
 
@@ -23,14 +13,7 @@ if TYPE_CHECKING:
 
 
 class ProjectMemories:
-    """The memory of one project, read as its owner.
-
-    .. warning::
-
-        **Experimental.** Import path is
-        :mod:`unique_toolkit.experimental.resources.project_memory`. The API may
-        change without notice.
-    """
+    """The memory of one project, read as its owner."""
 
     def __init__(self, *, user_id: str, company_id: str, project_id: str) -> None:
         [user_id, company_id, project_id] = validate_required_values(

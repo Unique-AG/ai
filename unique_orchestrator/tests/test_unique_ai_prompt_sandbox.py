@@ -144,10 +144,18 @@ class TestPromptTemplatesAreSandboxed:
     async def test_system_prompt_appends_project_memory_after_the_template(
         self, unique_ai: "UniqueAI"
     ) -> None:
+        from unique_toolkit.language_model.default_language_model import (
+            DEFAULT_LANGUAGE_MODEL,
+        )
+        from unique_toolkit.language_model.infos import LanguageModelInfo
+
         from unique_orchestrator.project_memory import ProjectMemoryConfig
 
         unique_ai._config.agent.prompt_config.system_prompt_template = (
             "{{ project_name }}: {{ custom_instructions }}"
+        )
+        unique_ai._config.space.language_model = LanguageModelInfo.from_name(
+            DEFAULT_LANGUAGE_MODEL
         )
         unique_ai._config.agent.services.project_memory_config = ProjectMemoryConfig()
         unique_ai._project_memory_text = "## Decisions\n- Ship in two waves."
@@ -155,7 +163,9 @@ class TestPromptTemplatesAreSandboxed:
         prompt = await unique_ai._render_system_prompt()
 
         assert prompt.startswith("Unique: be nice\n\n# What I know about this project")
-        assert prompt.endswith("- Ship in two waves.")
+        assert prompt.endswith(
+            "<project_memory>\n## Decisions\n- Ship in two waves.\n</project_memory>"
+        )
 
     @pytest.mark.asyncio
     async def test_system_prompt_without_project_memory_is_unchanged(
