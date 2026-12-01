@@ -18,10 +18,10 @@ from unique_sdk.cli.commands.user_memory import (
     MEMORY_ACCESS_ENV,
     cmd_memory_read,
     cmd_memory_write,
+    content_version,
     profile_body,
 )
 
-_VERSION = "2026-11-30T12:00:00.000Z"
 _PREVIOUS = (
     "---\n"
     "user_id: user-1\n"
@@ -31,6 +31,7 @@ _PREVIOUS = (
     "---\n\n"
     "## Identity\n- Ada\n"
 )
+_VERSION = content_version(_PREVIOUS)
 
 
 @pytest.fixture
@@ -56,7 +57,7 @@ def cli_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _memory_api(
     *,
     document: str = _PREVIOUS,
-    version: str = _VERSION,
+    version: str = "2026-11-30T12:00:00.000Z",
     retrieve_exc: Exception | None = None,
     modify_exc: Exception | None = None,
 ) -> Iterator[tuple[MagicMock, MagicMock]]:
@@ -115,19 +116,18 @@ def test_read_without_a_profile_reports_version_none(state: MagicMock) -> None:
 
 @pytest.mark.ai
 @pytest.mark.usefixtures("enabled")
-def test_a_profile_without_updated_at_still_gets_a_checked_version(
-    state: MagicMock,
-) -> None:
-    with _memory_api(version="") as (_, modified):
-        read = cmd_memory_read(state)
-        version = read.splitlines()[0].removeprefix("version: ")
-        stale = cmd_memory_write(
-            state, "## Identity\n- Bob\n", expect_version="sha256:0000000000000000"
+def test_the_version_follows_the_content_not_updated_at(state: MagicMock) -> None:
+    with _memory_api(version="2026-12-01T14:50:51.214Z"):
+        first = cmd_memory_read(state).splitlines()[0]
+    with _memory_api(version="2026-12-01T14:50:51.164Z") as (_, modified):
+        second = cmd_memory_read(state).splitlines()[0]
+        saved = cmd_memory_write(
+            state,
+            "## Identity\n- Bob\n",
+            expect_version=first.removeprefix("version: "),
         )
-        saved = cmd_memory_write(state, "## Identity\n- Bob\n", expect_version=version)
 
-    assert version.startswith("sha256:")
-    assert stale.startswith("memory: the profile changed since it was read")
+    assert first == second == f"version: {_VERSION}"
     assert saved.startswith("Memory saved")
     assert modified.call_count == 1
 
@@ -169,7 +169,8 @@ def test_write_keeps_the_turn_count_and_replaces_frontmatter(
 def test_write_is_refused_when_the_profile_changed_since_it_was_read(
     state: MagicMock,
 ) -> None:
-    with _memory_api(version="2026-11-30T13:00:00.000Z") as (_, modified):
+    changed = _PREVIOUS + "- Employer: Unique AG\n"
+    with _memory_api(document=changed) as (_, modified):
         output = cmd_memory_write(
             state, "## Identity\n- Bob\n", expect_version=_VERSION
         )

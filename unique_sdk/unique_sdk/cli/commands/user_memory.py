@@ -95,12 +95,16 @@ def _load(state: ShellState) -> _StoredProfile:
     document = getattr(current, "document", "") or ""
     if not profile_body(document):
         return _StoredProfile(document="", version=NO_PROFILE_VERSION)
-    version = getattr(current, "updatedAt", "") or _content_version(document)
-    return _StoredProfile(document=document, version=version)
+    return _StoredProfile(document=document, version=content_version(document))
 
 
-def _content_version(document: str) -> str:
-    """Stands in for a missing `updatedAt`, so the version check still runs."""
+def content_version(document: str) -> str:
+    """The version of a stored document.
+
+    A hash of the content, not the API's `updatedAt`: the read that creates a
+    user's first profile reports a different `updatedAt` than every later read
+    of the same document, which would refuse that user's first save.
+    """
     digest = hashlib.sha256(document.encode("utf-8")).hexdigest()
     return f"sha256:{digest[:16]}"
 

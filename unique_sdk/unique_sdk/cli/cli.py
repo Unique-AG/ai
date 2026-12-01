@@ -1364,7 +1364,7 @@ def memory_write(ctx: click.Context, expect_version: str) -> None:
 
     \b
     Examples:
-      unique-cli memory write --expect-version 2026-11-30T12:00:00Z <<'EOF'
+      unique-cli memory write --expect-version sha256:3f1c9a0b7d2e4f68 <<'EOF'
       ## Identity
       - Employer: Unique AG
       EOF

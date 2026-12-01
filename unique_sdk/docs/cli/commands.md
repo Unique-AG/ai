@@ -564,7 +564,7 @@ The profile is stored per user through the context-memory API, not in a knowledg
 
 ### memory read
 
-Print the stored profile body, preceded by a `version:` line. A user without a profile reads `version: none`. A failed read exits non-zero with `memory: read failed`.
+Print the stored profile body, preceded by a `version:` line (a hash of the stored profile). A user without a profile reads `version: none`. A failed read exits non-zero with `memory: read failed`.
 
 ```bash
 unique-cli memory read
@@ -575,7 +575,7 @@ unique-cli memory read
 Replace the profile body with the text on stdin, if the stored profile still has the version `memory read` printed.
 
 ```bash
-unique-cli memory write --expect-version 2026-11-30T12:00:00Z <<'EOF'
+unique-cli memory write --expect-version sha256:3f1c9a0b7d2e4f68 <<'EOF'
 ## Identity
 - Employer: Unique AG
 EOF
