@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from logging import Logger
 
 from unique_toolkit._common.token import count_tokens, truncate_to_token_limit
@@ -14,6 +15,8 @@ from unique_orchestrator.config import PROJECT_MEMORY_PLACEHOLDER, ProjectMemory
 
 # Never more than a quarter of the model's input budget.
 MODEL_INPUT_SHARE = 4
+# Every project chat turn waits for this read; past this, answer without memory.
+LOAD_TIMEOUT_SECONDS = 5.0
 TRUNCATION_MARKER = "\n\n<!-- project memory truncated to fit -->"
 
 
@@ -80,7 +83,10 @@ async def load_project_memory_text(
     without project memory.
     """
     try:
-        memory = await ProjectMemories.from_event(event).get_async()
+        memory = await asyncio.wait_for(
+            ProjectMemories.from_event(event).get_async(),
+            timeout=LOAD_TIMEOUT_SECONDS,
+        )
     except Exception as exc:
         logger.warning(
             "[project-memory] load failed - running without project memory: [%s]",

@@ -22,7 +22,7 @@ class ProjectMemories:
             ("company_id", company_id),
             ("project_id", project_id),
         ):
-            if not isinstance(value, str) or not value:
+            if not value:
                 raise ValueError(f"{name} must be a non-empty string.")
         self._user_id = user_id
         self._company_id = company_id

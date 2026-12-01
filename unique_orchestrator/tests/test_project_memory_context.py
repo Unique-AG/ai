@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from logging import Logger
 from unittest.mock import AsyncMock, MagicMock
 
@@ -101,6 +102,23 @@ async def test_a_failed_read_runs_the_turn_without_memory(
     args = logger.warning.call_args.args
     assert "Forbidden" in args
     assert not any("u-secret" in str(a) for a in args)
+
+
+@pytest.mark.ai
+@pytest.mark.asyncio
+async def test_a_stalled_read_times_out_and_runs_the_turn_without_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def never_answers(*args: object) -> dict:
+        await asyncio.sleep(3600)
+        return {}
+
+    monkeypatch.setattr("unique_sdk.ProjectMemory.retrieve_async", never_answers)
+    monkeypatch.setattr("unique_orchestrator.project_memory.LOAD_TIMEOUT_SECONDS", 0.01)
+    logger = MagicMock(spec=Logger)
+
+    assert await _load(logger=logger) is None
+    assert "TimeoutError" in logger.warning.call_args.args
 
 
 @pytest.mark.ai
