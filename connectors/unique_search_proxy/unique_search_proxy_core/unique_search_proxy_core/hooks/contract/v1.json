@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "revisions": [
+    {
+      "revision": 1,
+      "sha256": "1533bc577a32331dbdae429952165294fa8b6fd1c3ff4567148f9046df3eedf7",
+      "changes": "Initial contract: before_request hooks for search, agent search and crawl; allow or block responses."
+    }
+  ],
+  "request": {
+    "$defs": {
+      "AgentSearchBeforeRequest": {
+        "description": "What a hook receives before a grounded search is sent to an agent engine.",
+        "properties": {
+          "contractVersion": {
+            "description": "Contract the request follows, as \"<version>.<revision>\".",
+            "title": "Contractversion",
+            "type": "string"
+          },
+          "context": {
+            "$ref": "#/$defs/HookContext"
+          },
+          "event": {
+            "const": "agent_search.before_request",
+            "title": "Event",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/$defs/AgentSearchHookPayload"
+          }
+        },
+        "required": [
+          "contractVersion",
+          "context",
+          "event",
+          "payload"
+        ],
+        "title": "AgentSearchBeforeRequest",
+        "type": "object"
+      },
+      "AgentSearchHookPayload": {
+        "description": "A grounded search about to be sent to an agent engine.",
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "engine"
+        ],
+        "title": "AgentSearchHookPayload",
+        "type": "object"
+      },
+      "CrawlBeforeRequest": {
+        "description": "What a hook receives before URLs are fetched by a crawler.",
+        "properties": {
+          "contractVersion": {
+            "description": "Contract the request follows, as \"<version>.<revision>\".",
+            "title": "Contractversion",
+            "type": "string"
+          },
+          "context": {
+            "$ref": "#/$defs/HookContext"
+          },
+          "event": {
+            "const": "crawl.before_request",
+            "title": "Event",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/$defs/CrawlHookPayload"
+          }
+        },
+        "required": [
+          "contractVersion",
+          "context",
+          "event",
+          "payload"
+        ],
+        "title": "CrawlBeforeRequest",
+        "type": "object"
+      },
+      "CrawlHookPayload": {
+        "description": "URLs about to be fetched by a crawler.",
+        "properties": {
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Urls",
+            "type": "array"
+          },
+          "crawler": {
+            "title": "Crawler",
+            "type": "string"
+          }
+        },
+        "required": [
+          "urls",
+          "crawler"
+        ],
+        "title": "CrawlHookPayload",
+        "type": "object"
+      },
+      "HookContext": {
+        "description": "Who the request is made for.",
+        "properties": {
+          "companyId": {
+            "title": "Companyid",
+            "type": "string"
+          },
+          "userId": {
+            "title": "Userid",
+            "type": "string"
+          },
+          "chatId": {
+            "title": "Chatid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "companyId",
+          "userId",
+          "chatId"
+        ],
+        "title": "HookContext",
+        "type": "object"
+      },
+      "SearchBeforeRequest": {
+        "description": "What a hook receives before a search is sent to a search engine.",
+        "properties": {
+          "contractVersion": {
+            "description": "Contract the request follows, as \"<version>.<revision>\".",
+            "title": "Contractversion",
+            "type": "string"
+          },
+          "context": {
+            "$ref": "#/$defs/HookContext"
+          },
+          "event": {
+            "const": "search.before_request",
+            "title": "Event",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/$defs/SearchHookPayload"
+          }
+        },
+        "required": [
+          "contractVersion",
+          "context",
+          "event",
+          "payload"
+        ],
+        "title": "SearchBeforeRequest",
+        "type": "object"
+      },
+      "SearchHookPayload": {
+        "description": "A search about to be sent to a search engine.",
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "engine"
+        ],
+        "title": "SearchHookPayload",
+        "type": "object"
+      }
+    },
+    "discriminator": {
+      "mapping": {
+        "agent_search.before_request": "#/$defs/AgentSearchBeforeRequest",
+        "crawl.before_request": "#/$defs/CrawlBeforeRequest",
+        "search.before_request": "#/$defs/SearchBeforeRequest"
+      },
+      "propertyName": "event"
+    },
+    "oneOf": [
+      {
+        "$ref": "#/$defs/SearchBeforeRequest"
+      },
+      {
+        "$ref": "#/$defs/AgentSearchBeforeRequest"
+      },
+      {
+        "$ref": "#/$defs/CrawlBeforeRequest"
+      }
+    ]
+  },
+  "response": {
+    "$defs": {
+      "HookAction": {
+        "description": "What a hook decides: let the request continue, or refuse it.",
+        "enum": [
+          "allow",
+          "block"
+        ],
+        "title": "HookAction",
+        "type": "string"
+      }
+    },
+    "description": "A hook's decision on one request.",
+    "properties": {
+      "action": {
+        "$ref": "#/$defs/HookAction"
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Why the request was blocked. Returned to the caller, never logged by the proxy.",
+        "title": "Reason"
+      },
+      "categories": {
+        "description": "Hook-defined labels for the kind of rule that matched, e.g. 'prompt_injection'. Logged by the proxy, so never put request content in them.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Categories",
+        "type": "array"
+      },
+      "metadata": {
+        "additionalProperties": true,
+        "description": "Free-form data about the decision. Not logged by the proxy.",
+        "title": "Metadata",
+        "type": "object"
+      }
+    },
+    "required": [
+      "action"
+    ],
+    "title": "HookResponse",
+    "type": "object"
+  },
+  "contractInfo": {
+    "description": "What a hook service implements; served by its ``GET .../contract`` route.",
+    "properties": {
+      "contracts": {
+        "description": "Contracts the service implements, each as \"<version>.<revision>\".",
+        "items": {
+          "type": "string"
+        },
+        "title": "Contracts",
+        "type": "array"
+      },
+      "hookPoints": {
+        "description": "Hook points the service handles.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Hookpoints",
+        "type": "array"
+      }
+    },
+    "required": [
+      "contracts"
+    ],
+    "title": "HookContractInfo",
+    "type": "object"
+  }
+}

@@ -142,6 +142,8 @@ from unique_search_proxy_core import EngineNotConfiguredError, UpstreamError
 
 `ENGINE_NOT_CONFIGURED` (503) includes `missing_env_vars` parsed from the error `details` list — useful for operators and LLM tool consumers.
 
+A request stopped by a hook raises a `HookError` from `unique_search_proxy_core.hooks`: `HookBlockedError` (403) when a hook blocked it, or a `HookUnavailableError` subclass when a hook that must answer gave no decision. `hook_name` says which hook.
+
 Transport failures (non-JSON body, connection errors) raise `UniqueSearchProxyClientError`.
 
 ---

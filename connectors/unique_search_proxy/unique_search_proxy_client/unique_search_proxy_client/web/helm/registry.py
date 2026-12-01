@@ -20,6 +20,7 @@ from unique_search_proxy_client.web.helm.url_safety_registration import (
     url_safety_settings,
 )
 from unique_search_proxy_client.web.settings.client import http_client_settings
+from unique_search_proxy_client.web.settings.hooks import hooks_settings
 from unique_search_proxy_client.web.settings.monitoring import prometheus_settings
 from unique_search_proxy_client.web.settings.pdf import pdf_settings
 from unique_search_proxy_client.web.settings.providers import (
@@ -64,6 +65,7 @@ _REGISTERED_INSTANCES: tuple[BaseSettings, ...] = (
     tavily_crawl_credentials,
     jina_crawl_credentials,
     firecrawl_crawl_credentials,
+    hooks_settings,
     http_client_settings,
     request_limits_settings,
     prometheus_settings,

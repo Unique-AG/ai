@@ -1524,6 +1524,98 @@
           "legendFormat": "{{error_code}}"
         }
       ]
+    },
+    {
+      "id": 74,
+      "type": "row",
+      "title": "Hooks",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 99 },
+      "collapsed": false
+    },
+    {
+      "id": 75,
+      "type": "timeseries",
+      "title": "Hook calls by hook & outcome (calls/s)",
+      "description": "Calls to each configured hook. allowed / blocked are the hook's decisions. failed: the hook gave no decision (timeout, unreachable, bad answer) and the request was rejected.",
+      "datasource": { "type": "prometheus", "uid": "%%PROMETHEUS_UID%%" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 100 },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10, "lineWidth": 1 } },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "%%PROMETHEUS_UID%%" },
+          "expr": "sum by (hook, outcome) (rate(unique_search_proxy_hook_runs_total[$__rate_interval]))",
+          "legendFormat": "{{hook}} {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "type": "timeseries",
+      "title": "Hook latency p95 by hook (s)",
+      "description": "Time to get one hook's decision. Every hooked request waits for its hooks before the provider is called.",
+      "datasource": { "type": "prometheus", "uid": "%%PROMETHEUS_UID%%" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 100 },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "custom": { "fillOpacity": 10, "lineWidth": 1 } },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "%%PROMETHEUS_UID%%" },
+          "expr": "histogram_quantile(0.95, sum by (le, hook) (rate(unique_search_proxy_hook_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 {{hook}}"
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "type": "stat",
+      "title": "Hook contract",
+      "description": "Whether each hook service implements the contract its hook is pinned to. 'Check service' means the service reported another contract version or could not be asked: it may be incompatible and need an upgrade. 'No contract data' means no hook service is checked: none is configured, or contract verification is off for it (verifyContract: false).",
+      "datasource": { "type": "prometheus", "uid": "%%PROMETHEUS_UID%%" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 100 },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "Check service", "color": "red" },
+                "1": { "text": "Compatible", "color": "green" }
+              }
+            }
+          ],
+          "noValue": "No contract data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "%%PROMETHEUS_UID%%" },
+          "expr": "min by (hook) (unique_search_proxy_hook_contract_compatible)",
+          "legendFormat": "{{hook}}"
+        }
+      ]
     }
   ]
 }

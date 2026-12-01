@@ -1045,76 +1045,149 @@
     },
     "hooks": {
       "type": "object",
-      "description": "Pre/post-install Helm hook jobs, keyed by hook name (e.g. migration, seed). Top-level boolean and object properties (e.g. enabled, image, resources) are also supported as shared defaults applied to all hook jobs.",
-      "additionalProperties": {
-        "oneOf": [
-          {
-            "type": "boolean"
+      "description": "Hook services asked before a request is served. Maps to the HOOKS_* env vars.",
+      "additionalProperties": false,
+      "properties": {
+        "require": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "search.before_request",
+              "agent_search.before_request",
+              "crawl.before_request"
+            ]
           },
-          {
-            "type": "string"
-          },
-          {
-            "type": "number"
-          },
-          {
+          "description": "Hook points that must be covered by an enabled service."
+        },
+        "services": {
+          "type": "object",
+          "description": "Hook services by name.",
+          "additionalProperties": {
             "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "apiUrl",
+              "contract",
+              "auth",
+              "hookPoints"
+            ],
             "properties": {
-              "volumeMounts": {
-                "type": "array",
-                "description": "Volume mounts added only to this hook Job container",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "name",
-                    "mountPath"
-                  ],
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "mountPath": {
-                      "type": "string"
-                    },
-                    "readOnly": {
-                      "type": "boolean"
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "apiUrl": {
+                "type": "string",
+                "format": "uri",
+                "description": "Full URL the proxy POSTs hook requests to."
+              },
+              "contract": {
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+$",
+                "description": "Hook contract the service was built against, quoted, e.g. \"1.1\". Must equal the contract this release sends."
+              },
+              "auth": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "apiKey",
+                      "azureWorkloadIdentity",
+                      "gcpWorkloadIdentity"
+                    ]
+                  }
+                },
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "none"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "apiKey"
+                      },
+                      "apiKey": {
+                        "$ref": "#/$defs/valueSourceSensitive",
+                        "description": "The key, as a secret reference. Required."
+                      },
+                      "header": {
+                        "type": "string",
+                        "description": "Header the key is sent in, as is. Unset sends 'Authorization: Bearer <key>'."
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "azureWorkloadIdentity"
+                      },
+                      "scope": {
+                        "type": "string",
+                        "description": "Scope the token is requested for. Required."
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "gcpWorkloadIdentity"
+                      },
+                      "audience": {
+                        "type": "string",
+                        "description": "Audience the ID token is issued for. Required."
+                      }
                     }
                   }
-                }
+                ]
               },
-              "volumes": {
+              "hookPoints": {
                 "type": "array",
-                "description": "Volumes added only to this hook Job pod spec",
+                "minItems": 1,
                 "items": {
-                  "type": "object"
+                  "type": "string",
+                  "enum": [
+                    "search.before_request",
+                    "agent_search.before_request",
+                    "crawl.before_request"
+                  ]
                 }
               },
-              "argocd": {
-                "type": "object",
-                "description": "Argo CD sync options for this hook Job. When hook is set, Argo CD ignores this Job's helm.sh/hook annotations; other hook Jobs keep their Helm hook mapping.",
-                "additionalProperties": false,
-                "properties": {
-                  "hook": {
-                    "type": "string",
-                    "description": "Rendered as argocd.argoproj.io/hook",
-                    "enum": [
-                      "PreSync",
-                      "Sync",
-                      "PostSync",
-                      "SyncFail",
-                      "PostDelete",
-                      "Skip"
-                    ]
-                  },
-                  "syncWave": {
-                    "type": "integer",
-                    "description": "Rendered as argocd.argoproj.io/sync-wave"
-                  }
-                }
+              "stage": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+              },
+              "timeoutSeconds": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "default": 5
+              },
+              "verifyContract": {
+                "type": "boolean",
+                "default": true
+              },
+              "allowInsecureHttp": {
+                "type": "boolean",
+                "default": false,
+                "description": "Allow an http:// apiUrl for a service that is sent credentials. Only for a trusted network."
               }
             }
           }
-        ]
+        }
       }
     },
     "cronJob": {

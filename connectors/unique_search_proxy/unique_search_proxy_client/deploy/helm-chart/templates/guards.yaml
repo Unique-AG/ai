@@ -7,3 +7,5 @@
 {{- if and (eq (toString $worldHttp.enabled) "false") (not (and .Values.httpClient.connection.proxyHost .Values.httpClient.connection.proxyPort)) }}
 {{- fail "search-proxy: networkPolicy.baseline.egress.worldHttp.enabled=false needs httpClient.connection.proxyHost and proxyPort, otherwise direct crawling cannot work." }}
 {{- end }}
+{{- /* Generated: hook services must be complete, pin the hook contract this release sends, and cover hooks.require. */ -}}
+{{- include "searchProxy.hooks.guard" . }}

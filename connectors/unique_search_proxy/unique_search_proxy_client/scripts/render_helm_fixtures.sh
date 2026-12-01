@@ -117,6 +117,78 @@ if ! render_defaults --set httpClient.connection.proxyHost=10.1.2.3 --set httpCl
   exit 1
 fi
 
+# Hooks: each enabled service gets its env, egress rule and secret; the chart
+# refuses to render when a service is incomplete, pins a contract this release
+# does not send, or a required hook point is not covered.
+single="${OUT_DIR}/values-hooks-single.yaml"
+multiple="${OUT_DIR}/values-hooks-multiple.yaml"
+for expected in 'matchName: "guard.corp.example"' 'name: HOOKS_REQUIRE' 'name: HOOKS_SERVICES' 'name: HOOKS_API_KEY_GUARD'; do
+  if ! grep -qF "${expected}" "${single}"; then
+    echo "Error: single hook fixture is missing '${expected}'." >&2
+    exit 1
+  fi
+done
+for expected in 'matchName: "denylist.corp.example"' 'port: "8080"' 'matchName: "policy.corp.example"' 'name: HOOKS_API_KEY_CRAWL_POLICY'; do
+  if ! grep -qF "${expected}" "${multiple}"; then
+    echo "Error: multiple hooks fixture is missing '${expected}'." >&2
+    exit 1
+  fi
+done
+# A disabled service is left out entirely, and no secret reference reaches HOOKS_SERVICES.
+if grep -qF "retired" "${multiple}" || grep -qF "HOOKS_API_KEY_GUARD" "${multiple}"; then
+  echo "Error: multiple hooks fixture rendered a disabled service or an unneeded key." >&2
+  exit 1
+fi
+if grep -F -A1 "name: HOOKS_SERVICES" "${multiple}" | grep -qF "fromSecret"; then
+  echo "Error: HOOKS_SERVICES carries a secret reference." >&2
+  exit 1
+fi
+if grep -qF "HOOKS_" <<<"${policy}"; then
+  echo "Error: default render sets hook env vars without any hook configured." >&2
+  exit 1
+fi
+hook_fixture="${FIXTURES_DIR}/values-hooks-single.yaml"
+expect_hook_failure() {
+  local expected="$1"
+  shift
+  local err
+  err="$(render_defaults -f "${hook_fixture}" "$@" 2>&1 >/dev/null || true)"
+  if ! grep -qF "${expected}" <<<"${err}"; then
+    echo "Error: hooks guard did not fail with '${expected}' for: $*" >&2
+    echo "${err}" | tail -3 >&2
+    exit 1
+  fi
+}
+expect_hook_failure "may be incompatible and need an upgrade" --set-string hooks.services.guard.contract=1.0
+expect_hook_failure "may be incompatible and need an upgrade" --set-string hooks.services.guard.contract=1.999
+expect_hook_failure "no longer sends hook contract version 0" --set-string hooks.services.guard.contract=0.1
+expect_hook_failure "contract" --set-string hooks.services.guard.contract=latest
+expect_hook_failure "no enabled hook service covers it" --set hooks.services.guard.enabled=false
+expect_hook_failure "no enabled hook service covers it" --set 'hooks.require={search.before_request,crawl.before_request}'
+expect_hook_failure "no enabled hook service covers it" --set 'hooks.services.guard.hookPoints={agent_search.before_request}'
+expect_hook_failure "auth" --set hooks.services.guard.auth=null
+expect_hook_failure "auth.apiKey is required" --set-json 'hooks.services.guard.auth={"type":"apiKey"}'
+expect_hook_failure "auth.scope is required" --set-json 'hooks.services.guard.auth={"type":"azureWorkloadIdentity"}'
+expect_hook_failure "auth.audience is required" --set-json 'hooks.services.guard.auth={"type":"gcpWorkloadIdentity"}'
+expect_hook_failure "hookPoints" --set 'hooks.services.guard.hookPoints={search.after_response}'
+# A field of another auth type is refused, as the proxy would refuse it at startup.
+expect_hook_failure "auth" --set-json 'hooks.services.guard.auth={"type":"none","scope":"api://x/.default"}'
+expect_hook_failure "auth" --set-json 'hooks.services.guard.auth={"type":"azureWorkloadIdentity","scope":"api://x/.default","header":"X-Api-Key"}'
+# Credentials are not sent over http unless the service opts in.
+expect_hook_failure "must use https when the service is sent credentials" --set-string hooks.services.guard.apiUrl=http://guard.corp.example/hooks
+render_defaults -f "${hook_fixture}" --set-string hooks.services.guard.apiUrl=http://guard.corp.example/hooks --set hooks.services.guard.allowInsecureHttp=true >/dev/null
+expect_hook_failure "apiUrl" --set-string hooks.services.guard.apiUrl=guard.corp.example/hooks
+expect_hook_failure "must be an http(s) URL with a host" --set-string hooks.services.guard.apiUrl=https://:443/hooks
+expect_hook_failure "must not contain credentials" --set-string hooks.services.guard.apiUrl=https://user:secret@guard.corp.example/hooks
+# The scheme is not case-sensitive, as in the proxy.
+render_defaults -f "${hook_fixture}" --set-string hooks.services.guard.apiUrl=HTTPS://guard.corp.example/hooks >/dev/null
+# Requiring a hook point without any service refuses the render too.
+err="$(render_defaults --set 'hooks.require={search.before_request}' 2>&1 >/dev/null || true)"
+if ! grep -qF "no enabled hook service covers it" <<<"${err}"; then
+  echo "Error: hooks.require without services did not trip the guard." >&2
+  exit 1
+fi
+
 if [[ "${CHECK}" == "true" ]]; then
   echo "All fixtures rendered successfully."
 fi

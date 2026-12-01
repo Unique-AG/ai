@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -22,6 +23,9 @@ from unique_search_proxy_client.web.core.client.service import (
 from unique_search_proxy_client.web.core.crawl_limiter import CrawlLimiter
 from unique_search_proxy_client.web.core.providers import register_builtin_providers
 from unique_search_proxy_client.web.error_handlers import register_exception_handlers
+from unique_search_proxy_client.web.hooks import HookRunner, build_hook_registry
+from unique_search_proxy_client.web.hooks.contract_check import watch_hook_contracts
+from unique_search_proxy_client.web.hooks.registrations import IN_PROCESS_HOOKS
 from unique_search_proxy_client.web.logging_config import (
     build_logging_config,
     configure_logging,
@@ -29,6 +33,7 @@ from unique_search_proxy_client.web.logging_config import (
 from unique_search_proxy_client.web.middleware.context import RequestContextMiddleware
 from unique_search_proxy_client.web.monitoring import setup_prometheus
 from unique_search_proxy_client.web.settings.app import app_settings
+from unique_search_proxy_client.web.settings.hooks import hooks_settings
 from unique_search_proxy_client.web.settings.request_limits import (
     request_limits_settings,
 )
@@ -64,15 +69,21 @@ logging.getLogger("uvicorn.access").addFilter(HealthCheckFilter())
 async def lifespan(app: FastAPI):
     _LOGGER.info("Starting Unique Search Proxy...")
     log_startup_settings_report(_LOGGER)
+    # Refuses to start when the hook configuration is invalid or incomplete.
+    hook_registry = build_hook_registry(hooks_settings, IN_PROCESS_HOOKS)
+    app.state.hook_runner = HookRunner(hook_registry)
     registry = await create_http_client_registry()
     app.state.http_client_registry = registry
     app.state.crawl_limiter = CrawlLimiter(
         request_limits_settings.max_concurrent_crawls,
     )
+    hook_contract_watch = asyncio.create_task(watch_hook_contracts(hook_registry))
     try:
         await maybe_cleanup_auto_provisioned_bing_agents_on_start(registry)
         yield
     finally:
+        hook_contract_watch.cancel()
+        await hook_registry.aclose()
         await aclose_private_endpoint_http_client()
         await registry.aclose()
         _LOGGER.info("Shutting down Unique Search Proxy...")

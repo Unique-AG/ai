@@ -676,6 +676,153 @@
         }
       }
     },
+    "hooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hook services asked before a request is served. Maps to the HOOKS_* env vars.",
+      "properties": {
+        "require": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "search.before_request",
+              "agent_search.before_request",
+              "crawl.before_request"
+            ]
+          },
+          "description": "Hook points that must be covered by an enabled service."
+        },
+        "services": {
+          "type": "object",
+          "description": "Hook services by name.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "apiUrl",
+              "contract",
+              "auth",
+              "hookPoints"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "apiUrl": {
+                "type": "string",
+                "format": "uri",
+                "description": "Full URL the proxy POSTs hook requests to."
+              },
+              "contract": {
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+$",
+                "description": "Hook contract the service was built against, quoted, e.g. \"1.1\". Must equal the contract this release sends."
+              },
+              "auth": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "apiKey",
+                      "azureWorkloadIdentity",
+                      "gcpWorkloadIdentity"
+                    ]
+                  }
+                },
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "none"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "apiKey"
+                      },
+                      "apiKey": {
+                        "$ref": "#/$defs/valueSourceSensitive",
+                        "description": "The key, as a secret reference. Required."
+                      },
+                      "header": {
+                        "type": "string",
+                        "description": "Header the key is sent in, as is. Unset sends 'Authorization: Bearer <key>'."
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "azureWorkloadIdentity"
+                      },
+                      "scope": {
+                        "type": "string",
+                        "description": "Scope the token is requested for. Required."
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "gcpWorkloadIdentity"
+                      },
+                      "audience": {
+                        "type": "string",
+                        "description": "Audience the ID token is issued for. Required."
+                      }
+                    }
+                  }
+                ]
+              },
+              "hookPoints": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "search.before_request",
+                    "agent_search.before_request",
+                    "crawl.before_request"
+                  ]
+                }
+              },
+              "stage": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+              },
+              "timeoutSeconds": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "default": 5
+              },
+              "verifyContract": {
+                "type": "boolean",
+                "default": true
+              },
+              "allowInsecureHttp": {
+                "type": "boolean",
+                "default": false,
+                "description": "Allow an http:// apiUrl for a service that is sent credentials. Only for a trusted network."
+              }
+            }
+          }
+        }
+      }
+    },
     "networkPolicy": {
       "properties": {
         "enabled": {

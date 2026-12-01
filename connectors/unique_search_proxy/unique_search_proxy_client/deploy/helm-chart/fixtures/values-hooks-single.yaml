@@ -1,0 +1,21 @@
+# Overlay fixture: one hook service that must guard search and agent search.
+hooks:
+  require:
+    - search.before_request
+    - agent_search.before_request
+  services:
+    guard:
+      apiUrl: https://guard.corp.example/hooks
+      contract: "1.1"
+      auth:
+        type: apiKey
+        apiKey:
+          fromSecret:
+            name: search-proxy-secrets
+            key: GUARD_API_KEY
+      hookPoints:
+        - search.before_request
+        - agent_search.before_request
+
+networkPolicy:
+  enabled: true

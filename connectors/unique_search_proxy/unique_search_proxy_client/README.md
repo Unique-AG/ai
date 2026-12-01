@@ -234,6 +234,82 @@ Structured envelope on all non-2xx responses:
 
 Error types are defined in [core](../unique_search_proxy_core/README.md) and raised by the [SDK](../unique_search_proxy_sdk/README.md) on the caller side.
 
+### 5.6 Hooks
+
+A hook is a service you deploy that the proxy asks before it serves a request. It answers `allow` or `block`. This section is the operator reference; the [system README](../README.md#6-hooks) explains how hooks operate, and the [hooks developer guide](../unique_search_proxy_core/unique_search_proxy_core/hooks/README.md) how to build one. Hooks run at hook points:
+
+| Hook point | Endpoint | Payload |
+|------------|----------|---------|
+| `search.before_request` | `POST /v1/search` | `query`, `engine` |
+| `agent_search.before_request` | `POST /v1/agent-search`, `/v1/agent-search/stream` | `query`, `engine` |
+| `crawl.before_request` | `POST /v1/crawl` | `urls`, `crawler` |
+
+**Configuring hooks.** Operators declare hook services by name; there is nothing hook-specific in the code. In Helm this is the `hooks` block (see the [system README](../README.md#62-configuring-and-enforcing-hooks) for full examples). It reaches the proxy as these env vars, which you set yourself when not using Helm:
+
+| Variable | Content |
+|----------|---------|
+| `HOOKS_REQUIRE` | JSON list of hook points that must be covered by an enabled service. Default `[]`. |
+| `HOOKS_SERVICES` | JSON object of the hook services by name. Default `{}`. |
+| `HOOKS_API_KEY_<NAME>` | API key of one service, e.g. `HOOKS_API_KEY_GUARD`, `HOOKS_API_KEY_CRAWL_POLICY`. Only for `auth.type: apiKey`. |
+
+```bash
+HOOKS_REQUIRE='["search.before_request","agent_search.before_request"]'
+HOOKS_SERVICES='{"guard": {"apiUrl": "https://guard.example.com/hooks", "contract": "1.1", "auth": {"type": "apiKey"}, "hookPoints": ["search.before_request", "agent_search.before_request"]}}'
+HOOKS_API_KEY_GUARD=…
+```
+
+Settings of one service (unknown keys are rejected):
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `apiUrl` | required | URL hook requests are POSTed to. |
+| `contract` | required | Hook contract the service was built against, e.g. `"1.1"`. |
+| `auth` | required | `{"type": "none"}`, `{"type": "apiKey", "header"?}`, `{"type": "azureWorkloadIdentity", "scope"}` or `{"type": "gcpWorkloadIdentity", "audience"}`. |
+| `hookPoints` | required | Hook points the service is asked at. |
+| `stage` | `1` | Services of the same stage run together; stages run in ascending order. |
+| `timeoutSeconds` | `5` | How long to wait for one decision. |
+| `verifyContract` | `true` | Asks the service which contracts it implements and flags a mismatch. |
+| `enabled` | `true` | Set false to switch the service off without removing it. |
+| `allowInsecureHttp` | `false` | Credentials are only sent to an `https://` `apiUrl`. Set true to allow `http://` on a trusted network (localhost, in-cluster). |
+
+Service names are lowercase words joined by `-`.
+
+**Authentication.** `apiKey` sends the key as `Authorization: Bearer <key>`, or as is in `header` when set. The workload identity types send a short-lived token of the pod's own identity as a bearer token; the proxy caches it and renews it before it expires. `azureWorkloadIdentity` uses the Azure credential chain of the pod (workload identity in AKS), `gcpWorkloadIdentity` requests a Google ID token for `audience`. The pod's identity must be set up for these, as for Bing and Vertex AI agent search.
+
+**Outcomes.** A request is served only when every hook asked allowed it.
+
+| Outcome | Response |
+|---------|----------|
+| Every hook allows | request is served |
+| A hook blocks | `403 HOOK_BLOCKED`, with the hook's name, reason and categories |
+| A hook times out | `504 HOOK_TIMEOUT` |
+| A hook is unreachable, or its credentials cannot be obtained | `503 HOOK_UNAVAILABLE` |
+| A hook answers with an error status or a malformed body | `502 HOOK_UNAVAILABLE` |
+| The hook service rejects the contract (HTTP 409) | `502 HOOK_CONTRACT_MISMATCH` |
+
+The first block or failure ends the run: later stages are skipped and hooks still running in the same stage are cancelled.
+
+**Logging.** For every hook call the proxy logs the hook, the hook point, the outcome, the categories and the duration. Request content (query, URLs), the hook's `reason` and its response body are never logged, and there is no setting to turn that on. A blocked request's reason reaches the caller in the error `details`.
+
+**Startup and deploy checks.** The proxy refuses to start, and the Helm chart refuses to render, when the hook configuration is not in place:
+
+- a hook point in `HOOKS_REQUIRE` is not covered by an enabled service;
+- a service is incomplete (URL, hook points, auth type and its settings, API key);
+- a service's `apiUrl` is not an http(s) URL with a host, holds credentials (`user:password@`), or is `http://` while the service is sent credentials without `allowInsecureHttp`;
+- a service's `contract` is not the contract the release sends, or names a version it no longer supports.
+
+The message lists every problem and names the service or hook point. A service with `enabled: false` is not checked.
+
+**The hook contract.** What the proxy sends and expects back is a versioned contract, written `<version>.<revision>`, defined in [core](../unique_search_proxy_core/README.md#hooks). An additive change bumps the revision; a breaking change gets a new version. A hook service is upgraded on its owner's schedule, so each service pins the contract it was built against and a release that sends another one does not deploy until the pin is updated.
+
+A mismatch in the running service is flagged, not fatal. The proxy asks `GET <apiUrl>/contract` at startup and then about every 5 minutes: it checks the services one after the other and waits 5 minutes after each pass, so slow or unreachable services stretch the interval. A service that reports another contract version, or cannot be asked, sets `unique_search_proxy_hook_contract_compatible{hook}` to 0, logs a warning and shows as "Check service" on the Grafana dashboard's Hooks row. A service on a newer revision of the same version stays compatible and is logged, since it may use something this proxy does not know yet. The row shows "No contract data" when no service is checked, including services with `verifyContract: false`.
+
+**Network.** Hooks are called directly, not through the `HTTP_CLIENT_` corporate proxy. The Helm chart adds a Cilium `toFQDNs` egress rule for the host of each enabled service's `apiUrl`; a hook running as a service in the same cluster needs its own network policy rule.
+
+**Metrics.** `unique_search_proxy_hook_runs_total` and `unique_search_proxy_hook_duration_seconds`, by `hook`, `hook_point` and `outcome` (`allowed`, `blocked`, `failed`).
+
+**In-process hooks.** A check that needs no service is a Python class registered with `in_process_hook(...)` in `web/hooks/registrations.py`. `web/hooks/` also holds the registry, the runner, the HTTP hook and the authenticators.
+
 ---
 
 ## 6. Configuration
@@ -254,6 +330,7 @@ Settings use pydantic-settings with per-provider env vars. Copy `.env.example` t
 | Request context | (none) | `REQUIRE_CONTEXT_HEADERS`, `REJECT_UNATTRIBUTED_REQUESTS` |
 | Prometheus | `PROMETHEUS_` | `PROMETHEUS_ENABLED` |
 | URL safety | `URL_SAFETY_` | `URL_SAFETY_ENABLED` |
+| Hooks | `HOOKS_` | `HOOKS_SERVICES`, `HOOKS_REQUIRE`, `HOOKS_API_KEY_<NAME>` |
 | PDF processing | `PDF_` | `PDF_EXTRACTOR`, `PDF_MAX_PDF_PAGES`, `PDF_EXTRACTION_TIMEOUT_SECONDS` |
 | Container | (shell) | `HOST`, `PORT`, `WORKERS`, `LOG_LEVEL` |
 
@@ -339,6 +416,7 @@ unique_search_proxy_client/
     ├── app.py
     ├── api/                  # health + v1 routes
     ├── core/                 # registry, services, HttpClientPool
+    ├── hooks/                # hook registry, runner, HTTP hook, authenticators
     ├── settings/             # env & provider credentials
     ├── monitoring/
     └── presets/

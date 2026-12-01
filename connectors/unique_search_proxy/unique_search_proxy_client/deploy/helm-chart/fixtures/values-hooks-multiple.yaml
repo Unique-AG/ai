@@ -1,0 +1,51 @@
+# Overlay fixture: several hook services with different authentication, in two
+# stages, plus one that is switched off.
+hooks:
+  require:
+    - search.before_request
+    - crawl.before_request
+  services:
+    deny-list:
+      apiUrl: http://denylist.corp.example:8080/hooks
+      contract: "1.1"
+      auth:
+        type: none
+      hookPoints:
+        - search.before_request
+        - agent_search.before_request
+      stage: 1
+      timeoutSeconds: 1
+    guard:
+      apiUrl: https://guard.corp.example/hooks
+      contract: "1.1"
+      auth:
+        type: azureWorkloadIdentity
+        scope: api://guard-hook/.default
+      hookPoints:
+        - search.before_request
+        - agent_search.before_request
+      stage: 2
+    crawl-policy:
+      apiUrl: https://policy.corp.example/hooks
+      contract: "1.1"
+      auth:
+        type: apiKey
+        header: X-Api-Key
+        apiKey:
+          fromSecret:
+            name: search-proxy-secrets
+            key: POLICY_API_KEY
+      hookPoints:
+        - crawl.before_request
+      stage: 2
+    retired:
+      enabled: false
+      apiUrl: https://retired.corp.example/hooks
+      contract: "0.1"
+      auth:
+        type: none
+      hookPoints:
+        - search.before_request
+
+networkPolicy:
+  enabled: true

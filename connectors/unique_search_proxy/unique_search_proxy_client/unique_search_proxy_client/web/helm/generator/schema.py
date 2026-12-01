@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from typing import Any
 
+from unique_search_proxy_client.web.helm.generator.hooks import hooks_schema
 from unique_search_proxy_client.web.helm.generator.introspect import (
     HelmFieldSpec,
     block_level_fields,
@@ -129,6 +130,7 @@ def build_additional_schema(groups: tuple[HelmSettingsGroup, ...]) -> dict[str, 
         for group in groups
         if group.helm_key is not None
     }
+    properties["hooks"] = hooks_schema()
     properties["networkPolicy"] = {
         "properties": {
             "enabled": {"type": "boolean", "default": True},

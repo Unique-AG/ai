@@ -16,6 +16,8 @@ from unique_search_proxy_core.errors import (
     UpstreamTimeoutError,
     attach_request_context,
 )
+from unique_search_proxy_core.hooks import HookPoint
+from unique_search_proxy_core.hooks.models import AgentSearchHookPayload
 from unique_search_proxy_core.schema import (
     AgentSearchResponse,
     AgentSearchStreamEvent,
@@ -28,6 +30,7 @@ from unique_search_proxy_client.web.core.agent_engines.factory import (
     get_agent_engine_service,
 )
 from unique_search_proxy_client.web.core.client import get_http_client_registry
+from unique_search_proxy_client.web.hooks import run_hooks
 from unique_search_proxy_client.web.monitoring.metrics import (
     record_agent_search_error,
     record_agent_search_success,
@@ -88,6 +91,12 @@ async def agent_search(
     )
 
     try:
+        # Hooks must see what the caller sent, unchanged: they decide on it.
+        await run_hooks(
+            request.app,
+            HookPoint.AGENT_SEARCH_BEFORE_REQUEST,
+            AgentSearchHookPayload(query=body.query, engine=engine_id),
+        )
         registry = get_http_client_registry(request.app)
         egress = await registry.egress_for(get_request_context())
         engine_service = get_agent_engine_service(
@@ -180,6 +189,12 @@ async def agent_search_stream(
     )
 
     try:
+        # Hooks must see what the caller sent, unchanged: they decide on it.
+        await run_hooks(
+            request.app,
+            HookPoint.AGENT_SEARCH_BEFORE_REQUEST,
+            AgentSearchHookPayload(query=body.query, engine=engine_id),
+        )
         registry = get_http_client_registry(request.app)
         egress = await registry.egress_for(get_request_context())
         engine_service = get_agent_engine_service(

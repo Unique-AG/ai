@@ -12,6 +12,8 @@ from unique_search_proxy_core.errors import (
     ValidationProxyError,
     attach_request_context,
 )
+from unique_search_proxy_core.hooks import HookPoint
+from unique_search_proxy_core.hooks.models import CrawlHookPayload
 from unique_search_proxy_core.schema import (
     CrawlResponse,
     CrawlUrlResult,
@@ -32,6 +34,7 @@ from unique_search_proxy_client.web.core.url_safety.gate import (
     apply_url_safety_gate,
     merge_crawl_results,
 )
+from unique_search_proxy_client.web.hooks import run_hooks
 from unique_search_proxy_client.web.monitoring.metrics import (
     record_crawl_error,
     record_crawl_success,
@@ -115,6 +118,12 @@ async def crawl(
 
     try:
         _enforce_url_limits(body.urls)
+        # Hooks must see what the caller sent, unchanged: they decide on it.
+        await run_hooks(
+            request.app,
+            HookPoint.CRAWL_BEFORE_REQUEST,
+            CrawlHookPayload(urls=list(body.urls), crawler=str(crawler_id)),
+        )
         async with (
             get_crawl_limiter(request.app).slot(),
             asyncio.timeout(timeout + _SAFETY_NET_GRACE_SECONDS),

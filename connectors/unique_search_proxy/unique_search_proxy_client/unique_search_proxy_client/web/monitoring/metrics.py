@@ -108,6 +108,23 @@ url_safety_check_duration_seconds = m.histogram(
     ["outcome"],
     buckets=_URL_SAFETY_CHECK_LATENCY_BUCKETS,
 )
+hook_runs_total = m.counter(
+    "hook_runs_total",
+    "Hook calls by hook, hook point and outcome",
+    ["hook", "hook_point", "outcome"],
+)
+hook_duration_seconds = m.histogram(
+    "hook_duration_seconds",
+    "Time to get one hook's decision on one request, by outcome",
+    ["hook", "hook_point", "outcome"],
+    buckets=_URL_SAFETY_CHECK_LATENCY_BUCKETS,
+)
+hook_contract_compatible = m.gauge(
+    "hook_contract_compatible",
+    "Whether the hook service implements the contract its hook is pinned to (1) "
+    "or may need an upgrade or could not be asked (0)",
+    ["hook"],
+)
 url_safety_application_checks_enabled = m.gauge(
     "url_safety_application_checks_enabled",
     "Whether application-level URL safety checks are enabled (1) or delegated "
@@ -223,6 +240,22 @@ def record_crawl_blocked(reason_category: str, count: int = 1) -> None:
 def record_url_safety_check(outcome: str, duration_seconds: float) -> None:
     """Record one URL check; ``outcome`` is allowed, blocked or unfinished."""
     url_safety_check_duration_seconds.labels(outcome=outcome).observe(duration_seconds)
+
+
+def record_hook_run(
+    hook: str,
+    hook_point: str,
+    outcome: str,
+    duration_seconds: float,
+) -> None:
+    """Record one hook call; ``outcome`` is allowed, blocked or failed."""
+    labels = {"hook": hook, "hook_point": hook_point, "outcome": outcome}
+    hook_runs_total.labels(**labels).inc()
+    hook_duration_seconds.labels(**labels).observe(duration_seconds)
+
+
+def set_hook_contract_compatible(hook: str, compatible: bool) -> None:
+    hook_contract_compatible.labels(hook=hook).set(int(compatible))
 
 
 def set_url_safety_application_checks_enabled(enabled: bool) -> None:
