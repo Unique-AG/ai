@@ -1,0 +1,7 @@
+component: Postprocessors
+kind: Fixed
+body: User memory no longer stores a broken character (�) when it shortens a profile to its size limit and the cut falls inside a multi-byte character, such as an emoji or Chinese text.
+time: 2026-12-01T14:59:44.330061+01:00
+custom:
+    Audience: user
+    Ticket: UN-30836

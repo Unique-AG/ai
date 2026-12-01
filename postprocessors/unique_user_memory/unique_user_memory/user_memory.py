@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from logging import Logger
 
 import unique_sdk
+from unique_toolkit._common.token import count_tokens as toolkit_count_tokens
+from unique_toolkit._common.token import truncate_to_token_limit
 from unique_toolkit.app import ChatEvent
 from unique_toolkit.content.functions import (
     download_content_to_bytes_async,
@@ -17,8 +19,6 @@ from unique_toolkit.language_model import (
     LanguageModelService,
     LanguageModelSystemMessage,
     LanguageModelUserMessage,
-    TypeDecoder,
-    TypeEncoder,
 )
 from unique_toolkit.language_model.infos import (
     LanguageModelInfo,
@@ -151,79 +151,21 @@ def _gate_max_tokens(*, language_model: LanguageModelInfo) -> int:
     return _GATE_MAX_TOKENS
 
 
-def _get_model_tokenizer(
-    *,
-    language_model: LanguageModelInfo,
-) -> tuple[TypeEncoder, TypeDecoder]:
-    model_info = language_model or _DEFAULT_LANGUAGE_MODEL
-    return model_info.get_encoder(), model_info.get_decoder()
-
-
-def _count_tokens(
-    *,
-    content: str,
-    encode: TypeEncoder,
-) -> int:
-    if not content:
-        return 0
-    return len(encode(content))
-
-
 def count_tokens(
     *,
     content: str,
     language_model: LanguageModelInfo = _DEFAULT_LANGUAGE_MODEL,
 ) -> int:
-    encode, _ = _get_model_tokenizer(language_model=language_model)
-    return _count_tokens(content=content, encode=encode)
+    return toolkit_count_tokens(content, language_model or _DEFAULT_LANGUAGE_MODEL)
 
 
-def enforce_token_cap(
-    *,
-    content: str,
-    max_tokens: int,
-    language_model: LanguageModelInfo = _DEFAULT_LANGUAGE_MODEL,
+def _hard_cut(
+    *, content: str, max_tokens: int, language_model: LanguageModelInfo
 ) -> str:
-    if not content:
-        return content
-
-    encode, decode = _get_model_tokenizer(language_model=language_model)
-
-    if _count_tokens(content=content, encode=encode) <= max_tokens:
-        return content
-
-    marker_tokens = _count_tokens(content=_TRUNCATION_MARKER, encode=encode)
-    target = max(0, max_tokens - marker_tokens)
-    # Split on lines rather than blank-line paragraphs: memory profiles keep
-    # each bullet on its own line inside a section, so paragraph-level cuts
-    # would treat a whole (multi-thousand-token) section as one indivisible
-    # unit and drop the entire body once it exceeds the budget.
-    lines = content.split("\n")
-    accepted: list[str] = []
-    running = 0
-    for line in lines:
-        line_tokens = _count_tokens(content=line + "\n", encode=encode)
-        if running + line_tokens > target:
-            break
-        accepted.append(line)
-        running += line_tokens
-
-    if accepted:
-        truncated = "\n".join(accepted)
-    else:
-        truncated = decode(encode(content)[:target])
-
-    result = truncated.rstrip() + _TRUNCATION_MARKER
-    shrink = target
-    while _count_tokens(content=result, encode=encode) > max_tokens and shrink > 0:
-        shrink -= 1
-        body = decode(encode(result)[:shrink]).rstrip()
-        result = body + _TRUNCATION_MARKER
-
-    if _count_tokens(content=result, encode=encode) > max_tokens:
-        result = decode(encode(result)[:max_tokens])
-
-    return result
+    """Cut ``content`` to ``max_tokens`` at a line, with user memory's marker."""
+    return truncate_to_token_limit(
+        content, max_tokens, language_model, marker=_TRUNCATION_MARKER
+    )
 
 
 async def condense_user_memory(
@@ -346,7 +288,7 @@ async def fit_user_memory(
 
     Fast path: content already within budget is returned untouched (no LLM
     call). Otherwise the profile is first condensed by the LLM, and only a
-    still-oversized result is hard-cut by :func:`enforce_token_cap`.
+    still-oversized result is hard-cut at a line boundary.
     """
     if not content:
         return content
@@ -395,7 +337,7 @@ async def fit_user_memory(
     else:
         record_condense(trigger, "llm_failed_then_hard_cut")
 
-    result = enforce_token_cap(
+    result = _hard_cut(
         content=content,
         max_tokens=max_tokens,
         language_model=language_model,
@@ -880,7 +822,7 @@ async def consolidate_user_memory(
     it finishes (even on failure), so a caller can surface a transient
     "updating memory" notice to the user only while real work happens.
     """
-    safe_current = enforce_token_cap(
+    safe_current = _hard_cut(
         content=current_memory,
         max_tokens=config.max_tokens,
         language_model=language_model,
@@ -894,7 +836,7 @@ async def consolidate_user_memory(
     )
 
     if not (user_message or "").strip() and not (assistant_message or "").strip():
-        return safe_current or enforce_token_cap(
+        return safe_current or _hard_cut(
             content=empty_profile(user_id),
             max_tokens=config.max_tokens,
             language_model=language_model,
