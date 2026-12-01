@@ -11,10 +11,10 @@ from logging import Logger
 from pathlib import Path
 from typing import Annotated
 
-from jinja2 import TemplateError
 from pydantic import BaseModel, Field, field_validator
 from unique_toolkit._common.pydantic.rjsf_tags import RJSFMetaTag
 from unique_toolkit._common.utils.jinja.sandbox import (
+    TemplateError,
     sandboxed_template,
     validate_sandboxed_template,
 )
