@@ -15,7 +15,7 @@ from unique_sdk.cli.cli import main
 from unique_sdk.cli.commands.user_memory import (
     MAX_PROFILE_BYTES,
     MAX_STDIN_BYTES,
-    MEMORY_WRITE_ENV,
+    MEMORY_ACCESS_ENV,
     cmd_memory_read,
     cmd_memory_write,
     profile_body,
@@ -43,7 +43,7 @@ def state() -> MagicMock:
 
 @pytest.fixture
 def enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(MEMORY_WRITE_ENV, "1")
+    monkeypatch.setenv(MEMORY_ACCESS_ENV, "1")
 
 
 @pytest.fixture
@@ -81,7 +81,7 @@ def _memory_api(
 def test_read_and_write_are_denied_without_the_platform_switch(
     state: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv(MEMORY_WRITE_ENV, raising=False)
+    monkeypatch.delenv(MEMORY_ACCESS_ENV, raising=False)
     with _memory_api() as (retrieved, modified):
         read = cmd_memory_read(state)
         write = cmd_memory_write(state, "## Identity\n- Bob\n", expect_version=_VERSION)
@@ -111,6 +111,25 @@ def test_read_without_a_profile_reports_version_none(state: MagicMock) -> None:
         output = cmd_memory_read(state)
 
     assert output.startswith("version: none\n")
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled")
+def test_a_profile_without_updated_at_still_gets_a_checked_version(
+    state: MagicMock,
+) -> None:
+    with _memory_api(version="") as (_, modified):
+        read = cmd_memory_read(state)
+        version = read.splitlines()[0].removeprefix("version: ")
+        stale = cmd_memory_write(
+            state, "## Identity\n- Bob\n", expect_version="sha256:0000000000000000"
+        )
+        saved = cmd_memory_write(state, "## Identity\n- Bob\n", expect_version=version)
+
+    assert version.startswith("sha256:")
+    assert stale.startswith("memory: the profile changed since it was read")
+    assert saved.startswith("Memory saved")
+    assert modified.call_count == 1
 
 
 @pytest.mark.ai
@@ -261,7 +280,7 @@ def test_the_size_limit_applies_to_the_body_not_the_frontmatter(
 def test_cli_refuses_before_reading_stdin_when_switched_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv(MEMORY_WRITE_ENV, raising=False)
+    monkeypatch.delenv(MEMORY_ACCESS_ENV, raising=False)
     stdin = MagicMock()
     with (
         patch("unique_sdk.cli.cli.click.get_binary_stream", return_value=stdin),
@@ -344,3 +363,18 @@ def test_cli_read_prints_version_and_body() -> None:
 
     assert result.exit_code == 0, result.output
     assert result.output.startswith(f"version: {_VERSION}\n")
+
+
+@pytest.mark.ai
+@pytest.mark.usefixtures("enabled", "cli_env")
+def test_cli_refuses_stdin_that_is_not_utf8() -> None:
+    with _memory_api() as (_, modified):
+        result = CliRunner().invoke(
+            main,
+            ["memory", "write", "--expect-version", _VERSION],
+            input=b"## Identity\n- Caf\xe9\n",
+        )
+
+    assert result.exit_code == 1
+    assert "memory: input is not valid UTF-8" in result.output
+    modified.assert_not_called()

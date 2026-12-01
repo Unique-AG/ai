@@ -7,6 +7,7 @@ stdin and stdout and is never written to disk.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ import unique_sdk
 from unique_sdk.cli.state import ShellState
 
 MEMORY_ERROR_PREFIX = "memory:"
-MEMORY_WRITE_ENV = "UNIQUE_USER_MEMORY_WRITE"
+MEMORY_ACCESS_ENV = "UNIQUE_USER_MEMORY_ACCESS"
 MAX_PROFILE_BYTES = 256 * 1024
 # The whole of stdin is bounded too. The 16 KiB on top of the body limit is
 # room for frontmatter, which is dropped before the body limit applies.
@@ -43,7 +44,7 @@ def is_error_output(output: str) -> bool:
 
 def memory_access_enabled() -> bool:
     """True when the platform turned memory access on for this turn."""
-    return os.environ.get(MEMORY_WRITE_ENV, "") == "1"
+    return os.environ.get(MEMORY_ACCESS_ENV, "") == "1"
 
 
 def access_denied_output() -> str:
@@ -94,8 +95,14 @@ def _load(state: ShellState) -> _StoredProfile:
     document = getattr(current, "document", "") or ""
     if not profile_body(document):
         return _StoredProfile(document="", version=NO_PROFILE_VERSION)
-    version = getattr(current, "updatedAt", "") or ""
-    return _StoredProfile(document=document, version=version or "unknown")
+    version = getattr(current, "updatedAt", "") or _content_version(document)
+    return _StoredProfile(document=document, version=version)
+
+
+def _content_version(document: str) -> str:
+    """Stands in for a missing `updatedAt`, so the version check still runs."""
+    digest = hashlib.sha256(document.encode("utf-8")).hexdigest()
+    return f"sha256:{digest[:16]}"
 
 
 def cmd_memory_read(state: ShellState) -> str:

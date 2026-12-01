@@ -558,7 +558,7 @@ unique-cli read cont_abc123 --from-page 5 --to-page 9 --max-chars 8000
 
 ## User Memory
 
-Both commands are one-shot only. They work only when the platform sets `UNIQUE_USER_MEMORY_WRITE=1` for the turn; otherwise they exit non-zero with `memory: permission denied`.
+Both commands are one-shot only. They work only when the platform sets `UNIQUE_USER_MEMORY_ACCESS=1` for the turn; otherwise they exit non-zero with `memory: permission denied`.
 
 The profile is stored per user through the context-memory API, not in a knowledge-base folder, so a space's knowledge scope does not limit it. Text moves through stdin and stdout and is never written to disk.
 

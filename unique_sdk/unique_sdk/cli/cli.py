@@ -1317,7 +1317,7 @@ def memory() -> None:
     \b
     The profile is stored per user, not in a knowledge-base folder, so a
     space's knowledge scope does not limit it. Both commands work only
-    when the platform sets $UNIQUE_USER_MEMORY_WRITE=1 for the turn.
+    when the platform sets $UNIQUE_USER_MEMORY_ACCESS=1 for the turn.
 
     \b
     Subcommands:
@@ -1380,7 +1380,14 @@ def memory_write(ctx: click.Context, expect_version: str) -> None:
             is_error=_is_memory_error_output,
         )
         return
-    text = raw.decode("utf-8", errors="replace")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        emit(
+            f"{MEMORY_ERROR_PREFIX} input is not valid UTF-8; nothing was saved.",
+            is_error=_is_memory_error_output,
+        )
+        return
     output = cmd_memory_write(LazyState.get(ctx), text, expect_version=expect_version)
     emit(output, is_error=_is_memory_error_output)
 
