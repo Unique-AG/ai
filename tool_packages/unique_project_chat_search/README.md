@@ -18,7 +18,7 @@ One flat schema; `mode` picks what the tool does:
 
 ## Output
 
-The same sources as InternalSearch and WebSearch: one `ContentChunk` per excerpt (or per listed chat), in the knowledge-base chunk layout (`<|document|>` and `<|info|>` sections, then the text). The model cites them as `[sourceX]` (the tool adds these citation rules to the system prompt once it is used); each reference is named `Chat: "<title>"` and links to the chat (`chat_url_template`, default `/chat/{chat_id}`).
+The same sources as InternalSearch and WebSearch: one `ContentChunk` per excerpt (or per listed chat), in the knowledge-base chunk layout (`<|document|>` and `<|info|>` sections, then the text). The model cites them as `[sourceX]` (the tool adds these citation rules to the system prompt once it is used); each reference shows the chat title and links to the chat (the model reads `Chat: "<title>"` in the source text) (`chat_url_template`, default `/chat/{chat_id}`).
 
 A `page` of read and recent holds as many results as fit in `max_tokens` (at most `chunks_per_page` / `recent_limit`), so the next page continues exactly where it stopped. The next-page hint, and for search the number of excerpts left out for the token budget, come back in the response's `system_reminder`.
 

@@ -18,6 +18,7 @@ from unique_toolkit.agentic.tools.utils.source_handling.source_formatting import
     _parse_chunk,  # pyright: ignore[reportPrivateUsage]
 )
 from unique_toolkit.app.schemas import ChatEvent
+from unique_toolkit.chat.schemas import MessageLogStatus
 from unique_toolkit.content.schemas import ContentChunk
 from unique_toolkit.experimental.resources.project_chat import (
     ProjectChatChunk,
@@ -34,8 +35,10 @@ from unique_project_chat_search import (
     ProjectChatSearchInput,
     ProjectChatSearchTool,
 )
+from unique_project_chat_search.engine import ProjectChatSearchResult
 from unique_project_chat_search.schemas import parse_day
 from unique_project_chat_search.sources import excerpt_source, listing_source
+from unique_project_chat_search.steps import step_event, step_references
 
 pytestmark = pytest.mark.ai
 
@@ -438,7 +441,7 @@ async def test_recent_lists_chats_as_metadata_only_sources(
     assert kwargs["limit"] == 2
     chunks = response.content_chunks or []
     assert [chunk.id for chunk in chunks] == [NVIDIA_CHAT, "chat_qa"]
-    assert chunks[1].title == 'Chat: "Untitled chat"'
+    assert chunks[1].title == "Untitled chat"
     assert "Listing only, no content" in chunks[0].text
     assert [chunk.chunk_id for chunk in chunks] == ["listing", "listing"]
     assert "page=2" in response.system_reminder
@@ -519,7 +522,7 @@ async def test_citations_become_one_chat_reference_with_the_chat_link(
 
     references = message.references or []
     assert len(references) == 1
-    assert references[0].name == 'Chat: "Current CEO of NVIDIA"'
+    assert references[0].name == "Current CEO of NVIDIA"
     assert references[0].url == f"https://app.example/chat/{NVIDIA_CHAT}"
     assert not references[0].source_id.startswith("cont_")
 
@@ -605,3 +608,118 @@ def test_dates_with_an_offset_are_shown_in_utc() -> None:
         "2026-11-24 14:17 UTC"
         in excerpt_source(chunk, url_template="/chat/{chat_id}").text
     )
+
+
+# ── Steps panel ───────────────────────────────────────────────────────────────
+
+
+async def test_a_call_shows_its_query_and_the_chats_found_as_a_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Purpose: A search call writes a step with the query and one linked
+    reference per chat found, like InternalSearch and WebSearch do.
+    Why this matters: without it the Steps panel only said "Project Chat
+    Search", so users could not see what was searched or found.
+    Setup summary: Patch search with two excerpts of one chat; attach a mock
+    step logger; check the first (running) and last (completed) step writes.
+    """
+    _ = _patch(
+        monkeypatch,
+        "search_async",
+        ProjectChatChunkPage(chunks=[_chunk(index=0), _chunk(index=1)]),
+    )
+    tool = _tool()
+    step_logger = AsyncMock()
+    tool._message_step_logger = step_logger  # pyright: ignore[reportPrivateUsage]
+
+    _ = await tool.run(_call(mode="search", query="CEO", after="2026-11-01"))
+
+    first, last = step_logger.create_or_update_message_log_async.await_args_list
+    assert first.kwargs["header"] == "Project Chat Search"
+    assert first.kwargs["status"] == MessageLogStatus.RUNNING
+    assert last.kwargs["status"] == MessageLogStatus.COMPLETED
+    [event] = last.kwargs["details"].data
+    assert (event.type, event.text) == ("InternalSearch", '"CEO" (from 2026-11-01)')
+    [reference] = last.kwargs["references"]
+    assert reference.name == "Current CEO of NVIDIA"
+    assert reference.url == f"/chat/{NVIDIA_CHAT}"
+    assert reference.source_id == NVIDIA_CHAT
+
+
+@pytest.mark.parametrize(
+    ("arguments", "text"),
+    [
+        (
+            {"mode": "read", "chat_id": NVIDIA_CHAT},
+            'Read "Current CEO of NVIDIA"',
+        ),
+        ({"mode": "recent", "page": 2}, "Recent chats (page 2)"),
+        (
+            {"mode": "search", "query": "CEO", "chat_id": NVIDIA_CHAT},
+            '"CEO" in "Current CEO of NVIDIA"',
+        ),
+        ({"mode": "nonsense"}, None),
+    ],
+    ids=["read", "recent", "search-in-chat", "unusable"],
+)
+def test_step_line_says_what_each_mode_looked_for(
+    arguments: dict[str, Any], text: str | None
+) -> None:
+    """
+    Purpose: The step line names what each mode did.
+    Why this matters: users read the Steps panel to see how an answer was found.
+    Setup summary: Build a result with one excerpt; render the step line.
+    """
+    result = ProjectChatSearchResult(
+        sources=[excerpt_source(_chunk(), url_template="/chat/{chat_id}")]
+    )
+
+    event = step_event(arguments, result)
+
+    assert (event.text if event else None) == text
+
+
+async def test_a_failing_step_logger_does_not_break_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Purpose: Errors while writing the step never fail the tool call.
+    Why this matters: the step is display only; the answer must still come.
+    Setup summary: The step logger raises; the search still returns sources.
+    """
+    _ = _patch(monkeypatch, "search_async", ProjectChatChunkPage(chunks=[_chunk()]))
+    tool = _tool()
+    step_logger = AsyncMock()
+    step_logger.create_or_update_message_log_async.side_effect = RuntimeError("down")
+    tool._message_step_logger = step_logger  # pyright: ignore[reportPrivateUsage]
+
+    response = await tool.run(_call(mode="search", query="CEO"))
+
+    assert [chunk.id for chunk in response.content_chunks or []] == [NVIDIA_CHAT]
+
+
+@pytest.mark.parametrize(
+    ("title", "chip"),
+    [
+        ("President of Montenegro", "President of Montenegro"),
+        ("Q3: budget decision", "Q3 - budget decision"),
+        (None, "Untitled chat"),
+    ],
+)
+def test_chips_show_the_chat_title(title: str | None, chip: str) -> None:
+    """
+    Purpose: Citation and step chips are named by the plain chat title, while
+    the model still reads `Chat: "<title>"` in the document section.
+    Why this matters: the frontend labels non-file references by the text
+    before ": ", so `Chat: "<title>"` showed only "Chat" and a colon inside a
+    title would cut it short.
+    Setup summary: Build an excerpt source per title; check the chip name.
+    """
+    source = excerpt_source(_chunk(title=title), url_template="/chat/{chat_id}")
+
+    [reference] = step_references([source])
+
+    assert source.title == source.key == reference.name == chip
+    assert ": " not in reference.name
+    assert '<|document|>Chat: "' in source.text

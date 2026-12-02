@@ -13,6 +13,12 @@ from unique_toolkit.agentic.tools.factory import ToolFactory
 from unique_toolkit.agentic.tools.schemas import ToolCallResponse
 from unique_toolkit.agentic.tools.tool import Tool
 from unique_toolkit.app.schemas import ChatEvent
+from unique_toolkit.chat.schemas import (
+    MessageLog,
+    MessageLogDetails,
+    MessageLogStatus,
+)
+from unique_toolkit.content.schemas import ContentReference
 from unique_toolkit.experimental.resources.project_chat import ProjectChats
 from unique_toolkit.language_model.schemas import (
     LanguageModelFunction,
@@ -26,6 +32,12 @@ from unique_project_chat_search.engine import (
     current_chat_ids,
 )
 from unique_project_chat_search.schemas import ProjectChatSearchInput
+from unique_project_chat_search.steps import (
+    SEARCHING,
+    step_event,
+    step_message,
+    step_references,
+)
 
 PROJECT_CHAT_SEARCH_TOOL_NAME = "ProjectChatSearch"
 NOT_A_PROJECT_CHAT = "ProjectChatSearch only works in project chats."
@@ -85,7 +97,47 @@ class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
             project_chats=ProjectChats.from_event(event),
             current_chat_ids=current_chat_ids(event),
         )
-        return self._response(call_id, await engine.run(tool_call.arguments))
+        step = await self._log_step(None, progress_message=SEARCHING)
+        result = await engine.run(tool_call.arguments)
+        event_line = step_event(tool_call.arguments, result)
+        _ = await self._log_step(
+            step,
+            progress_message=step_message(result),
+            details=MessageLogDetails(data=[event_line] if event_line else []),
+            references=step_references(result.sources),
+            status=(
+                MessageLogStatus.FAILED if result.error else MessageLogStatus.COMPLETED
+            ),
+        )
+        return self._response(call_id, result)
+
+    async def _log_step(
+        self,
+        step: MessageLog | None,
+        *,
+        progress_message: str,
+        details: MessageLogDetails | None = None,
+        references: list[ContentReference] | None = None,
+        status: MessageLogStatus = MessageLogStatus.RUNNING,
+    ) -> MessageLog | None:
+        """Show the call in the Steps panel; never let that break the call."""
+        step_logger = getattr(self, "_message_step_logger", None)
+        if step_logger is None:
+            return step
+        try:
+            return await step_logger.create_or_update_message_log_async(
+                active_message_log=step,
+                header=self.display_name(),
+                progress_message=progress_message,
+                details=details,
+                references=references or [],
+                status=status,
+            )
+        except Exception:
+            self.logger.warning(
+                "Could not log the ProjectChatSearch step", exc_info=True
+            )
+            return step
 
     def _response(
         self, call_id: str, result: ProjectChatSearchResult
