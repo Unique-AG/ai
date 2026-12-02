@@ -82,6 +82,10 @@ class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
         return self.config.tool_description_for_system_prompt
 
     @override
+    def tool_format_information_for_system_prompt(self) -> str:
+        return self.config.tool_format_information_for_system_prompt
+
+    @override
     def evaluation_check_list(self) -> list[EvaluationMetricName]:
         return []
 

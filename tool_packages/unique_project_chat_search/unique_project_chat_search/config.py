@@ -5,7 +5,11 @@ from __future__ import annotations
 from pydantic import Field
 from unique_toolkit.agentic.tools.schemas import BaseToolConfig
 
-from unique_project_chat_search.prompts import SYSTEM_PROMPT, TOOL_DESCRIPTION
+from unique_project_chat_search.prompts import (
+    FORMAT_INFORMATION,
+    SYSTEM_PROMPT,
+    TOOL_DESCRIPTION,
+)
 
 
 class ProjectChatSearchConfig(BaseToolConfig):
@@ -18,6 +22,13 @@ class ProjectChatSearchConfig(BaseToolConfig):
     tool_description_for_system_prompt: str = Field(
         default=SYSTEM_PROMPT,
         description="Guidance added to the system prompt when the tool is available.",
+    )
+    tool_format_information_for_system_prompt: str = Field(
+        default=FORMAT_INFORMATION,
+        description=(
+            "Citation rules added to the system prompt once the tool has been "
+            "used, so answers cite earlier chats as [sourceX]."
+        ),
     )
     search_limit: int = Field(
         default=10, ge=1, le=50, description="Excerpts returned by one search."

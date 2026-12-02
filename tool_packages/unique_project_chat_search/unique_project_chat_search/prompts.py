@@ -17,8 +17,21 @@ SYSTEM_PROMPT = (
     "project. The current chat is never part of its results.\n"
     "- When the user refers to an earlier discussion, decision or result, "
     "search the earlier chats before answering.\n"
-    "- Results are sources like any other: cite them with [n] and say which "
-    "chat the information comes from.\n"
+    "- Results are sources like any other: cite them with [sourceX] and say "
+    "which chat the information comes from.\n"
     "- A 'recent' listing only shows chat titles and dates. Read a chat "
     "(mode=read) before quoting what was said in it."
+)
+
+FORMAT_INFORMATION = (
+    "Every fact taken from a ProjectChatSearch result must be cited right after "
+    "the fact, with the `source_number` of that result, as [sourceX].\n"
+    "- Example: You decided on Lisbon for the offsite [source0] and picked Acme "
+    "for the CRM [source2].\n"
+    "- Use only source numbers from the current ProjectChatSearch tool response; "
+    "numbers in earlier assistant messages are no longer valid.\n"
+    "- Write `source` in singular with the number in digits, e.g. [source1]; "
+    "never make up a source number.\n"
+    "- A 'recent' listing may be cited only for the chat's existence, title or "
+    "dates (e.g. 'you asked about tiramisu [source1]'), not for what was said."
 )

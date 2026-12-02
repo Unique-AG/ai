@@ -177,6 +177,20 @@ def test_tool_description_uses_the_single_input_schema() -> None:
     assert description.parameters is ProjectChatSearchInput
 
 
+@pytest.mark.ai
+def test_system_prompt_teaches_the_platform_citation_format() -> None:
+    """
+    Purpose: The tool gives the system prompt citation rules in the [sourceX]
+    format the reference manager turns into reference chips.
+    Why this matters: without them the model answered from earlier chats
+    without citing, so no references were shown.
+    Setup summary: Default tool; inspect both system prompt texts.
+    """
+    tool = _tool()
+    assert "[sourceX]" in tool.tool_format_information_for_system_prompt()
+    assert "[n]" not in tool.tool_description_for_system_prompt()
+
+
 def test_tool_is_registered_with_the_factory() -> None:
     assert ToolFactory.tool_map["ProjectChatSearch"] is ProjectChatSearchTool
 
