@@ -803,14 +803,14 @@ def test_poll_interval_never_exceeds_the_callers_interval() -> None:
 
 def test_wait_survives_a_transient_read_failure() -> None:
     """The write already landed, so one failed poll must not report it as failed."""
-    states = [
+    reads = [
         UniqueError("bad gateway", http_status=502),
-        AgenticTableSheetState.PROCESSING,
-        AgenticTableSheetState.IDLE,
+        _sheet_read(AgenticTableSheetState.PROCESSING),
+        _sheet_read(AgenticTableSheetState.IDLE),
     ]
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_data", side_effect=_sheet_reads(states)),
+        _patch("get_sheet_data", side_effect=reads) as mock_get,
         _no_sleep(),
     ):
         out = cmd_import(
@@ -819,6 +819,7 @@ def test_wait_survives_a_transient_read_failure() -> None:
 
     assert not is_error_output(out)
     assert "Run finished" in out
+    assert mock_get.await_count == 3
 
 
 def test_wait_does_not_retry_a_denial() -> None:
