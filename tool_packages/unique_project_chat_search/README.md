@@ -18,6 +18,23 @@ One flat schema; `mode` picks what the tool does:
 
 ## Output
 
-The same sources as InternalSearch and WebSearch: one `ContentChunk` per excerpt (or per listed chat), in the knowledge-base chunk layout (`<|document|>` and `<|info|>` sections, then the text). The model cites them with `[n]`; each reference is named `Chat: "<title>"` and links to the chat (`chat_url_template`, default `/chat/{chat_id}`).
+The same sources as InternalSearch and WebSearch: one `ContentChunk` per excerpt (or per listed chat), in the knowledge-base chunk layout (`<|document|>` and `<|info|>` sections, then the text). The model cites them as `[sourceX]` (the tool adds these citation rules to the system prompt once it is used); each reference is named `Chat: "<title>"` and links to the chat (`chat_url_template`, default `/chat/{chat_id}`).
 
 A `page` of read and recent holds as many results as fit in `max_tokens` (at most `chunks_per_page` / `recent_limit`), so the next page continues exactly where it stopped. The next-page hint, and for search the number of excerpts left out for the token budget, come back in the response's `system_reminder`.
+
+## Using it outside the orchestrator
+
+`ProjectChatSearchEngine` (in `engine.py`) holds everything the tool does: routing by `mode`, paging, the token budget, excluding the current chat and the corrective messages. `ProjectChatSearchTool` is only the orchestrator's wrapper around it. Another agent runtime (for example Conduct) offers the same tool by wrapping the engine too:
+
+```python
+engine = ProjectChatSearchEngine(
+    config=ProjectChatSearchConfig(),
+    project_chats=ProjectChats.from_event(event),  # needs event.payload.project_id
+    current_chat_ids=current_chat_ids(event),
+)
+result = await engine.run(arguments)  # never raises
+```
+
+- **Input:** advertise `ProjectChatSearchInput.model_json_schema()` with `config.tool_description`.
+- **Result:** `result.sources` are `ContentChunk`s; `result.reminder` holds paging hints; `result.correction` is a message the model can act on; `result.error` is a failure it cannot fix.
+- **Citations:** number the sources as `[sourceN]` and keep each one as `source.model_dump(by_alias=True)`; `ContentChunk.model_validate` restores it unchanged, which is what a per-turn citation manifest needs. Add `config.tool_format_information_for_system_prompt` to the agent's instructions.
