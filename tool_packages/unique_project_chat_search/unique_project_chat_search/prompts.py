@@ -6,6 +6,9 @@ TOOL_DESCRIPTION = (
     "when earlier chats in this project could hold the answer.\n"
     "Pick a `mode`:\n"
     '- search: find passages. Example: {"mode": "search", "query": "Q3 budget decision"}\n'
+    "  Search matches words, not meaning: use concrete words the chat likely "
+    "contains (names, places, products, figures). If a broad topic finds "
+    "nothing, search again with specific words or list the recent chats.\n"
     '- read: read one earlier chat in order. Example: {"mode": "read", "chat_id": "chat_abc"}\n'
     '- recent: list the earlier chats, newest first. Example: {"mode": "recent"}\n'
     "Optional: `after` / `before` (YYYY-MM-DD) for search and recent, "
@@ -20,7 +23,11 @@ SYSTEM_PROMPT = (
     "- Results are sources like any other: cite them with [sourceX] and say "
     "which chat the information comes from.\n"
     "- A 'recent' listing only shows chat titles and dates. Read a chat "
-    "(mode=read) before quoting what was said in it."
+    "(mode=read) before quoting what was said in it.\n"
+    "- Some earlier chats only recap other chats (for example an earlier "
+    "summary). When a result just mentions another chat, find that original "
+    "chat (search for its topic, or list recent chats and read it) and cite "
+    "the original, not the recap."
 )
 
 FORMAT_INFORMATION = (
