@@ -539,6 +539,24 @@ def test_cmd_rerun_row_wait_row_rerun_while_sheet_stays_idle() -> None:
     assert mock_get.await_args.kwargs["includeCells"] is False
 
 
+def test_cmd_rerun_row_wait_backend_without_processing_rows() -> None:
+    """An older backend omits processingRows; the wait falls back to the state alone."""
+    reads = [
+        {"state": AgenticTableSheetState.IDLE},
+        {"state": AgenticTableSheetState.PROCESSING},
+        {"state": AgenticTableSheetState.IDLE},
+    ]
+    with (
+        _patch("rerun_row", return_value=_OK),
+        _patch("get_sheet_data", side_effect=reads),
+        _no_sleep(),
+    ):
+        out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=60.0)
+
+    assert "Row 4 rerun finished" in out and "IDLE" in out
+    assert not is_error_output(out)
+
+
 def test_cmd_rerun_row_wait_row_rerun_timeout_is_error() -> None:
     with (
         _patch("rerun_row", return_value=_OK),
