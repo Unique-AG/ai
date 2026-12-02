@@ -779,9 +779,7 @@ class AgenticTableService:
         is delta-based and will not re-answer a row that already exists.
 
         Asynchronous, like the whole-sheet run: this triggers it and returns.
-        Follow with ``wait_for_run`` to block until the rerun finishes. A row
-        rerun may leave the sheet IDLE and list the row in ``processingRows``
-        instead; ``wait_for_run`` treats either as busy.
+        Follow with ``wait_for_run`` to block until the rerun finishes.
 
         Args:
             row_order: Row position in the sheet's own numbering, where row 0 is
@@ -1041,9 +1039,8 @@ class AgenticTableService:
     ) -> AgenticTableSheetState:
         """Wait for an agent run to start and complete, by polling the sheet.
 
-        The sheet counts as busy while its state is PROCESSING (a whole-sheet
-        run) or its ``processingRows`` list is not empty (a row rerun, which
-        leaves the state IDLE).
+        Busy means state PROCESSING or a non-empty ``processingRows`` (a row
+        rerun leaves the state IDLE).
 
         Two-phase poll:
         1. Wait until the sheet is busy (the agent picked up the trigger).
@@ -1055,12 +1052,8 @@ class AgenticTableService:
 
         Because the API exposes only the current state, a run that starts and
         finishes between two polls cannot be observed. Keep ``poll_interval``
-        shorter than the expected minimum run duration.
-
-        The check is sheet-wide: it cannot tell the caller's run from other
-        runs on the same sheet. Phase 1 ends on any run, including a row rerun
-        another caller started, and phase 2 also waits for row reruns other
-        callers started.
+        shorter than the expected minimum run duration. The check is
+        sheet-wide, so it also reacts to other callers' runs on the sheet.
 
         Args:
             start_timeout: Max seconds to wait for the run to start (phase 1).
