@@ -1055,8 +1055,12 @@ class AgenticTableService:
 
         Because the API exposes only the current state, a run that starts and
         finishes between two polls cannot be observed. Keep ``poll_interval``
-        shorter than the expected minimum run duration. Phase 2 also waits for
-        row reruns that other callers started on the same sheet.
+        shorter than the expected minimum run duration.
+
+        The check is sheet-wide: it cannot tell the caller's run from other
+        runs on the same sheet. Phase 1 ends on any run, including a row rerun
+        another caller started, and phase 2 also waits for row reruns other
+        callers started.
 
         Args:
             start_timeout: Max seconds to wait for the run to start (phase 1).
