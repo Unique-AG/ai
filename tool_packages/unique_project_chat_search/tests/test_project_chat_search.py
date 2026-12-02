@@ -18,6 +18,7 @@ from unique_toolkit.agentic.tools.utils.source_handling.source_formatting import
     _parse_chunk,  # pyright: ignore[reportPrivateUsage]
 )
 from unique_toolkit.app.schemas import ChatEvent
+from unique_toolkit.content.schemas import ContentChunk
 from unique_toolkit.experimental.resources.project_chat import (
     ProjectChatChunk,
     ProjectChatChunkPage,
@@ -34,6 +35,7 @@ from unique_project_chat_search import (
     ProjectChatSearchTool,
 )
 from unique_project_chat_search.schemas import parse_day
+from unique_project_chat_search.sources import excerpt_source, listing_source
 
 pytestmark = pytest.mark.ai
 
@@ -424,7 +426,30 @@ async def test_recent_lists_chats_as_metadata_only_sources(
     assert [chunk.id for chunk in chunks] == [NVIDIA_CHAT, "chat_qa"]
     assert chunks[1].title == 'Chat: "Untitled chat"'
     assert "Listing only, no content" in chunks[0].text
+    assert [chunk.chunk_id for chunk in chunks] == ["listing", "listing"]
     assert "page=2" in response.system_reminder
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    "source",
+    [
+        excerpt_source(_chunk(), url_template="/chat/{chat_id}"),
+        listing_source(_summary(), position=0, url_template="/chat/{chat_id}"),
+    ],
+    ids=["excerpt", "listing"],
+)
+def test_every_source_fits_the_platform_search_context(source: ContentChunk) -> None:
+    """
+    Purpose: Every source has the string ids the completion endpoint requires.
+    Why this matters: the toolkit sends sources as `searchContext`, and the
+    platform rejects the whole model call ("chunkId must be a string") when a
+    listing has no chunk id.
+    Setup summary: Build one excerpt and one listing source; check id, chunk id
+    and key are non-empty strings.
+    """
+    for value in (source.id, source.chunk_id, source.key):
+        assert isinstance(value, str) and value
 
 
 async def test_recent_page_offsets_the_order(monkeypatch: pytest.MonkeyPatch) -> None:

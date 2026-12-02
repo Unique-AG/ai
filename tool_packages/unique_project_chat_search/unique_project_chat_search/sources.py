@@ -20,6 +20,7 @@ from unique_toolkit.experimental.resources.project_chat import (
 )
 
 UNTITLED_CHAT = "Untitled chat"
+LISTING_CHUNK_ID = "listing"
 
 
 def source_name(chat_title: str | None) -> str:
@@ -80,6 +81,10 @@ def listing_source(
     )
     return ContentChunk(
         id=chat.chat_id,
+        # The platform requires a string chunk id for every source. A chat is
+        # listed once, so "listing" keeps the source id unique and apart from
+        # its excerpts, whose chunk ids are numbers.
+        chunk_id=LISTING_CHUNK_ID,
         order=position,
         key=name,
         title=name,
