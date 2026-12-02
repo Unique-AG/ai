@@ -1,0 +1,7 @@
+component: SDK
+kind: Added
+body: '`Message.list` and `Message.list_async` take two optional parameters. `projection="slim"` returns only each message''s `id`, `chatId`, `role`, `text`, `segmentKind` and `createdAt`. `take=N` (1 to 1000) returns only the chat''s newest N messages, still oldest first. Platforms without support ignore both and return every full message.'
+time: 2026-12-02T16:30:00+01:00
+custom:
+  Audience: developer
+  Ticket: UN-29788

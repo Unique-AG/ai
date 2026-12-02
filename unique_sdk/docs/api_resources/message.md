@@ -16,6 +16,8 @@ Manage chat messages and integrate with the Unique AI chat system. Includes supp
 
     - `chatId` (str, required) - Chat ID to retrieve messages from
     - `excludeGptRequest` (bool, optional) - When `True`, `gptRequest` is not loaded and is returned as `None` on every message. It holds each message's full prompt history and can be very large on long chats. Defaults to `False`; platforms without support ignore it.
+    - `projection` (`"slim"`, optional) - When `"slim"`, each message carries only `id`, `chatId`, `role`, `text`, `segmentKind` and `createdAt`. References, debug info and computed fields are neither loaded nor returned. Platforms without support ignore it and return full messages.
+    - `take` (int, optional) - Returns only the chat's newest `take` messages (1 to 1000), still oldest first. Platforms without support ignore it and return every message.
 
     **Returns:**
 
@@ -29,6 +31,15 @@ Manage chat messages and integrate with the Unique AI chat system. Includes supp
         company_id=company_id,
         chatId=chat_id,
         excludeGptRequest=True,
+    )
+
+    # The newest 100 messages, with only the fields a history check needs
+    recent = unique_sdk.Message.list(
+        user_id=user_id,
+        company_id=company_id,
+        chatId=chat_id,
+        projection="slim",
+        take=100,
     )
     ```
 
