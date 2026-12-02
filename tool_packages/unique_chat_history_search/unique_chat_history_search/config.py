@@ -1,19 +1,19 @@
-"""Configuration of the ProjectChatSearch tool."""
+"""Configuration of the ChatHistorySearch tool."""
 
 from __future__ import annotations
 
 from pydantic import Field
 from unique_toolkit.agentic.tools.schemas import BaseToolConfig
 
-from unique_project_chat_search.prompts import (
+from unique_chat_history_search.prompts import (
     FORMAT_INFORMATION,
     SYSTEM_PROMPT,
     TOOL_DESCRIPTION,
 )
 
 
-class ProjectChatSearchConfig(BaseToolConfig):
-    """Settings of the ProjectChatSearch tool."""
+class ChatHistorySearchConfig(BaseToolConfig):
+    """Settings of the ChatHistorySearch tool."""
 
     tool_description: str = Field(
         default=TOOL_DESCRIPTION,

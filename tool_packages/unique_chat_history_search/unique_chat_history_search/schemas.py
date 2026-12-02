@@ -1,4 +1,4 @@
-"""Input schema of the ProjectChatSearch tool.
+"""Input schema of the ChatHistorySearch tool.
 
 One flat schema for every use: ``mode`` says what to do, the other fields are
 optional. A ``before`` validator normalises what weaker models tend to send
@@ -17,8 +17,8 @@ Mode = Literal["search", "read", "recent"]
 _OPTIONAL_TEXT_FIELDS = ("query", "chat_id", "after", "before")
 
 
-class ProjectChatSearchInput(BaseModel):
-    """Arguments of one ProjectChatSearch call."""
+class ChatHistorySearchInput(BaseModel):
+    """Arguments of one ChatHistorySearch call."""
 
     model_config = ConfigDict(extra="ignore")
 

@@ -57,9 +57,9 @@ runs:
           skill_tool:
             - 'tool_packages/unique_skill_tool/**'
             - '!tool_packages/unique_skill_tool/**/*.md'
-          project_chat_search:
-            - 'tool_packages/unique_project_chat_search/**'
-            - '!tool_packages/unique_project_chat_search/**/*.md'
+          chat_history_search:
+            - 'tool_packages/unique_chat_history_search/**'
+            - '!tool_packages/unique_chat_history_search/**/*.md'
           quartr:
             - 'connectors/unique_quartr/**'
             - '!connectors/unique_quartr/**/*.md'

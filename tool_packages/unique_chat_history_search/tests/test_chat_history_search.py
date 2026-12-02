@@ -1,4 +1,4 @@
-"""Unit tests for the ProjectChatSearch tool.
+"""Unit tests for the ChatHistorySearch tool.
 
 The ``ProjectChats`` resource is patched, so these tests cover the tool's own
 behaviour: input normalisation, routing per mode, page walking, the sources it
@@ -30,15 +30,15 @@ from unique_toolkit.experimental.resources.project_chat import (
 from unique_toolkit.language_model.reference import add_references_to_message
 from unique_toolkit.language_model.schemas import LanguageModelFunction
 
-from unique_project_chat_search import (
-    ProjectChatSearchConfig,
-    ProjectChatSearchInput,
-    ProjectChatSearchTool,
+from unique_chat_history_search import (
+    ChatHistorySearchConfig,
+    ChatHistorySearchInput,
+    ChatHistorySearchTool,
 )
-from unique_project_chat_search.engine import ProjectChatSearchResult
-from unique_project_chat_search.schemas import parse_day
-from unique_project_chat_search.sources import excerpt_source, listing_source
-from unique_project_chat_search.steps import step_event, step_references
+from unique_chat_history_search.engine import ChatHistorySearchResult
+from unique_chat_history_search.schemas import parse_day
+from unique_chat_history_search.sources import excerpt_source, listing_source
+from unique_chat_history_search.steps import step_event, step_references
 
 pytestmark = pytest.mark.ai
 
@@ -77,15 +77,15 @@ def _event(**payload_extra: Any) -> ChatEvent:
     )
 
 
-def _tool(event: ChatEvent | None = None, **config: Any) -> ProjectChatSearchTool:
-    tool = ProjectChatSearchTool(ProjectChatSearchConfig(**config))
+def _tool(event: ChatEvent | None = None, **config: Any) -> ChatHistorySearchTool:
+    tool = ChatHistorySearchTool(ChatHistorySearchConfig(**config))
     tool._event = event if event is not None else _event(projectId=PROJECT_ID)  # pyright: ignore[reportPrivateUsage]
     return tool
 
 
 def _call(**arguments: Any) -> LanguageModelFunction:
     return LanguageModelFunction(
-        id="call_1", name="ProjectChatSearch", arguments=arguments
+        id="call_1", name="ChatHistorySearch", arguments=arguments
     )
 
 
@@ -134,7 +134,7 @@ def _patch(monkeypatch: pytest.MonkeyPatch, method: str, *results: Any) -> Async
 
 
 def test_input_normalises_what_weak_models_send() -> None:
-    parsed = ProjectChatSearchInput.model_validate(
+    parsed = ChatHistorySearchInput.model_validate(
         {
             "mode": " SEARCH ",
             "query": "  CEO ",
@@ -154,13 +154,13 @@ def test_input_normalises_what_weak_models_send() -> None:
 @pytest.mark.parametrize("page", [0, -3, None, ""])
 def test_input_turns_missing_or_low_pages_into_page_one(page: Any) -> None:
     assert (
-        ProjectChatSearchInput.model_validate({"mode": "recent", "page": page}).page
+        ChatHistorySearchInput.model_validate({"mode": "recent", "page": page}).page
         == 1
     )
 
 
 def test_input_ignores_unknown_fields() -> None:
-    parsed = ProjectChatSearchInput.model_validate({"mode": "recent", "limit": 99})
+    parsed = ChatHistorySearchInput.model_validate({"mode": "recent", "limit": 99})
     assert parsed.mode == "recent"
 
 
@@ -176,8 +176,8 @@ def test_parse_day_spans_the_whole_day() -> None:
 
 def test_tool_description_uses_the_single_input_schema() -> None:
     description = _tool().tool_description()
-    assert description.name == "ProjectChatSearch"
-    assert description.parameters is ProjectChatSearchInput
+    assert description.name == "ChatHistorySearch"
+    assert description.parameters is ChatHistorySearchInput
 
 
 @pytest.mark.ai
@@ -195,7 +195,7 @@ def test_system_prompt_teaches_the_platform_citation_format() -> None:
 
 
 def test_tool_is_registered_with_the_factory() -> None:
-    assert ToolFactory.tool_map["ProjectChatSearch"] is ProjectChatSearchTool
+    assert ToolFactory.tool_map["ChatHistorySearch"] is ChatHistorySearchTool
 
 
 # ── search ────────────────────────────────────────────────────────────────────
@@ -594,7 +594,7 @@ def _assistant_message(text: str) -> Any:
 def test_dates_with_an_offset_are_shown_in_utc() -> None:
     from datetime import timedelta, timezone
 
-    from unique_project_chat_search.sources import excerpt_source
+    from unique_chat_history_search.sources import excerpt_source
 
     chunk = _chunk().model_copy(
         update={
@@ -636,7 +636,7 @@ async def test_a_call_shows_its_query_and_the_chats_found_as_a_step(
     _ = await tool.run(_call(mode="search", query="CEO", after="2026-11-01"))
 
     first, last = step_logger.create_or_update_message_log_async.await_args_list
-    assert first.kwargs["header"] == "Project Chat Search"
+    assert first.kwargs["header"] == "Chat History Search"
     assert first.kwargs["status"] == MessageLogStatus.RUNNING
     assert last.kwargs["status"] == MessageLogStatus.COMPLETED
     [event] = last.kwargs["details"].data
@@ -671,7 +671,7 @@ def test_step_line_says_what_each_mode_looked_for(
     Why this matters: users read the Steps panel to see how an answer was found.
     Setup summary: Build a result with one excerpt; render the step line.
     """
-    result = ProjectChatSearchResult(
+    result = ChatHistorySearchResult(
         sources=[excerpt_source(_chunk(), url_template="/chat/{chat_id}")]
     )
 

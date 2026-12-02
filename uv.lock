@@ -17,12 +17,12 @@ exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for 
 exclude-newer-span = "P3D"
 
 [options.exclude-newer-package]
+unique-chat-history-search = false
 unique-deep-research = false
 unique-follow-up-questions = false
 unique-internal-search = false
 unique-mcp = false
 unique-orchestrator = false
-unique-project-chat-search = false
 unique-quartr = false
 unique-sdk = false
 unique-search-proxy = false
@@ -39,12 +39,12 @@ unique-web-search = false
 [manifest]
 members = [
     "ai-monorepo",
+    "unique-chat-history-search",
     "unique-deep-research",
     "unique-follow-up-questions",
     "unique-internal-search",
     "unique-mcp",
     "unique-orchestrator",
-    "unique-project-chat-search",
     "unique-quartr",
     "unique-sdk",
     "unique-search-proxy",
@@ -5647,6 +5647,24 @@ wheels = [
 ]
 
 [[package]]
+name = "unique-chat-history-search"
+version = "2026.48.0"
+source = { editable = "tool_packages/unique_chat_history_search" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "unique-toolkit" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.8.2,<3" },
+    { name = "unique-toolkit", editable = "unique_toolkit" },
+]
+
+[package.metadata.requires-dev]
+dev = []
+
+[[package]]
 name = "unique-deep-research"
 version = "2026.50.0.dev1"
 source = { editable = "tool_packages/unique_deep_research" }
@@ -5798,24 +5816,6 @@ requires-dist = [
     { name = "unique-toolkit", editable = "unique_toolkit" },
     { name = "unique-user-memory", editable = "postprocessors/unique_user_memory" },
     { name = "unique-web-search", editable = "tool_packages/unique_web_search" },
-]
-
-[package.metadata.requires-dev]
-dev = []
-
-[[package]]
-name = "unique-project-chat-search"
-version = "2026.48.0"
-source = { editable = "tool_packages/unique_project_chat_search" }
-dependencies = [
-    { name = "pydantic" },
-    { name = "unique-toolkit" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "pydantic", specifier = ">=2.8.2,<3" },
-    { name = "unique-toolkit", editable = "unique_toolkit" },
 ]
 
 [package.metadata.requires-dev]

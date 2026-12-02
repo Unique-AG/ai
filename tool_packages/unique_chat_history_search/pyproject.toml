@@ -1,7 +1,7 @@
 [project]
-name = "unique_project_chat_search"
+name = "unique_chat_history_search"
 version = "2026.48.0"
-description = "ProjectChatSearch tool: search and read the earlier chats of a Unique AI project."
+description = "ChatHistorySearch tool: search and read the user's earlier chats in Unique AI (today: those of the current project)."
 readme = "README.md"
 license = { text = "Proprietary" }
 authors = [
@@ -39,12 +39,12 @@ format = "ruff format ."
 test = "pytest"
 typecheck = "basedpyright"
 depcheck = "deptry ."
-coverage = "pytest --cov=unique_project_chat_search --cov-report=term-missing"
+coverage = "pytest --cov=unique_chat_history_search --cov-report=term-missing"
 ci-typecheck = { shell = "bash $(git rev-parse --show-toplevel)/.github/scripts/dev.sh typecheck" }
 ci-coverage = { shell = "bash $(git rev-parse --show-toplevel)/.github/scripts/dev.sh coverage" }
 
 [tool.deptry]
-known_first_party = ["unique_project_chat_search"]
+known_first_party = ["unique_chat_history_search"]
 extend_exclude = ["tests"]
 
 [tool.deptry.per_rule_ignores]
@@ -53,7 +53,7 @@ DEP003 = ["unique_toolkit"]
 
 [tool.basedpyright]
 typeCheckingMode = "recommended"
-include = ["unique_project_chat_search"]
+include = ["unique_chat_history_search"]
 exclude = ["**/tests/**", "**/test_*.py"]
 
 # Any-cascade from LanguageModelFunction.arguments in unique_toolkit.
