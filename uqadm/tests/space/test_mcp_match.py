@@ -136,9 +136,25 @@ def test_ambiguous_name_is_dropped() -> None:
     )
 
 
-def test_empty_enabled_tools_are_not_sent_as_an_empty_list() -> None:
+def test_empty_tool_list_enables_all_tools_without_sending_empty_list() -> None:
     attachments, warnings = resolve_mcp_attachments(
         [_binding("mcp_src", "GitHub", [])],
+        [_server("mcp_src", "GitHub", ["search_issues"])],
+        match="id",
+        destination_space_id="assistant_dst",
+    )
+
+    assert attachments == [{"mcpServerId": "mcp_src"}]
+    assert "every callable tool" in warnings[0]
+
+
+def test_all_tools_disabled_drops_the_server() -> None:
+    attachments, warnings = resolve_mcp_attachments(
+        [
+            _binding(
+                "mcp_src", "GitHub", [{"name": "search_issues", "isEnabled": False}]
+            )
+        ],
         [_server("mcp_src", "GitHub", ["search_issues"])],
         match="id",
         destination_space_id="assistant_dst",

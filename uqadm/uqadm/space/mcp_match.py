@@ -189,7 +189,7 @@ def _tool_selection(
         return (
             None,
             [
-                "snapshot has no tool list; every callable tool on the "
+                "snapshot has no tool selection; every callable tool on the "
                 "destination server will be enabled"
             ],
             None,
@@ -219,11 +219,14 @@ def _tool_selection(
 
 
 def _enabled_tool_names(binding: dict[str, Any]) -> list[str] | None:
-    """Enabled tool names, or ``None`` when the snapshot has no tool list."""
-    if "tools" not in binding or binding.get("tools") is None:
-        return None
+    """Enabled tool names, or ``None`` when the snapshot makes no tool selection.
+
+    A missing, ``None``, or empty tool list carries no explicit choice, so it
+    means "enable every callable tool", matching ``mcp_server_params_from_source``.
+    An empty result means the list names tools but disables all of them.
+    """
     tools = binding.get("tools")
-    if not isinstance(tools, list):
+    if not isinstance(tools, list) or not tools:
         return None
     names: list[str] = []
     for tool in tools:

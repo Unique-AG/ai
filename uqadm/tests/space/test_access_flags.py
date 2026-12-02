@@ -320,7 +320,7 @@ def _run_migrate(
     no_access: bool = False,
     with_mcp_servers: bool = False,
     dst_mcp_servers: dict[str, Any] | None = None,
-) -> tuple[MagicMock, MagicMock]:
+) -> tuple[MagicMock, MagicMock, MagicMock]:
     src_cfg = _cfg()
 
     def _get_space(user_id: str, company_id: str, space_id: str) -> dict[str, Any]:
@@ -336,7 +336,7 @@ def _run_migrate(
         patch("uqadm.space.migrate.Space.get_space", side_effect=_get_space),
         patch("uqadm.space.migrate.Space.update_space") as mock_update,
         patch("uqadm.space.migrate.Space.add_space_access") as mock_add,
-        _patch_list_servers(dst_mcp_servers),
+        _patch_list_servers(dst_mcp_servers) as mock_list,
     ):
         cmd_migrate(
             "a:space_src",
@@ -346,29 +346,31 @@ def _run_migrate(
             no_access=no_access,
             with_mcp_servers=with_mcp_servers,
         )
-    return mock_update, mock_add
+    return mock_update, mock_add, mock_list
 
 
 def test_migrate_update_no_access_skips_access() -> None:
-    mock_update, mock_add = _run_migrate(dst_cfg=_cfg(), no_access=True)
+    mock_update, mock_add, _ = _run_migrate(dst_cfg=_cfg(), no_access=True)
     mock_update.assert_called_once()
     mock_add.assert_not_called()
 
 
 def test_migrate_update_default_merges_access() -> None:
-    _, mock_add = _run_migrate(dst_cfg=_cfg())
+    _, mock_add, _ = _run_migrate(dst_cfg=_cfg())
     mock_add.assert_called_once()
 
 
 def test_migrate_with_mcp_servers_same_env_sends_bindings() -> None:
-    mock_update, _ = _run_migrate(dst_cfg=_cfg(), with_mcp_servers=True)
+    mock_update, _, _ = _run_migrate(dst_cfg=_cfg(), with_mcp_servers=True)
     assert mock_update.call_args.kwargs["mcpServers"][0]["mcpServerId"] == "mcp_1"
 
 
 def test_migrate_with_mcp_servers_cross_env_attaches_matched_servers(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    mock_update, _ = _run_migrate(dst_cfg=_cfg(company="other"), with_mcp_servers=True)
+    mock_update, _, _ = _run_migrate(
+        dst_cfg=_cfg(company="other"), with_mcp_servers=True
+    )
     assert mock_update.call_args.kwargs["mcpServers"] == [
         {"mcpServerId": "mcp_1", "tools": [{"name": "search", "isEnabled": True}]}
     ]
@@ -378,7 +380,7 @@ def test_migrate_with_mcp_servers_cross_env_attaches_matched_servers(
 def test_migrate_with_mcp_servers_drops_unmatched_and_omits_mcp_servers(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    mock_update, _ = _run_migrate(
+    mock_update, _, _ = _run_migrate(
         dst_cfg=_cfg(company="other"),
         with_mcp_servers=True,
         dst_mcp_servers={"mcpServers": []},
@@ -533,8 +535,7 @@ def test_upsert_create_dry_run_reports_mcp_plan(
 def test_migrate_without_flag_does_not_list_destination_mcp_servers(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with patch("uqadm.space.mcp_match.MCP.list_servers") as mock_list:
-        mock_update, _ = _run_migrate(dst_cfg=_cfg(company="other"))
+    mock_update, _, mock_list = _run_migrate(dst_cfg=_cfg(company="other"))
     mock_list.assert_not_called()
     assert "mcpServers" not in mock_update.call_args.kwargs
     assert "pass --with-mcp-servers" in capsys.readouterr().err
