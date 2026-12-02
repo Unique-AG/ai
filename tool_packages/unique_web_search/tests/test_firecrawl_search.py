@@ -124,3 +124,16 @@ class TestFirecrawlSearch:
                 content="",
             )
         ]
+
+    @pytest.mark.ai
+    async def test_search__waits_past_proxy_timeout__for_configured_timeout(
+        self,
+    ) -> None:
+        response = Mock()
+        response.curated = []
+        mock_search = AsyncMock(return_value=response)
+
+        with _proxy_search(mock_search) as mock_open_client:
+            await FirecrawlSearch(FirecrawlSearchConfig(timeout=45)).search("q")
+
+        assert mock_open_client.call_args.kwargs["timeout"] == 55.0

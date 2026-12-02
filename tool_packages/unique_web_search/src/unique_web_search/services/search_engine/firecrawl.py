@@ -22,6 +22,11 @@ PreviewCharsOrNone: TypeAlias = (
     | Annotated[None, Field(title="Whole preview", description="None")]
 )
 
+# Firecrawl stops at `timeout`, and the proxy waits 5 s longer so we get
+# Firecrawl's own timeout error instead of a bare one. Wait longer than the
+# proxy so that error reaches the tool, or the proxy's 504 if Firecrawl hangs.
+_PROXY_TIMEOUT_MARGIN_SECONDS = 10.0
+
 
 class FirecrawlSearchConfig(firecrawl_schema.FirecrawlSearchConfig):
     # The admin form stores requires_scraping as null after an engine switch.
@@ -75,6 +80,11 @@ class FirecrawlSearch(SearchEngine[FirecrawlSearchConfig]):
     @property
     def repeated_snippet_max_chars(self) -> int | None:
         return self.config.repeated_preview_max_chars
+
+    @property
+    @override
+    def _standard_proxy_client_timeout(self) -> float:
+        return float(self.config.timeout) + _PROXY_TIMEOUT_MARGIN_SECONDS
 
     @override
     async def _legacy_search(
