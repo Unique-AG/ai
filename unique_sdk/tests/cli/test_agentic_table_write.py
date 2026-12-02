@@ -66,6 +66,23 @@ def _patch(method: str, **kwargs: object) -> object:
     )
 
 
+def _sheet_read(
+    state: AgenticTableSheetState, processing_rows: list[int] | None = None
+) -> dict[str, object]:
+    """Minimal GET /magic-table payload the --wait polls read."""
+    return {
+        "state": state,
+        "processingRows": [
+            {"rowOrder": row_order, "runId": "run_1", "action": "RerunRow"}
+            for row_order in processing_rows or []
+        ],
+    }
+
+
+def _sheet_reads(states: list[AgenticTableSheetState]) -> list[dict[str, object]]:
+    return [_sheet_read(state) for state in states]
+
+
 def _no_sleep() -> object:
     return patch(
         "unique_sdk.cli.commands.agentic_table_write.asyncio.sleep",
@@ -191,7 +208,7 @@ def test_cmd_import_soft_failure_skips_wait() -> None:
     """A declined import must not fall through to polling for a run it never triggered."""
     with (
         _patch("add_metadata", return_value={"status": False}),
-        _patch("get_sheet_state") as mock_state,
+        _patch("get_sheet_data") as mock_state,
         _no_sleep(),
     ):
         out = cmd_import(_state(), "mt_1", question_texts=["q?"], wait=True)
@@ -212,7 +229,7 @@ def test_cmd_import_wait_run_finishes() -> None:
     ]
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_state", side_effect=states),
+        _patch("get_sheet_data", side_effect=_sheet_reads(states)),
         _no_sleep(),
     ):
         out = cmd_import(
@@ -227,7 +244,7 @@ def test_cmd_import_wait_no_run_started() -> None:
     """Sources alone never trigger a run, so nothing starting is the expected outcome."""
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_state", return_value=AgenticTableSheetState.IDLE),
+        _patch("get_sheet_data", return_value=_sheet_read(AgenticTableSheetState.IDLE)),
         _no_sleep(),
     ):
         out = cmd_import(
@@ -246,7 +263,7 @@ def test_cmd_import_wait_questions_but_no_run_is_error() -> None:
     """
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_state", return_value=AgenticTableSheetState.IDLE),
+        _patch("get_sheet_data", return_value=_sheet_read(AgenticTableSheetState.IDLE)),
         _no_sleep(),
     ):
         out = cmd_import(
@@ -261,7 +278,10 @@ def test_cmd_import_wait_questions_but_no_run_is_error() -> None:
 def test_cmd_import_wait_timeout_is_error() -> None:
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_state", return_value=AgenticTableSheetState.PROCESSING),
+        _patch(
+            "get_sheet_data",
+            return_value=_sheet_read(AgenticTableSheetState.PROCESSING),
+        ),
         _no_sleep(),
     ):
         out = cmd_import(
@@ -466,7 +486,7 @@ def test_cmd_rerun_row_soft_failure_is_error() -> None:
 def test_cmd_rerun_row_soft_failure_skips_wait() -> None:
     with (
         _patch("rerun_row", return_value={"status": False}),
-        _patch("get_sheet_state") as mock_state,
+        _patch("get_sheet_data") as mock_state,
         _no_sleep(),
     ):
         out = cmd_rerun_row(_state(), "mt_1", 4, wait=True)
@@ -490,7 +510,7 @@ def test_cmd_rerun_row_wait_run_finishes() -> None:
     ]
     with (
         _patch("rerun_row", return_value=_OK),
-        _patch("get_sheet_state", side_effect=states),
+        _patch("get_sheet_data", side_effect=_sheet_reads(states)),
         _no_sleep(),
     ):
         out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=60.0)
@@ -499,11 +519,46 @@ def test_cmd_rerun_row_wait_run_finishes() -> None:
     assert not is_error_output(out)
 
 
+def test_cmd_rerun_row_wait_row_rerun_while_sheet_stays_idle() -> None:
+    """A row rerun leaves the sheet IDLE; its row in processingRows is the signal."""
+    reads = [
+        _sheet_read(AgenticTableSheetState.IDLE),
+        _sheet_read(AgenticTableSheetState.IDLE, processing_rows=[4]),
+        _sheet_read(AgenticTableSheetState.IDLE),
+    ]
+    with (
+        _patch("rerun_row", return_value=_OK),
+        _patch("get_sheet_data", side_effect=reads) as mock_get,
+        _no_sleep(),
+    ):
+        out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=60.0)
+
+    assert "Row 4 rerun finished" in out and "IDLE" in out
+    assert not is_error_output(out)
+    assert mock_get.await_count == 3
+    assert mock_get.await_args.kwargs["includeCells"] is False
+
+
+def test_cmd_rerun_row_wait_row_rerun_timeout_is_error() -> None:
+    with (
+        _patch("rerun_row", return_value=_OK),
+        _patch(
+            "get_sheet_data",
+            return_value=_sheet_read(AgenticTableSheetState.IDLE, processing_rows=[4]),
+        ),
+        _no_sleep(),
+    ):
+        out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=0.0)
+
+    assert is_error_output(out)
+    assert "timed out" in out and "still busy" in out
+
+
 def test_cmd_rerun_row_wait_no_run_is_error() -> None:
     """A rerun always triggers a run, so nothing observed is never benign."""
     with (
         _patch("rerun_row", return_value=_OK),
-        _patch("get_sheet_state", return_value=AgenticTableSheetState.IDLE),
+        _patch("get_sheet_data", return_value=_sheet_read(AgenticTableSheetState.IDLE)),
         _no_sleep(),
     ):
         out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=0.0)
@@ -516,7 +571,10 @@ def test_cmd_rerun_row_wait_no_run_is_error() -> None:
 def test_cmd_rerun_row_wait_timeout_is_error() -> None:
     with (
         _patch("rerun_row", return_value=_OK),
-        _patch("get_sheet_state", return_value=AgenticTableSheetState.PROCESSING),
+        _patch(
+            "get_sheet_data",
+            return_value=_sheet_read(AgenticTableSheetState.PROCESSING),
+        ),
         _no_sleep(),
     ):
         out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=0.0)
@@ -651,7 +709,7 @@ def test_cmd_rerun_row_wait_json_shape() -> None:
     ]
     with (
         _patch("rerun_row", return_value=_OK),
-        _patch("get_sheet_state", side_effect=states),
+        _patch("get_sheet_data", side_effect=_sheet_reads(states)),
         _no_sleep(),
     ):
         out = cmd_rerun_row(
@@ -752,7 +810,7 @@ def test_wait_survives_a_transient_read_failure() -> None:
     ]
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_state", side_effect=states),
+        _patch("get_sheet_data", side_effect=_sheet_reads(states)),
         _no_sleep(),
     ):
         out = cmd_import(
@@ -767,7 +825,7 @@ def test_wait_does_not_retry_a_denial() -> None:
     """A 403 is a decision rather than a blip: retrying only delays the report."""
     with (
         _patch(
-            "get_sheet_state", side_effect=UniqueError("nope", http_status=403)
+            "get_sheet_data", side_effect=UniqueError("nope", http_status=403)
         ) as mock_state,
         _patch("add_metadata", return_value=_OK),
         _no_sleep(),
@@ -783,7 +841,7 @@ def test_wait_does_not_retry_a_denial() -> None:
 def test_wait_gives_up_after_repeated_read_failures() -> None:
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_state", side_effect=UniqueError("down", http_status=502)),
+        _patch("get_sheet_data", side_effect=UniqueError("down", http_status=502)),
         _no_sleep(),
     ):
         out = cmd_import(
@@ -835,7 +893,7 @@ def test_cmd_import_wait_json_shape() -> None:
     ]
     with (
         _patch("add_metadata", return_value=_OK),
-        _patch("get_sheet_state", side_effect=states),
+        _patch("get_sheet_data", side_effect=_sheet_reads(states)),
         _no_sleep(),
     ):
         out = cmd_import(

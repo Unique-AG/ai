@@ -21,10 +21,11 @@ they do it differently because the evidence differs:
 
 - Artifacts are durable records, so ``_wait_for_artifacts`` compares against a
   snapshot taken before the trigger and accepts only what is new.
-- A run leaves no durable record, so ``_wait_for_run`` has to catch the sheet in
-  ``PROCESSING`` — which a short run can pass through between two polls. Dense
-  early polling narrows that window; only a per-run signal from the backend
-  would close it (UN-23683).
+- A run leaves no durable record, so ``_wait_for_run`` has to catch the sheet
+  busy — ``PROCESSING``, or a row listed in ``processingRows`` during a row
+  rerun — which a short run can pass through between two polls. Dense early
+  polling narrows that window; only a per-run signal from the backend would
+  close it (UN-23683).
 
 The skill documents these alongside the read commands rather than gating them
 behind a separate write skill: access varies per sheet, not per space, so a
@@ -505,7 +506,7 @@ def cmd_import(
         if started and timed_out:
             return (
                 f"{AGENTIC_TABLE_ERROR_PREFIX} timed out after {timeout:g}s waiting "
-                f"for the run to finish (sheet {table_id} still PROCESSING)"
+                f"for the run to finish (sheet {table_id} still busy)"
             )
         if not started and (question_file_ids or question_texts):
             window = min(start_timeout, timeout)
@@ -564,9 +565,10 @@ def cmd_rerun_row(
     Unlike ``import``, a rerun always triggers a run, so there is no benign
     "nothing started" case: with ``wait``, not observing one is an error.
 
-    The wait watches *sheet* state, which on a shared sheet cannot be attributed
-    to this row's rerun specifically: a run someone else started looks the same.
-    A row-level signal would fix that (UN-23683).
+    The wait watches the whole sheet (state and ``processingRows``), which on a
+    shared sheet cannot be attributed to this row's rerun specifically: a run
+    someone else started looks the same. A per-run signal would fix that
+    (UN-23683).
     """
 
     async def _run() -> str:
@@ -590,7 +592,7 @@ def cmd_rerun_row(
             return (
                 f"{AGENTIC_TABLE_ERROR_PREFIX} timed out after {timeout:g}s waiting "
                 f"for the row {row_order} rerun to finish (sheet {table_id} still "
-                "PROCESSING)"
+                "busy)"
             )
         if not started:
             window = min(start_timeout, timeout)
@@ -794,48 +796,54 @@ async def _wait_for_run(
     start_timeout: float = _RUN_START_TIMEOUT_SECONDS,
     interval: float = _POLL_INTERVAL_SECONDS,
 ) -> tuple[bool, AgenticTableSheetState | None, bool]:
-    """Poll the sheet state through a triggered run.
+    """Poll the sheet through a triggered run.
 
     Two-phase, mirroring ``AgenticTableService.wait_for_run``: first wait for
-    the sheet to enter ``PROCESSING`` (bounded by the shorter of ``start_timeout``
-    and ``timeout``), then wait for it to leave ``PROCESSING``.
+    the sheet to become busy (bounded by the shorter of ``start_timeout`` and
+    ``timeout``), then wait for it to stop being busy. Busy means state
+    ``PROCESSING`` or a non-empty ``processingRows`` (a row rerun leaves the
+    state ``IDLE``).
 
-    The first phase is inherently lossy: ``PROCESSING`` is transient, so a run
-    that finishes between two polls is indistinguishable from one that never
-    began. Polling densely at the start (see ``_poll_interval``) narrows the gap
-    but does not close it; closing it needs a durable per-run or per-row signal
-    from the backend, which the public API does not expose yet (UN-23683).
+    The first phase is inherently lossy: a run that finishes between two polls
+    is indistinguishable from one that never began. Polling densely at the
+    start (see ``_poll_interval``) narrows the gap but does not close it.
 
     Returns ``(started, final_state, timed_out)``:
     - ``(False, last_state, False)`` — no run began within the start window.
     - ``(True, terminal_state, False)`` — the run started and finished.
-    - ``(True, PROCESSING, True)`` — the run started but did not finish in time.
+    - ``(True, last_state, True)`` — the run started but did not finish in time.
     """
 
-    async def _state() -> AgenticTableSheetState:
-        return await _poll_read(
-            lambda: AgenticTable.get_sheet_state(
+    async def _status() -> tuple[AgenticTableSheetState, bool]:
+        sheet = await _poll_read(
+            lambda: AgenticTable.get_sheet_data(
                 user_id=state.config.user_id,
                 company_id=state.config.company_id,
                 tableId=table_id,
+                includeCells=False,
             )
         )
+        current = sheet["state"]
+        busy = current == AgenticTableSheetState.PROCESSING or bool(
+            sheet.get("processingRows")
+        )
+        return current, busy
 
     began_at = time.monotonic()
     overall_deadline = began_at + timeout
     start_deadline = began_at + min(start_timeout, timeout)
-    current = await _state()
-    while current != AgenticTableSheetState.PROCESSING:
+    current, busy = await _status()
+    while not busy:
         if time.monotonic() >= start_deadline:
             return False, current, False
         await asyncio.sleep(_poll_interval(began_at, interval))
-        current = await _state()
+        current, busy = await _status()
 
-    while current == AgenticTableSheetState.PROCESSING:
+    while busy:
         if time.monotonic() >= overall_deadline:
             return True, current, True
         await asyncio.sleep(_poll_interval(began_at, interval))
-        current = await _state()
+        current, busy = await _status()
     return True, current, False
 
 

@@ -1,6 +1,6 @@
 component: SDK
 kind: Added
-body: '`AgenticTableSheet` has an optional `processingRows` list, the rows that row reruns are processing, each with `rowOrder`, `runId` and `action` (new type `AgenticTableProcessingRow`). During a row rerun the sheet''s `state` stays `IDLE`, so this list is how a caller sees that the rerun is still running.'
+body: '`AgenticTableSheet` has an optional `processingRows` list, the rows that row reruns are processing, each with `rowOrder`, `runId` and `action` (new type `AgenticTableProcessingRow`). During a row rerun the sheet''s `state` stays `IDLE`, so this list is how a caller sees that the rerun is still running. `unique-cli agentic-table import --wait` and `rerun-row --wait` now treat the sheet as busy while it is `PROCESSING` or this list is not empty.'
 time: 2026-12-01T21:55:02.000000+01:00
 custom:
     Audience: developer

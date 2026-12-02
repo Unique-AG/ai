@@ -199,7 +199,7 @@ Import questions and/or source files into a sheet. Adding **new questions** (fil
 
 With `--wait`, the command blocks until the triggered run finishes (or `--timeout` elapses) so you can chain an `export`.
 
-A run leaves no durable record of itself, so the wait has to catch the sheet in `PROCESSING`. A very short run can pass through between two polls; polling is dense over the opening seconds to narrow that window, but it cannot close it — that needs a per-run signal the public API does not expose yet ([UN-23683](https://unique-ch.atlassian.net/browse/UN-23683)). Transient read failures during the wait are retried, since the import itself has already been accepted by then.
+A run leaves no durable record of itself, so the wait has to catch the sheet busy: `PROCESSING`, or a row listed in `processingRows` during a row rerun, which leaves the state `IDLE`. A very short run can pass through between two polls; polling is dense over the opening seconds to narrow that window, but it cannot close it — that needs a per-run signal the public API does not expose yet ([UN-23683](https://unique-ch.atlassian.net/browse/UN-23683)). Transient read failures during the wait are retried, since the import itself has already been accepted by then.
 
 What happens when no run is observed depends on what you submitted. A sources-only import never starts one, so that is reported as a note and the command succeeds. If you submitted questions, a run was expected — not seeing one within 120s is treated as an error, because the pickup may simply be late and exiting 0 would let a `&&` chain export a sheet that is still being answered. The outcome is then unknown rather than failed: poll `get-sheet` until the state settles on `IDLE` and the imported rows carry answers, and export only after that. Exporting straight away would report unanswered rows as the result. Re-importing is not the answer either — questions the sheet already has produce the same error: also a no-op, but not one the command can tell apart from a late pickup.
 
@@ -247,7 +247,7 @@ Re-run the agent for a single row. This is the only way to redo one answer: `imp
 
 The backend declines a row that is locked or in a final review status — a person has settled that answer — and also declines any rerun while the sheet is already processing, which is transient and clears once the current run finishes.
 
-Like the whole-sheet run, a rerun is asynchronous. With `--wait`, the command polls until the sheet leaves `PROCESSING`. Unlike `import`, a rerun always triggers a run, so there is no benign "nothing started" case — not observing one within the start window is an error.
+Like the whole-sheet run, a rerun is asynchronous. With `--wait`, the command polls until the sheet is no longer busy: not `PROCESSING` and no rows in `processingRows`, where a row rerun shows while the state stays `IDLE`. Unlike `import`, a rerun always triggers a run, so there is no benign "nothing started" case — not observing one within the start window is an error.
 
 Two limits worth knowing. A rerun is the fastest operation in the system, so it can finish between two polls and be reported as never observed; the error text says so, and `cell-history` on the row settles it. And the wait watches *sheet* state, so on a shared sheet it cannot tell your rerun from a run someone else started. Both need a row-level signal the API does not expose yet ([UN-23683](https://unique-ch.atlassian.net/browse/UN-23683)).
 
