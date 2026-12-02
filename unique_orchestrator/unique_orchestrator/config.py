@@ -11,6 +11,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
+from unique_chat_history_search import ChatHistorySearchConfig
 from unique_deep_research.config import DeepResearchToolConfig
 from unique_deep_research.service import DeepResearchTool
 from unique_follow_up_questions.config import FollowUpQuestionsConfig
@@ -421,6 +422,20 @@ class ProjectMemoryConfig(BaseModel):
         return value
 
 
+class ChatHistorySearchToolConfig(BaseToolConfig):
+    """The ChatHistorySearch tool, which the agent gets in project chats."""
+
+    enabled: bool = Field(
+        default=True,
+        title="Enable tool",
+        description=(
+            "If set, the ChatHistorySearch tool is added in project chats, so the "
+            "agent can search and read the user's earlier chats in the project."
+        ),
+    )
+    tool_config: ChatHistorySearchConfig = ChatHistorySearchConfig()
+
+
 class UniqueAIServices(BaseToolConfig):
     """Determine the services the agent is using
 
@@ -455,6 +470,15 @@ class UniqueAIServices(BaseToolConfig):
         title="Project Memory",
         description="Configuration for the project memory added to project chats.",
         default_factory=ProjectMemoryConfig,
+    )
+
+    chat_history_search_config: ChatHistorySearchToolConfig = Field(
+        title="Chat History Search",
+        description=(
+            "The tool that searches and reads the user's earlier chats. It is "
+            "added in project chats."
+        ),
+        default_factory=ChatHistorySearchToolConfig,
     )
 
     @field_validator("stock_ticker_config", mode="before")

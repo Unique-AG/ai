@@ -1,0 +1,7 @@
+component: Orchestrator
+kind: Added
+body: 'In project chats, Unique AI can now search and read the user''s earlier chats in the same project and cite them with a link to the chat. The `ChatHistorySearch` tool is added automatically when the chat belongs to a project; it is never forced, and it is left out when the user picks tools explicitly. Turn it off with `agent.services.chat_history_search_config.enabled`. Needs a platform version that sends the project id with chat events.'
+time: 2026-11-26T16:00:00.000000+01:00
+custom:
+    Audience: user
+    Ticket: UN-29150
