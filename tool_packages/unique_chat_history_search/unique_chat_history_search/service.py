@@ -1,6 +1,6 @@
-"""The ProjectChatSearch tool for the Unique AI orchestrator.
+"""The ChatHistorySearch tool for the Unique AI orchestrator.
 
-A thin wrapper: it binds :class:`ProjectChatSearchEngine` to the chat event and
+A thin wrapper: it binds :class:`ChatHistorySearchEngine` to the chat event and
 turns the engine's result into a ``ToolCallResponse``.
 """
 
@@ -25,25 +25,25 @@ from unique_toolkit.language_model.schemas import (
     LanguageModelToolDescription,
 )
 
-from unique_project_chat_search.config import ProjectChatSearchConfig
-from unique_project_chat_search.engine import (
-    ProjectChatSearchEngine,
-    ProjectChatSearchResult,
+from unique_chat_history_search.config import ChatHistorySearchConfig
+from unique_chat_history_search.engine import (
+    ChatHistorySearchEngine,
+    ChatHistorySearchResult,
     current_chat_ids,
 )
-from unique_project_chat_search.schemas import ProjectChatSearchInput
-from unique_project_chat_search.steps import (
+from unique_chat_history_search.schemas import ChatHistorySearchInput
+from unique_chat_history_search.steps import (
     SEARCHING,
     step_event,
     step_message,
     step_references,
 )
 
-PROJECT_CHAT_SEARCH_TOOL_NAME = "ProjectChatSearch"
-NOT_A_PROJECT_CHAT = "ProjectChatSearch only works in project chats."
+CHAT_HISTORY_SEARCH_TOOL_NAME = "ChatHistorySearch"
+NOT_A_PROJECT_CHAT = "ChatHistorySearch only works in project chats."
 
 
-class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
+class ChatHistorySearchTool(Tool[ChatHistorySearchConfig]):
     """Search and read the user's earlier chats in the current project.
 
     One input schema for every use (``mode`` = search, read or recent) and one
@@ -51,8 +51,8 @@ class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
     results. It needs a chat event with a ``project_id`` (a project chat).
     """
 
-    name = PROJECT_CHAT_SEARCH_TOOL_NAME
-    default_display_name = "Project Chat Search"
+    name = CHAT_HISTORY_SEARCH_TOOL_NAME
+    default_display_name = "Chat History Search"
 
     @override
     def display_name(self) -> str:
@@ -63,7 +63,7 @@ class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
         return LanguageModelToolDescription(
             name=self.name,
             description=self.config.tool_description,
-            parameters=ProjectChatSearchInput,
+            parameters=ChatHistorySearchInput,
         )
 
     @override
@@ -90,9 +90,9 @@ class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
         event: ChatEvent | None = getattr(self, "_event", None)
         if event is None or not event.payload.project_id:
             return self._response(
-                call_id, ProjectChatSearchResult(error=NOT_A_PROJECT_CHAT)
+                call_id, ChatHistorySearchResult(error=NOT_A_PROJECT_CHAT)
             )
-        engine = ProjectChatSearchEngine(
+        engine = ChatHistorySearchEngine(
             config=self.config,
             project_chats=ProjectChats.from_event(event),
             current_chat_ids=current_chat_ids(event),
@@ -135,12 +135,12 @@ class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
             )
         except Exception:
             self.logger.warning(
-                "Could not log the ProjectChatSearch step", exc_info=True
+                "Could not log the ChatHistorySearch step", exc_info=True
             )
             return step
 
     def _response(
-        self, call_id: str, result: ProjectChatSearchResult
+        self, call_id: str, result: ChatHistorySearchResult
     ) -> ToolCallResponse:
         return ToolCallResponse(
             id=call_id,
@@ -152,4 +152,4 @@ class ProjectChatSearchTool(Tool[ProjectChatSearchConfig]):
         )
 
 
-ToolFactory.register_tool(ProjectChatSearchTool, ProjectChatSearchConfig)
+ToolFactory.register_tool(ChatHistorySearchTool, ChatHistorySearchConfig)

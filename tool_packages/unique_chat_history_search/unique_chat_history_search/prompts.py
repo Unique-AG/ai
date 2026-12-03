@@ -1,4 +1,4 @@
-"""Default prompt texts of the ProjectChatSearch tool."""
+"""Default prompt texts of the ChatHistorySearch tool."""
 
 TOOL_DESCRIPTION = (
     "Search and read the user's earlier chats in this project. Use it when the "
@@ -16,7 +16,7 @@ TOOL_DESCRIPTION = (
 )
 
 SYSTEM_PROMPT = (
-    "ProjectChatSearch gives access to the user's own earlier chats in this "
+    "ChatHistorySearch gives access to the user's own earlier chats in this "
     "project. The current chat is never part of its results.\n"
     "- When the user refers to an earlier discussion, decision or result, "
     "search the earlier chats before answering.\n"
@@ -31,11 +31,11 @@ SYSTEM_PROMPT = (
 )
 
 FORMAT_INFORMATION = (
-    "Every fact taken from a ProjectChatSearch result must be cited right after "
+    "Every fact taken from a ChatHistorySearch result must be cited right after "
     "the fact, with the `source_number` of that result, as [sourceX].\n"
     "- Example: You decided on Lisbon for the offsite [source0] and picked Acme "
     "for the CRM [source2].\n"
-    "- Use only source numbers from the current ProjectChatSearch tool response; "
+    "- Use only source numbers from the current ChatHistorySearch tool response; "
     "numbers in earlier assistant messages are no longer valid.\n"
     "- Write `source` in singular with the number in digits, e.g. [source1]; "
     "never make up a source number.\n"

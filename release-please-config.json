@@ -77,8 +77,8 @@
     "tool_packages/unique_skill_tool": {
       "component": "unique-skill-tool"
     },
-    "tool_packages/unique_project_chat_search": {
-      "component": "unique-project-chat-search"
+    "tool_packages/unique_chat_history_search": {
+      "component": "unique-chat-history-search"
     }
   },
   "plugins": [
@@ -104,7 +104,7 @@
         "unique-search-proxy-core",
         "unique-search-proxy-sdk",
         "unique-skill-tool",
-        "unique-project-chat-search"
+        "unique-chat-history-search"
       ]
     }
   ]

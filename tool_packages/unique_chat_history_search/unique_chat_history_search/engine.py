@@ -1,8 +1,8 @@
-"""The runtime-agnostic core of ProjectChatSearch: one call in, sources out.
+"""The runtime-agnostic core of ChatHistorySearch: one call in, sources out.
 
 Every runtime that offers the tool wraps this engine and only differs in how
 it reads the call and delivers the result: the orchestrator tool in
-:mod:`unique_project_chat_search.service` returns a ``ToolCallResponse``, and
+:mod:`unique_chat_history_search.service` returns a ``ToolCallResponse``, and
 an agent runtime such as Conduct can serve the same call over MCP and write the
 sources to its citation manifest. Routing, paging, the token budget, excluding
 the current chat and the corrective messages live here, so they stay the same
@@ -25,9 +25,9 @@ from unique_toolkit.experimental.resources.project_chat import (
     ProjectChatSummary,
 )
 
-from unique_project_chat_search.config import ProjectChatSearchConfig
-from unique_project_chat_search.schemas import ProjectChatSearchInput, parse_day
-from unique_project_chat_search.sources import (
+from unique_chat_history_search.config import ChatHistorySearchConfig
+from unique_chat_history_search.schemas import ChatHistorySearchInput, parse_day
+from unique_chat_history_search.sources import (
     excerpt_source,
     fit_to_budget,
     listing_source,
@@ -38,22 +38,22 @@ _LOGGER = logging.getLogger(__name__)
 type _Fetch[ItemT] = Callable[[str | None], Awaitable[tuple[list[ItemT], str | None]]]
 
 USAGE = (
-    'Call ProjectChatSearch with a `mode`: {"mode": "search", "query": "..."}, '
+    'Call ChatHistorySearch with a `mode`: {"mode": "search", "query": "..."}, '
     '{"mode": "read", "chat_id": "chat_..."} or {"mode": "recent"}.'
 )
 UNKNOWN_CHAT = (
     "No chat with that chat_id in this project, or it has no messages yet. "
-    "Use a chat_id from an earlier ProjectChatSearch result."
+    "Use a chat_id from an earlier ChatHistorySearch result."
 )
 CURRENT_CHAT = (
     "That is the current chat; it is already in the conversation. "
-    "ProjectChatSearch only covers the project's earlier chats."
+    "ChatHistorySearch only covers the project's earlier chats."
 )
 FAILED = "Could not search the project's earlier chats."
 
 
-class ProjectChatSearchResult(BaseModel):
-    """What one ProjectChatSearch call produced, for any runtime to deliver.
+class ChatHistorySearchResult(BaseModel):
+    """What one ChatHistorySearch call produced, for any runtime to deliver.
 
     At most one of ``correction`` and ``error`` is set, and then ``sources``
     is empty.
@@ -92,13 +92,13 @@ def current_chat_ids(event: ChatEvent) -> list[str]:
     return chat_ids
 
 
-class ProjectChatSearchEngine:
-    """Run ProjectChatSearch calls for one project, excluding the current chats."""
+class ChatHistorySearchEngine:
+    """Run ChatHistorySearch calls for one project, excluding the current chats."""
 
     def __init__(
         self,
         *,
-        config: ProjectChatSearchConfig,
+        config: ChatHistorySearchConfig,
         project_chats: ProjectChats,
         current_chat_ids: Sequence[str],
     ) -> None:
@@ -108,24 +108,24 @@ class ProjectChatSearchEngine:
 
     async def run(
         self, arguments: Mapping[str, object] | None
-    ) -> ProjectChatSearchResult:
+    ) -> ChatHistorySearchResult:
         """Validate the model's arguments, run the call and never raise."""
         try:
-            parsed = ProjectChatSearchInput.model_validate(dict(arguments or {}))
+            parsed = ChatHistorySearchInput.model_validate(dict(arguments or {}))
             return await self._dispatch(parsed)
         except ValidationError:
-            return ProjectChatSearchResult(correction=USAGE)
+            return ChatHistorySearchResult(correction=USAGE)
         except _Correction as correction:
-            return ProjectChatSearchResult(correction=str(correction))
+            return ChatHistorySearchResult(correction=str(correction))
         except Exception as error:
             if getattr(error, "http_status", None) == 404:
-                return ProjectChatSearchResult(correction=UNKNOWN_CHAT)
-            _LOGGER.exception("ProjectChatSearch failed")
-            return ProjectChatSearchResult(error=FAILED)
+                return ChatHistorySearchResult(correction=UNKNOWN_CHAT)
+            _LOGGER.exception("ChatHistorySearch failed")
+            return ChatHistorySearchResult(error=FAILED)
 
     async def _dispatch(
-        self, arguments: ProjectChatSearchInput
-    ) -> ProjectChatSearchResult:
+        self, arguments: ChatHistorySearchInput
+    ) -> ChatHistorySearchResult:
         if arguments.chat_id in self._current_chat_ids:
             raise _Correction(CURRENT_CHAT)
         if arguments.mode == "search":
@@ -135,8 +135,8 @@ class ProjectChatSearchEngine:
         return await self._recent(arguments)
 
     async def _search(
-        self, arguments: ProjectChatSearchInput
-    ) -> ProjectChatSearchResult:
+        self, arguments: ChatHistorySearchInput
+    ) -> ChatHistorySearchResult:
         if not arguments.query:
             raise _Correction(
                 'mode "search" needs a `query`, e.g. {"mode": "search", "query": "..."}.'
@@ -157,7 +157,7 @@ class ProjectChatSearchEngine:
         kept, omitted = fit_to_budget(sources, self._config.max_tokens)
         return self._sources_result(kept, omitted=omitted, next_page=None)
 
-    async def _read(self, arguments: ProjectChatSearchInput) -> ProjectChatSearchResult:
+    async def _read(self, arguments: ChatHistorySearchInput) -> ChatHistorySearchResult:
         chat_id = arguments.chat_id
         if not chat_id:
             raise _Correction(
@@ -190,8 +190,8 @@ class ProjectChatSearchEngine:
         )
 
     async def _recent(
-        self, arguments: ProjectChatSearchInput
-    ) -> ProjectChatSearchResult:
+        self, arguments: ChatHistorySearchInput
+    ) -> ChatHistorySearchResult:
         self._check_page(arguments.page)
         after, before = self._window(arguments)
 
@@ -223,7 +223,7 @@ class ProjectChatSearchEngine:
 
     @staticmethod
     def _window(
-        arguments: ProjectChatSearchInput,
+        arguments: ChatHistorySearchInput,
     ) -> tuple[datetime | None, datetime | None]:
         try:
             after = (
@@ -303,7 +303,7 @@ class ProjectChatSearchEngine:
         *,
         next_page: int | None,
         omitted: int = 0,
-    ) -> ProjectChatSearchResult:
+    ) -> ChatHistorySearchResult:
         reminders: list[str] = []
         if omitted:
             reminders.append(
@@ -313,11 +313,11 @@ class ProjectChatSearchEngine:
         if next_page is not None:
             if next_page <= self._config.max_page:
                 reminders.append(
-                    "More results: call ProjectChatSearch again with the same "
+                    "More results: call ChatHistorySearch again with the same "
                     + f"fields and page={next_page}."
                 )
             else:
                 reminders.append(
                     'There are more results; use mode "search" to find specific ones.'
                 )
-        return ProjectChatSearchResult(sources=sources, reminder="\n".join(reminders))
+        return ChatHistorySearchResult(sources=sources, reminder="\n".join(reminders))

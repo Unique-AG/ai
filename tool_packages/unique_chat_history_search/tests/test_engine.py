@@ -1,8 +1,8 @@
-"""Tests of the runtime-agnostic ProjectChatSearch engine.
+"""Tests of the runtime-agnostic ChatHistorySearch engine.
 
 They need no chat event and no orchestrator: that is the contract other
 runtimes such as Conduct rely on. The tool tests in
-``test_project_chat_search.py`` cover the same behaviour through the
+``test_chat_history_search.py`` cover the same behaviour through the
 orchestrator wrapper.
 """
 
@@ -21,11 +21,11 @@ from unique_toolkit.experimental.resources.project_chat import (
     ProjectChatSummaryPage,
 )
 
-from unique_project_chat_search import (
-    ProjectChatSearchConfig,
-    ProjectChatSearchEngine,
+from unique_chat_history_search import (
+    ChatHistorySearchConfig,
+    ChatHistorySearchEngine,
 )
-from unique_project_chat_search.engine import CURRENT_CHAT, FAILED, USAGE
+from unique_chat_history_search.engine import CURRENT_CHAT, FAILED, USAGE
 
 pytestmark = pytest.mark.ai
 
@@ -61,9 +61,9 @@ def _summary() -> ProjectChatSummary:
     )
 
 
-def _engine(project_chats: MagicMock) -> ProjectChatSearchEngine:
-    return ProjectChatSearchEngine(
-        config=ProjectChatSearchConfig(),
+def _engine(project_chats: MagicMock) -> ChatHistorySearchEngine:
+    return ChatHistorySearchEngine(
+        config=ChatHistorySearchConfig(),
         project_chats=project_chats,
         current_chat_ids=[CURRENT],
     )

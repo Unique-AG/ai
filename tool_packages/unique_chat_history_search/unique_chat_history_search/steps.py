@@ -1,4 +1,4 @@
-"""What a ProjectChatSearch call shows in the chat's Steps panel.
+"""What a ChatHistorySearch call shows in the chat's Steps panel.
 
 Like InternalSearch and WebSearch, a call shows what it looked for (the query,
 or which chat it read, or the recent listing) and which earlier chats it found,
@@ -14,17 +14,17 @@ from pydantic import ValidationError
 from unique_toolkit.chat.schemas import MessageLogEvent
 from unique_toolkit.content.schemas import ContentChunk, ContentReference
 
-from unique_project_chat_search.engine import ProjectChatSearchResult
-from unique_project_chat_search.schemas import ProjectChatSearchInput
+from unique_chat_history_search.engine import ChatHistorySearchResult
+from unique_chat_history_search.schemas import ChatHistorySearchInput
 
-STEP_SOURCE = "ProjectChatSearch"
+STEP_SOURCE = "ChatHistorySearch"
 SEARCHING = "_Searching earlier chats_"
 NOTHING_FOUND = "_No earlier chats found_"
 FAILED = "_Search failed_"
 
 
 def step_event(
-    arguments: Mapping[str, object] | None, result: ProjectChatSearchResult
+    arguments: Mapping[str, object] | None, result: ChatHistorySearchResult
 ) -> MessageLogEvent | None:
     """One line saying what the call looked for, or None for an unusable call.
 
@@ -32,7 +32,7 @@ def step_event(
     icon; the frontend has no project chat type.
     """
     try:
-        parsed = ProjectChatSearchInput.model_validate(dict(arguments or {}))
+        parsed = ChatHistorySearchInput.model_validate(dict(arguments or {}))
     except ValidationError:
         return None
     if parsed.mode == "search":
@@ -70,7 +70,7 @@ def step_references(sources: list[ContentChunk]) -> list[ContentReference]:
     return references
 
 
-def step_message(result: ProjectChatSearchResult) -> str:
+def step_message(result: ChatHistorySearchResult) -> str:
     """The progress line under the step header once the call is done."""
     if result.error:
         return FAILED
@@ -79,12 +79,12 @@ def step_message(result: ProjectChatSearchResult) -> str:
     return ""
 
 
-def _first_title(result: ProjectChatSearchResult) -> str | None:
+def _first_title(result: ChatHistorySearchResult) -> str | None:
     title = result.sources[0].title if result.sources else None
     return f'"{title}"' if title else None
 
 
-def _window(parsed: ProjectChatSearchInput) -> str:
+def _window(parsed: ChatHistorySearchInput) -> str:
     parts: list[str] = []
     if parsed.after:
         parts.append(f"from {parsed.after}")
