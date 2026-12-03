@@ -36,7 +36,16 @@ logger = logging.getLogger(__name__)
 
 REFERENCE_META_KEY = "unique.app/reference"
 
-_LINK_PATTERN = re.compile(r"[a-z][a-z0-9+.-]*://[^\s<>\"'()\[\]{}\\]+", re.IGNORECASE)
+# The lookbehind starts a match only at the start of a run of scheme characters,
+# so a long run without ``://`` is scanned once instead of once per character.
+_LINK_PATTERN = re.compile(
+    r"(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s<>\"'()\[\]{}\\]+", re.IGNORECASE
+)
+_RESOURCE_TYPE_PATTERN = re.compile(r"[a-z0-9_-]*", re.IGNORECASE)
+# Paging and warning text is short. A longer reminder would be kept whole by the
+# token reducer, which cannot shorten a tool message that has sources.
+_MAX_REMINDER_CHARS = 4000
+_REMINDER_TRUNCATION_MARKER = "\n[... truncated]"
 
 
 class MCPToolWrapper(Tool[MCPToolConfig]):
@@ -157,7 +166,9 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
             remainder = None
             if not content_chunks:
                 content_chunks, references, remainder = (
-                    self._try_extract_record_references(result)
+                    self._try_extract_record_references(
+                        result, call_id=tool_call.id or uuid.uuid4().hex
+                    )
                 )
             self._log_uncited_links(result, content_chunks)
             content_str, image_data_urls = await asyncio.to_thread(
@@ -313,12 +324,12 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
         return chunks, references
 
     def _try_extract_record_references(
-        self, result: dict[str, Any]
+        self, result: dict[str, Any], *, call_id: str = ""
     ) -> tuple[list[ContentChunk], list[ContentReference], str | None]:
         """The tool call already succeeded, so a citation failure (such as a
         ``RecursionError`` on deeply nested JSON) falls back to the flat text."""
         try:
-            return self._extract_record_references(result)
+            return self._extract_record_references(result, call_id=call_id)
         except Exception as e:
             self.logger.warning(
                 f"Could not cite the result of MCP tool {self.name}: {e!r}"
@@ -326,10 +337,14 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
             return [], [], None
 
     def _extract_record_references(
-        self, result: dict[str, Any]
+        self, result: dict[str, Any], *, call_id: str = ""
     ) -> tuple[list[ContentChunk], list[ContentReference], str | None]:
         """One chunk per record the shared extractor finds.
-        Text outside those records is a system reminder, not a source."""
+        Text outside those records is a system reminder, not a source.
+
+        Each record's id is unique to this call and its position, never its url
+        or title: chat saves one reference per id, so two records that share a
+        link or a title must not share an id."""
         content_items = self._extract_content_items(result)
         texts = [
             str(item.get("text") or "")
@@ -361,16 +376,18 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
         ]
         if not records:
             return [], [], None
-        remainder = _text_outside_records(
-            texts,
-            [text for item in items if (text := item.get("text"))],
-            list_path=mapping.list_path if mapping else None,
+        remainder = _bounded_reminder(
+            _text_outside_records(
+                texts,
+                [text for item in items if (text := item.get("text"))],
+                list_path=mapping.list_path if mapping else None,
+            )
         )
 
         chunks: list[ContentChunk] = []
         references: list[ContentReference] = []
         for index, (title, url, text) in enumerate(records):
-            source_id = url or f"mcp:{self._mcp_server.name}:{self.name}:{title}"
+            source_id = f"mcp:{self._mcp_server.name}:{self.name}:{call_id}:{index}"
             chunks.append(
                 ContentChunk(
                     id=source_id,
@@ -565,11 +582,14 @@ def _is_openable(link: str) -> bool:
 
 
 def _scheme_label(link: str) -> str:
-    """``unique://`` links are told apart by resource type, such as ``unique://folder``."""
+    """``unique://`` links are told apart by resource type, such as ``unique://folder``.
+    Only the leading name characters are kept, so a query such as
+    ``?access_token=…`` never reaches the log."""
     scheme, _, rest = link.partition("://")
     scheme = scheme.lower()
     if scheme == "unique":
-        return f"unique://{rest.split('/', 1)[0].lower()}"
+        match = _RESOURCE_TYPE_PATTERN.match(rest)
+        return f"unique://{match.group(0).lower() if match else ''}"
     return scheme
 
 
@@ -595,6 +615,13 @@ def _link_label(item: dict[str, Any]) -> str | None:
     a description, so it is still a source the model can cite."""
     title, url = item.get("title"), item.get("url")
     return f"{title}\n{url}" if title and url else None
+
+
+def _bounded_reminder(reminder: str | None) -> str | None:
+    if reminder is None or len(reminder) <= _MAX_REMINDER_CHARS:
+        return reminder
+    keep = _MAX_REMINDER_CHARS - len(_REMINDER_TRUNCATION_MARKER)
+    return reminder[:keep] + _REMINDER_TRUNCATION_MARKER
 
 
 def _text_outside_records(

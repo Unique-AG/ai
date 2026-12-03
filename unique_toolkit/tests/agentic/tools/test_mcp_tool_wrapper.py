@@ -12,6 +12,7 @@ This test suite validates the MCPToolWrapper's ability to:
 
 import json
 import logging
+import time
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -2121,3 +2122,164 @@ class TestMCPToolWrapperUncitedLinks:
         await _run_with_result(mcp_tool_wrapper, result, caplog)
 
         assert _uncited_link_logs(caplog) == []
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__logs_only_the_resource_type_of_a_unique_link_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        result = {
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Open unique://folder?access_token=secret-123 to continue.",
+                }
+            ]
+        }
+
+        await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        logs = _uncited_link_logs(caplog)
+        assert len(logs) == 1
+        assert "unique://folder: 1" in logs[0]
+        assert "secret-123" not in logs[0]
+        assert "access_token" not in logs[0]
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__scans_a_long_run_without_a_scheme_in_linear_time_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        # Before the lookbehind this run took several seconds; now it is milliseconds.
+        token = "a1" * 50_000
+        result = {
+            "content": [{"type": "text", "text": f"{token} see https://contoso.test/a"}]
+        }
+
+        started = time.perf_counter()
+        await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert time.perf_counter() - started < 1.0
+        assert len(_uncited_link_logs(caplog)) == 1
+
+
+class TestMCPToolWrapperRecordIds:
+    @pytest.mark.ai
+    def test_extract_record_references__records_sharing_a_link_get_their_own_ids_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        result = _json_text_result(
+            {
+                "results": [
+                    {"title": "Plan", "url": "https://example.test/a"},
+                    {"title": "Notes", "url": "https://example.test/a"},
+                ]
+            }
+        )
+
+        chunks, references, _ = mcp_tool_wrapper._extract_record_references(
+            result, call_id="call_1"
+        )
+
+        assert [c.id for c in chunks] == [
+            "mcp:Test MCP Server:test_mcp_tool:call_1:0",
+            "mcp:Test MCP Server:test_mcp_tool:call_1:1",
+        ]
+        assert [c.url for c in chunks] == ["https://example.test/a"] * 2
+        assert [r.source_id for r in references] == [c.id for c in chunks]
+        assert [r.url for r in references] == ["https://example.test/a"] * 2
+
+    @pytest.mark.ai
+    def test_extract_record_references__unlinked_records_with_one_title_get_their_own_ids_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        result = _json_text_result(
+            {
+                "results": [
+                    {"title": "Weekly sync", "body": "Agenda A"},
+                    {"title": "Weekly sync", "body": "Agenda B"},
+                ]
+            }
+        )
+
+        chunks, references, _ = mcp_tool_wrapper._extract_record_references(
+            result, call_id="call_1"
+        )
+
+        assert [c.title for c in chunks] == ["Weekly sync", "Weekly sync"]
+        assert len({c.id for c in chunks}) == 2
+        assert len({r.source_id for r in references}) == 2
+        assert all(c.url is None for c in chunks)
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__the_same_record_in_two_calls_gets_two_ids_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        result = _json_text_result(
+            {"results": [{"title": "Weekly sync", "body": "Agenda"}]}
+        )
+
+        first = await _run_with_result(mcp_tool_wrapper, result, caplog)
+        with (
+            patch("unique_sdk.MCP.call_tool_async") as mock_sdk_call,
+            patch.object(mcp_tool_wrapper, "_create_or_update_message_log"),
+        ):
+            mock_sdk_call.return_value = result
+            second = await mcp_tool_wrapper.run(
+                LanguageModelFunction(
+                    id="call_other", name="test_mcp_tool", arguments={"q": "x"}
+                )
+            )
+
+        assert first.content_chunks is not None
+        assert second.content_chunks is not None
+        assert first.content_chunks[0].id.endswith(":call_links:0")
+        assert second.content_chunks[0].id.endswith(":call_other:0")
+
+
+class TestMCPToolWrapperReminderBound:
+    @pytest.mark.ai
+    def test_extract_record_references__bounds_a_long_reminder_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        result = _json_text_result(
+            {
+                "results": [{"title": "Budget", "url": "https://wiki.test/budget"}],
+                "debug_dump": "x" * 20_000,
+            }
+        )
+
+        chunks, _, remainder = mcp_tool_wrapper._extract_record_references(result)
+
+        assert [c.title for c in chunks] == ["Budget"]
+        assert remainder is not None
+        assert len(remainder) == 4000
+        assert remainder.endswith("\n[... truncated]")
+        assert remainder.startswith('{"debug_dump": "xxx')
+
+    @pytest.mark.ai
+    def test_extract_record_references__keeps_a_short_reminder_whole_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        result = _json_text_result(
+            {
+                "results": [{"title": "Budget", "url": "https://wiki.test/budget"}],
+                "next_page_token": "page-2",
+            }
+        )
+
+        _, _, remainder = mcp_tool_wrapper._extract_record_references(result)
+
+        assert remainder is not None
+        assert json.loads(remainder) == {"next_page_token": "page-2"}
