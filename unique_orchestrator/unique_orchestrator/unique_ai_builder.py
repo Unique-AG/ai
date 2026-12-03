@@ -992,8 +992,9 @@ def _configure_chat_history_search_tool(
     """Add the ChatHistorySearch tool when the event comes from a project chat.
 
     Like UploadedSearch, the tool is not configured in the space: it is added
-    here when the event carries a ``project_id``. It is never forced, and a
-    user's explicit tool choices still leave it out.
+    here when the event carries a ``project_id``. It is never forced. The tool
+    is a capability (``ChatHistorySearchTool.is_capability``), so the tool
+    manager keeps it when the user picks tools explicitly.
     """
     if not config.enabled or not event.payload.project_id:
         return
