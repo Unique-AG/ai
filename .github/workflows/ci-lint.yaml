@@ -32,11 +32,14 @@ on:
           - user_memory
           - deep_research
           - internal_search
+          - skill_tool
+          - chat_history_search
           - quartr
           - six
           - search_proxy
           - search_proxy_core
           - search_proxy_sdk
+          - uqadm
         default: ''
 
 jobs:

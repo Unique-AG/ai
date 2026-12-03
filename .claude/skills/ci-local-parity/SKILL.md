@@ -134,7 +134,7 @@ uv run poe ci-typecheck || bash "$(git rev-parse --show-toplevel)/.github/script
 uv run poe ci-coverage  || bash "$(git rev-parse --show-toplevel)/.github/scripts/dev.sh" coverage  --dir .
 ```
 
-### Strict packages: `unique_toolkit`, `unique_sdk`, `unique_skill_tool`
+### Strict packages: `unique_toolkit`, `unique_sdk`, `unique_skill_tool`, `unique_chat_history_search`, `uqadm`, `unique_search_proxy*`
 
 ```bash
 cd <package_dir>

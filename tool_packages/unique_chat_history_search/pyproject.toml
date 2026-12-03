@@ -56,17 +56,8 @@ typeCheckingMode = "recommended"
 include = ["unique_chat_history_search"]
 exclude = ["**/tests/**", "**/test_*.py"]
 
-# Any-cascade from LanguageModelFunction.arguments in unique_toolkit.
-reportAny = "none"
-reportUnknownVariableType = "none"
-reportUnknownMemberType = "none"
-reportUnknownArgumentType = "none"
-
 # unique_toolkit submodules ship no inline stubs; suppressed identically to toolkit.
 reportMissingTypeStubs = "none"
-
-# base-class/mixin patterns make per-attribute annotations impractical.
-reportUnannotatedClassAttribute = "none"
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers --import-mode=importlib"
