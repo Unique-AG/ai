@@ -1,0 +1,6 @@
+component: uqadm
+kind: Added
+body: '`uqadm space migrate` and `uqadm space upsert` with `--with-mcp-servers` attach only MCP servers that exist on the destination, matched by id or by exact name (`--mcp-match`), and warn about each server they drop.'
+time: 2026-12-02T12:00:00.000000+01:00
+custom:
+  Audience: admin
