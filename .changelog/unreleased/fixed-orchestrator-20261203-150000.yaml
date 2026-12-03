@@ -1,0 +1,7 @@
+component: Orchestrator
+kind: Fixed
+body: In a project chat, UniqueAI now sees the files uploaded to the project, not just the files uploaded to the chat. It can read and search them, and answers "what files are uploaded" with them.
+time: 2026-12-03T15:00:00.000000+01:00
+custom:
+    Audience: user
+    Ticket: UN-30950

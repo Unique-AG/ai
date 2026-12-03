@@ -247,3 +247,62 @@ class TestBuildCommonSelectedUploadedFiles:
         await _build_common(event, MagicMock(), UniqueAIConfig())
 
         mock_chat_service.download_chat_images_and_documents_async.assert_awaited_once()
+
+    @pytest.mark.ai
+    async def test_passes_uploaded_file_ids_from_event(
+        self, monkeypatch: pytest.MonkeyPatch, _patch_constructors: None
+    ) -> None:
+        """
+        Purpose: Verify that _build_common passes the event's uploaded file ids
+        to the chat service so uploads owned by a project scope are loaded.
+        Why this matters: UN-30950 — node-chat lists project uploads in the
+        event, but they are not owned by the chat.
+        Setup summary: Event with two uploaded file ids; assert they are
+        forwarded as content_ids.
+        """
+        from unique_orchestrator.unique_ai_builder import _build_common
+
+        mock_chat_service = _make_chat_service_mock([])
+        monkeypatch.setattr(f"{MODULE}.ChatService", lambda event: mock_chat_service)
+
+        mock_ff = MagicMock()
+        mock_ff.enable_selected_uploaded_files_un_18215.is_enabled.return_value = False
+        monkeypatch.setattr(f"{UTILS_MODULE}.feature_flags", mock_ff)
+
+        additional_parameters = MagicMock()
+        additional_parameters.uploaded_file_ids = ["cont_project", "cont_chat"]
+        event = _make_event(additional_parameters=additional_parameters)
+
+        await _build_common(event, MagicMock(), UniqueAIConfig())
+
+        mock_chat_service.download_chat_images_and_documents_async.assert_awaited_once_with(
+            content_ids=["cont_project", "cont_chat"]
+        )
+
+    @pytest.mark.ai
+    async def test_passes_no_content_ids_without_additional_parameters(
+        self, monkeypatch: pytest.MonkeyPatch, _patch_constructors: None
+    ) -> None:
+        """
+        Purpose: Verify that _build_common passes no content ids when the event
+        has no additional parameters.
+        Why this matters: Older callers send no uploaded file list; the chat
+        must then fall back to its own uploads only.
+        Setup summary: Event without additional parameters; assert content_ids=None.
+        """
+        from unique_orchestrator.unique_ai_builder import _build_common
+
+        mock_chat_service = _make_chat_service_mock([])
+        monkeypatch.setattr(f"{MODULE}.ChatService", lambda event: mock_chat_service)
+
+        mock_ff = MagicMock()
+        mock_ff.enable_selected_uploaded_files_un_18215.is_enabled.return_value = False
+        monkeypatch.setattr(f"{UTILS_MODULE}.feature_flags", mock_ff)
+
+        event = _make_event(additional_parameters=None)
+
+        await _build_common(event, MagicMock(), UniqueAIConfig())
+
+        mock_chat_service.download_chat_images_and_documents_async.assert_awaited_once_with(
+            content_ids=None
+        )

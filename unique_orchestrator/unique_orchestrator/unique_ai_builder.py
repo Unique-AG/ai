@@ -427,10 +427,15 @@ async def _build_common(
 
     content_service = ContentService.from_event(event)
 
+    additional_parameters = event.payload.additional_parameters
     (
         uploaded_images,
         uploaded_documents,
-    ) = await chat_service.download_chat_images_and_documents_async()
+    ) = await chat_service.download_chat_images_and_documents_async(
+        content_ids=(
+            additional_parameters.uploaded_file_ids if additional_parameters else None
+        )
+    )
 
     uploaded_documents = filter_uploaded_documents_by_selection(
         documents=uploaded_documents,

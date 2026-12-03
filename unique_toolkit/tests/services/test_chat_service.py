@@ -332,3 +332,68 @@ class TestFilterImagesAndDocuments:
         assert documents == [msg_content]
         assert images == []
         assert documents[0].is_ingested()
+
+    @pytest.mark.ai
+    @patch(
+        "unique_toolkit.services.chat_service.search_contents_async",
+        new_callable=AsyncMock,
+    )
+    @pytest.mark.asyncio
+    async def test_download_chat_images_and_documents_async__without_ids_filters_by_chat_owner(
+        self,
+        mock_search_contents_async: AsyncMock,
+        context: UniqueContext,
+    ) -> None:
+        """
+        Purpose: Verify that without content ids the search only matches
+        contents owned by the content-scope chat.
+        Why this matters: Chats without a project must keep the previous query.
+        Setup summary: Call without content_ids; assert the where filter.
+        """
+        mock_search_contents_async.return_value = []
+        svc = ChatService.from_context(context)
+
+        await svc.download_chat_images_and_documents_async()
+
+        where = mock_search_contents_async.await_args.kwargs["where"]
+        assert where == {"ownerId": {"equals": svc._content_scope_chat_id}}
+
+    @pytest.mark.ai
+    @patch(
+        "unique_toolkit.services.chat_service.search_contents_async",
+        new_callable=AsyncMock,
+    )
+    @pytest.mark.asyncio
+    async def test_download_chat_images_and_documents_async__with_ids_includes_project_uploads(
+        self,
+        mock_search_contents_async: AsyncMock,
+        context: UniqueContext,
+    ) -> None:
+        """
+        Purpose: Verify that content ids are OR-ed with the chat-owner filter
+        and that the returned project uploads are split into images and documents.
+        Why this matters: UN-30950 — project uploads are owned by the project's
+        scope, so the chat-owner filter alone never returns them.
+        Setup summary: Pass two ids; stub the search to return a scope-owned
+        PDF and PNG; assert the where filter and the split.
+        """
+        from unique_toolkit.content.schemas import Content
+
+        pdf = Content(id="cont_pdf", key="project.pdf")
+        png = Content(id="cont_png", key="diagram.png")
+        mock_search_contents_async.return_value = [pdf, png]
+        svc = ChatService.from_context(context)
+
+        images, documents = await svc.download_chat_images_and_documents_async(
+            content_ids=["cont_pdf", "cont_png"]
+        )
+
+        where = mock_search_contents_async.await_args.kwargs["where"]
+        assert where == {
+            "OR": [
+                {"ownerId": {"equals": svc._content_scope_chat_id}},
+                {"id": {"in": ["cont_pdf", "cont_png"]}},
+            ]
+        }
+        assert documents == [pdf]
+        assert images == [png]

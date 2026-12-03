@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Fixed
+body: '`ChatService.download_chat_images_and_documents` and its async version take an optional `content_ids` list. Contents with those ids are returned along with the files owned by the chat, so callers can include project uploads, which belong to the project''s scope and not to the chat. The content search still checks that the user may read every id.'
+time: 2026-12-03T15:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-30950

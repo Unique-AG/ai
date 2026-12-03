@@ -2120,11 +2120,28 @@ class ChatService(ChatServiceDeprecated):
                 files.append(c)
         return images, files
 
-    def download_chat_images_and_documents(self) -> tuple[list[Content], list[Content]]:
+    def _chat_uploads_where(self, content_ids: Sequence[str] | None) -> dict[str, Any]:
+        owned_by_chat: dict[str, Any] = {
+            "ownerId": {"equals": self._content_scope_chat_id}
+        }
+        if not content_ids:
+            return owned_by_chat
+        return {"OR": [owned_by_chat, {"id": {"in": list(content_ids)}}]}
+
+    def download_chat_images_and_documents(
+        self, content_ids: Sequence[str] | None = None
+    ) -> tuple[list[Content], list[Content]]:
         """Return images and documents from the content-scope chat (e.g. parent chat when subagent).
 
         Uses the service's content-scope chat id, so when running as a subagent
         with correlation, this accesses files from the primary chat session.
+
+        Args:
+            content_ids: Additional uploads to include by id, such as the
+                project uploads node-chat lists in the event's ``uploaded_files``.
+                They are owned by the project's scope, not by the chat, so the
+                chat-owner filter alone does not find them. The content search
+                still applies the user's read access to every id.
 
         Returns:
             tuple[list[Content], list[Content]]: (images, documents) from the content-scope chat.
@@ -2133,12 +2150,12 @@ class ChatService(ChatServiceDeprecated):
             user_id=self._user_id,
             company_id=self._company_id,
             chat_id=self._content_scope_chat_id,
-            where={"ownerId": {"equals": self._content_scope_chat_id}},
+            where=self._chat_uploads_where(content_ids),
         )
         return self._filter_images_and_documents(contents)
 
     async def download_chat_images_and_documents_async(
-        self,
+        self, content_ids: Sequence[str] | None = None
     ) -> tuple[list[Content], list[Content]]:
         """Async version of download_chat_images_and_documents.
 
@@ -2147,6 +2164,10 @@ class ChatService(ChatServiceDeprecated):
         Uses the service's content-scope chat id, so when running as a subagent
         with correlation, this accesses files from the primary chat session.
 
+        Args:
+            content_ids: Additional uploads to include by id. See
+                :meth:`download_chat_images_and_documents`.
+
         Returns:
             tuple[list[Content], list[Content]]: (images, documents) from the content-scope chat.
         """
@@ -2154,7 +2175,7 @@ class ChatService(ChatServiceDeprecated):
             user_id=self._user_id,
             company_id=self._company_id,
             chat_id=self._content_scope_chat_id,
-            where={"ownerId": {"equals": self._content_scope_chat_id}},
+            where=self._chat_uploads_where(content_ids),
         )
         return self._filter_images_and_documents(contents)
 
