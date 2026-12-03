@@ -25,6 +25,7 @@ class ModelFamily(StrEnum):
     MISTRAL = "mistral"
     ZAI = "zai"
     META = "meta"
+    AMAZON = "amazon"
     UNKNOWN = "unknown"
 
 
