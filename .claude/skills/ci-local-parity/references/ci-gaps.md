@@ -31,7 +31,7 @@ then validates the PR tip doesn't introduce breaking config changes.
 
 Runs only on packages that have config checker support:
 `toolkit`, `web_search`, `deep_research`, `swot`, `internal_search`,
-`skill_tool`, `stock_ticker`, `follow_up_questions`, `six`.
+`skill_tool`, `chat_history_search`, `stock_ticker`, `follow_up_questions`, `six`.
 
 No Poe equivalent; run manually from package dir if needed:
 ```bash

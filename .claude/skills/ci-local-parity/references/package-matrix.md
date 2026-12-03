@@ -9,6 +9,9 @@ Source of truth: `.github/actions/get-packages-matrix/package_configuration.json
 | `unique_toolkit` | false | true | `uv run poe typecheck` |
 | `unique_sdk` | false | true | `uv run poe typecheck` |
 | `tool_packages/unique_skill_tool` | false | true | `uv run poe typecheck` |
+| `tool_packages/unique_chat_history_search` | false | true | `uv run poe typecheck` |
+| `uqadm` | false | true | `uv run poe typecheck` |
+| `connectors/unique_search_proxy/*` (client, core, sdk) | false | true | `uv run poe typecheck` |
 | all others | true | false | `uv run poe ci-typecheck` |
 
 **Strict** = no baseline, zero errors required → `poe typecheck`  
@@ -57,11 +60,13 @@ All packages: `min_coverage: 60` (diff-based, new/changed lines only in CI)
 | deep_research | `tool_packages/unique_deep_research` |
 | internal_search | `tool_packages/unique_internal_search` |
 | skill_tool | `tool_packages/unique_skill_tool` |
+| chat_history_search | `tool_packages/unique_chat_history_search` |
 | quartr | `connectors/unique_quartr` |
 | six | `connectors/unique_six` |
 | search_proxy | `connectors/unique_search_proxy/unique_search_proxy_client` |
 | search_proxy_core | `connectors/unique_search_proxy/unique_search_proxy_core` |
 | search_proxy_sdk | `connectors/unique_search_proxy/unique_search_proxy_sdk` |
+| uqadm | `uqadm` |
 
 **Notes:**
 - `unique_six` has no `[tool.poe.tasks]` block — call `uv run ruff check .`, `uv run pytest`, `uv run deptry .` directly.

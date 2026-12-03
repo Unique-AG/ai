@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from unique_toolkit._common.token import count_tokens
@@ -59,7 +60,7 @@ class ChatHistorySearchResult(BaseModel):
     is empty.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
     sources: list[ContentChunk] = Field(
         default_factory=list[ContentChunk],
@@ -102,9 +103,9 @@ class ChatHistorySearchEngine:
         project_chats: ProjectChats,
         current_chat_ids: Sequence[str],
     ) -> None:
-        self._config = config
-        self._project_chats = project_chats
-        self._current_chat_ids = list(current_chat_ids)
+        self._config: ChatHistorySearchConfig = config
+        self._project_chats: ProjectChats = project_chats
+        self._current_chat_ids: list[str] = list(current_chat_ids)
 
     async def run(
         self, arguments: Mapping[str, object] | None

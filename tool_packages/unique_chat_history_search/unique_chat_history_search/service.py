@@ -6,7 +6,7 @@ turns the engine's result into a ``ToolCallResponse``.
 
 from __future__ import annotations
 
-from typing import override
+from typing import TYPE_CHECKING, ClassVar, override
 
 from unique_toolkit.agentic.evaluation.schemas import EvaluationMetricName
 from unique_toolkit.agentic.tools.factory import ToolFactory
@@ -39,6 +39,9 @@ from unique_chat_history_search.steps import (
     step_references,
 )
 
+if TYPE_CHECKING:
+    from unique_toolkit.agentic.message_log_manager.service import MessageStepLogger
+
 CHAT_HISTORY_SEARCH_TOOL_NAME = "ChatHistorySearch"
 NOT_A_PROJECT_CHAT = "ChatHistorySearch only works in project chats."
 
@@ -51,8 +54,8 @@ class ChatHistorySearchTool(Tool[ChatHistorySearchConfig]):
     results. It needs a chat event with a ``project_id`` (a project chat).
     """
 
-    name = CHAT_HISTORY_SEARCH_TOOL_NAME
-    default_display_name = "Chat History Search"
+    name: str = CHAT_HISTORY_SEARCH_TOOL_NAME
+    default_display_name: ClassVar[str] = "Chat History Search"
 
     @override
     def display_name(self) -> str:
@@ -121,7 +124,9 @@ class ChatHistorySearchTool(Tool[ChatHistorySearchConfig]):
         status: MessageLogStatus = MessageLogStatus.RUNNING,
     ) -> MessageLog | None:
         """Show the call in the Steps panel; never let that break the call."""
-        step_logger = getattr(self, "_message_step_logger", None)
+        step_logger: MessageStepLogger | None = getattr(
+            self, "_message_step_logger", None
+        )
         if step_logger is None:
             return step
         try:

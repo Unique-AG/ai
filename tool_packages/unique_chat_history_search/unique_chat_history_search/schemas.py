@@ -8,7 +8,7 @@ optional. A ``before`` validator normalises what weaker models tend to send
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time
-from typing import Literal
+from typing import ClassVar, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -20,7 +20,7 @@ _OPTIONAL_TEXT_FIELDS = ("query", "chat_id", "after", "before")
 class ChatHistorySearchInput(BaseModel):
     """Arguments of one ChatHistorySearch call."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     mode: Mode = Field(
         description=(
@@ -59,7 +59,8 @@ class ChatHistorySearchInput(BaseModel):
     def _normalise(cls, data: object) -> object:
         if not isinstance(data, dict):
             return data
-        values: dict[str, object] = {str(key): value for key, value in data.items()}
+        raw = cast(dict[object, object], data)
+        values: dict[str, object] = {str(key): value for key, value in raw.items()}
         mode = values.get("mode")
         if isinstance(mode, str):
             values["mode"] = mode.strip().lower()
