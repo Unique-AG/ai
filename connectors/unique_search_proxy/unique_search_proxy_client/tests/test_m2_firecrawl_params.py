@@ -159,6 +159,47 @@ class TestFirecrawlDomainFilters:
         assert not is_excluded_url("https://example.com/a", [])
 
     @pytest.mark.ai
+    def test_build_body__sends_hostnames__when_domains_are_pasted_as_urls(
+        self,
+    ) -> None:
+        config = FirecrawlSearchConfig(
+            include_domains=ExposableDomainList(
+                expose=False,
+                value=[
+                    "https://www.SNB.ch/en/",
+                    "snb.ch:443",
+                    "www.snb.ch",
+                    "https://",
+                ],
+            ),
+        )
+
+        body = _body(config)
+
+        assert body["includeDomains"] == ["www.snb.ch", "snb.ch"]
+
+    @pytest.mark.ai
+    def test_is_excluded_url__matches_exclude_entry__pasted_as_url(self) -> None:
+        excluded = ["https://Blocked.com/path?q=1"]
+
+        body = _body(FirecrawlSearchConfig(exclude_domains=excluded))
+
+        assert body["excludeDomains"] == ["blocked.com"]
+        assert is_excluded_url("https://news.blocked.com/a", excluded)
+        assert not is_excluded_url("https://example.com/a", excluded)
+
+    @pytest.mark.ai
+    def test_build_body__rejects_search__when_no_include_entry_has_a_host(
+        self,
+    ) -> None:
+        config = FirecrawlSearchConfig(
+            include_domains=ExposableDomainList(expose=False, value=["https://", " "]),
+        )
+
+        with pytest.raises(BadRequestProxyError, match="no readable host"):
+            _body(config)
+
+    @pytest.mark.ai
     def test_is_excluded_url__drops_unreadable_url__when_domains_are_excluded(
         self,
     ) -> None:
@@ -174,7 +215,7 @@ class TestFirecrawlDomainFilters:
             exclude_domains=["blocked.com"],
         )
 
-        with pytest.raises(BadRequestProxyError, match="also excluded"):
+        with pytest.raises(BadRequestProxyError, match="is excluded"):
             _body(config)
 
 

@@ -36,7 +36,8 @@ def build_firecrawl_search_body(
         dict[str, Any]: The JSON body for Firecrawl.
 
     Raises:
-        BadRequestProxyError: When every include domain is also excluded.
+        BadRequestProxyError: When every include domain is excluded or has no
+            readable host.
     """
     if len(query) > FIRECRAWL_MAX_QUERY_LENGTH:
         _LOGGER.warning(
@@ -105,16 +106,16 @@ def _domain_filters(
     subdomains of an included host cannot be sent: ``is_excluded_url`` drops
     them from the results.
     """
-    excluded = [_normalize_host(host) for host in exclude_domains or []]
+    excluded = _normalize_hosts(exclude_domains)
     if include_domains:
         included = [
             host
-            for host in (_normalize_host(host) for host in include_domains)
+            for host in _normalize_hosts(include_domains)
             if not _is_excluded(host, excluded)
         ]
         if not included:
             raise BadRequestProxyError(
-                "Every include domain is also excluded; refusing to search without a domain filter",
+                "Every include domain is excluded or has no readable host; refusing to search without a domain filter",
             )
         return {"includeDomains": included}
     if excluded:
@@ -122,8 +123,25 @@ def _domain_filters(
     return {}
 
 
-def _normalize_host(host: str) -> str:
-    return host.strip().lower().rstrip(".")
+def _normalize_host(entry: str) -> str:
+    """Hostname of a domain entry, which may be pasted as a URL.
+
+    ``https://www.snb.ch/en/``, ``www.snb.ch:443`` and ``WWW.SNB.CH.`` all
+    become ``www.snb.ch``. Returns an empty string when no host can be read.
+    """
+    value = entry.strip()
+    if "://" not in value:
+        value = f"//{value}"
+    try:
+        host = urlsplit(value).hostname or ""
+    except ValueError:
+        return ""
+    return host.rstrip(".")
+
+
+def _normalize_hosts(entries: list[str] | None) -> list[str]:
+    hosts = (_normalize_host(entry) for entry in entries or [])
+    return list(dict.fromkeys(host for host in hosts if host))
 
 
 def _is_excluded(host: str, excluded: list[str]) -> bool:
@@ -147,7 +165,7 @@ def is_excluded_url(url: str, exclude_domains: list[str] | None) -> bool:
         host = _normalize_host(urlsplit(url).hostname or "")
     except ValueError:
         return True
-    return _is_excluded(host, [_normalize_host(d) for d in exclude_domains])
+    return _is_excluded(host, _normalize_hosts(exclude_domains))
 
 
 __all__ = ["build_firecrawl_search_body", "is_excluded_url"]
