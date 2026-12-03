@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Added
+body: Amazon Ergo 1.0 is available in the language model registry as `litellm:bedrock-amazon-ergo-1-0`. Reasoning effort defaults to `medium`.
+time: 2026-12-03T12:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31010

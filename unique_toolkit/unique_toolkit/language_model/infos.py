@@ -172,6 +172,7 @@ class LanguageModelName(StrEnum):
     LITELLM_KIMI_K2_6 = "litellm:kimi-k2.6"
     LITELLM_KIMI_K3 = "litellm:kimi-k3"
     LITELLM_KIMI_K3_1_PRO = "litellm:kimi-k3.1-pro"
+    LITELLM_AMAZON_ERGO_1_0 = "litellm:bedrock-amazon-ergo-1-0"
     LITELLM_QWEN_3 = "litellm:qwen-3-235B-A22B"
     LITELLM_QWEN_3_THINKING = "litellm:qwen-3-235B-A22B-thinking"
     VERTEX_CLAUDE_HAIKU_5_5 = "litellm:vertex-claude-haiku-5-5"
@@ -3941,6 +3942,36 @@ class LanguageModelInfo(BaseModel):
                     # https://platform.kimi.ai/docs/api/models-overview
                     default_options={"reasoning_effort": "max"},
                     supported_reasoning_efforts=["low", "high", "max"],
+                )
+            case LanguageModelName.LITELLM_AMAZON_ERGO_1_0:
+                return cls(
+                    name=model_name,
+                    provider=LanguageModelProvider.LITELLM,
+                    family=ModelFamily.AMAZON,
+                    version="amazon-ergo-1.0",
+                    encoder_name=EncoderName.O200K_BASE,  # TODO: Update encoder with litellm
+                    capabilities=[
+                        ModelCapabilities.FUNCTION_CALLING,
+                        ModelCapabilities.STRUCTURED_OUTPUT,
+                        ModelCapabilities.REASONING,
+                        ModelCapabilities.STREAMING,
+                    ],
+                    # Text-only. 1M context window, 128K (131,072) max output.
+                    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.md
+                    token_limits=LanguageModelTokenLimits(
+                        token_limit_input=1_000_000,
+                        token_limit_output=131_072,
+                    ),
+                    published_at=date(2026, 12, 1),
+                    deprecated_at=None,
+                    default_options={"reasoning_effort": "medium"},
+                    supported_reasoning_efforts=[
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                    ],
                 )
             case LanguageModelName.LITELLM_QWEN_3:
                 return cls(
