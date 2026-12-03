@@ -1,4 +1,4 @@
-"""Tests for Message.list(_async) query parameters (UN-29788)."""
+"""Tests for Message.list(_async) query parameters."""
 
 from unittest.mock import AsyncMock, patch
 
@@ -47,8 +47,8 @@ def test_list__sends_slim_projection_and_take__as_query_params():
 async def test_list_async__sends_slim_projection_and_take__as_query_params():
     """Purpose: The async variant sends projection and take with the chat id.
 
-    Why this matters: Conduct reads a chat's recent turns through the async
-    variant before every turn.
+    Why this matters: Async callers rely on the same bounded, slim read as
+    sync ones.
     Setup summary: Patch _static_request_async, call list_async, assert the call.
     """
     with patch.object(
