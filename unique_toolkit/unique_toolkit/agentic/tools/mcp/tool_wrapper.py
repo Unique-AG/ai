@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from unique_sdk.utils.mcp_citations import (
     extract_mcp_citation_items,
     find_embedded_json,
+    loads_embedded_json,
 )
 
 from unique_toolkit.agentic.evaluation.schemas import EvaluationMetricName
@@ -529,7 +530,24 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
         return content_str, image_data_urls
 
     def _extract_content_items(self, result: dict[str, Any]) -> list[Any]:
-        """Extract content array from MCP result (handles various response shapes)."""
+        """Extract content array from MCP result (handles various response shapes).
+
+        The MCP spec asks a server that returns ``structuredContent`` to repeat it
+        as a text block, but does not require it. When no text block carries it,
+        the copy is added here, so its records reach the model and can be cited."""
+        items = self._content_array(result)
+        structured = _structured_content(result)
+        if (
+            structured is None
+            or self._is_error_result(result)
+            or _has_text_copy(items, structured)
+        ):
+            return items
+        copy = {"type": "text", "text": json.dumps(structured, ensure_ascii=False)}
+        return [*items, copy]
+
+    @staticmethod
+    def _content_array(result: dict[str, Any]) -> list[Any]:
         if "content" in result and isinstance(result["content"], list):
             return result["content"]
         if "result" in result and isinstance(result["result"], dict):
@@ -641,6 +659,27 @@ def _links_in(content_items: list[Any]) -> set[str]:
         elif item.get("type") == "resource_link" and item.get("uri"):
             links |= _find_links(str(item["uri"]))
     return links
+
+
+def _structured_content(result: dict[str, Any]) -> Any:
+    """The result's ``structuredContent``, or ``None`` when it is missing or empty."""
+    value = result.get("structuredContent")
+    inner = result.get("result")
+    if value is None and isinstance(inner, dict):
+        value = inner.get("structuredContent")
+    return None if value in (None, {}, []) else value
+
+
+def _has_text_copy(content_items: list[Any], structured: Any) -> bool:
+    """Whether a text block already carries ``structured``, compared as parsed
+    JSON so a pretty-printed or prefixed copy is not added a second time."""
+    for item in content_items:
+        if not isinstance(item, dict) or item.get("type") != "text":
+            continue
+        text = str(item.get("text") or "")
+        if text.strip() and loads_embedded_json(text) == structured:
+            return True
+    return False
 
 
 def _link_label(item: dict[str, Any]) -> str | None:

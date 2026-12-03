@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Fixed
+body: Unique AI cites the records of an MCP tool result that sends them only in `structuredContent`, without the text copy the MCP spec recommends. The wrapper adds that copy when no text block carries it, so the model sees the records and can cite them.
+time: 2026-12-03T16:37:51.000000+02:00
+custom:
+    Audience: user
+    Ticket: UN-30283

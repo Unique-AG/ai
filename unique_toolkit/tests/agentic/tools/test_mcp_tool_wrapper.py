@@ -2390,3 +2390,107 @@ class TestMCPToolWrapperReminderBound:
 
         assert remainder is not None
         assert json.loads(remainder) == {"next_page_token": "page-2"}
+
+
+_STRUCTURED_EMAILS = {
+    "results": [
+        {"title": "Offsite", "url": "https://outlook.test/mail/1", "body": "Room 2"},
+        {"title": "Budget", "url": "https://outlook.test/mail/2", "body": "Q3 plan"},
+    ]
+}
+
+
+class TestMCPToolWrapperStructuredContent:
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__cites_records_that_are_only_in_structured_content_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        result = {"content": [], "structuredContent": _STRUCTURED_EMAILS}
+
+        response = await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert response.content_chunks is not None
+        assert [(c.title, c.url) for c in response.content_chunks] == [
+            ("Offsite", "https://outlook.test/mail/1"),
+            ("Budget", "https://outlook.test/mail/2"),
+        ]
+        assert "Room 2" in (response.content_chunks[0].text or "")
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__cites_structured_records_next_to_a_summary_line_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        result = {
+            "content": [{"type": "text", "text": "Found 2 emails."}],
+            "structuredContent": _STRUCTURED_EMAILS,
+        }
+
+        response = await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert response.content_chunks is not None
+        assert [c.title for c in response.content_chunks] == ["Offsite", "Budget"]
+        assert "Found 2 emails." in response.system_reminder
+
+    @pytest.mark.ai
+    @pytest.mark.parametrize(
+        "copy_text",
+        [
+            json.dumps(_STRUCTURED_EMAILS),
+            json.dumps(_STRUCTURED_EMAILS, indent=2),
+            "[NOTICE: results may be cached]\n" + json.dumps(_STRUCTURED_EMAILS),
+        ],
+        ids=["compact", "pretty", "prefixed"],
+    )
+    def test_extract_content_items__does_not_add_a_second_copy_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        copy_text: str,
+    ) -> None:
+        result = {
+            "content": [{"type": "text", "text": copy_text}],
+            "structuredContent": _STRUCTURED_EMAILS,
+        }
+
+        items = mcp_tool_wrapper._extract_content_items(result)
+        chunks, _, _ = mcp_tool_wrapper._extract_record_references(result)
+
+        assert items == result["content"]
+        assert [c.title for c in chunks] == ["Offsite", "Budget"]
+
+    @pytest.mark.ai
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {"content": [{"type": "text", "text": "plain"}]},
+            {"content": [{"type": "text", "text": "plain"}], "structuredContent": {}},
+            {
+                "isError": True,
+                "content": [{"type": "text", "text": "failed"}],
+                "structuredContent": {"error": "quota"},
+            },
+        ],
+        ids=["no-structured", "empty-structured", "error"],
+    )
+    def test_extract_content_items__leaves_other_results_unchanged_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        result: dict[str, object],
+    ) -> None:
+        assert mcp_tool_wrapper._extract_content_items(result) == result["content"]
+
+    @pytest.mark.ai
+    def test_extract_content_items__reads_structured_content_of_a_wrapped_result_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        result = {"result": {"content": [], "structuredContent": _STRUCTURED_EMAILS}}
+
+        items = mcp_tool_wrapper._extract_content_items(result)
+
+        assert items == [{"type": "text", "text": json.dumps(_STRUCTURED_EMAILS)}]
