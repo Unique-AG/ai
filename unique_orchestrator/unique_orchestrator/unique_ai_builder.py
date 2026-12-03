@@ -6,6 +6,7 @@ from typing import Any, NamedTuple, cast
 from openai import AsyncOpenAI
 from openai.types.responses import ResponseIncludable
 from typing_extensions import override
+from unique_chat_history_search import ChatHistorySearchTool
 from unique_follow_up_questions.follow_up_postprocessor import (
     FollowUpPostprocessor,
 )
@@ -97,6 +98,7 @@ from unique_orchestrator._builders.skill_setup import (
     normalize_available_skills_for_tool,
 )
 from unique_orchestrator.config import (
+    ChatHistorySearchToolConfig,
     SwitchableLanguageModelConfig,
     UniqueAIConfig,
     UploadedSearchToolConfig,
@@ -682,6 +684,12 @@ async def _build_responses(
             common_components=common_components,
             config=config.agent.experimental.uploaded_search_tool_config,
         )
+    _configure_chat_history_search_tool(
+        event=event,
+        logger=logger,
+        common_components=common_components,
+        config=config.agent.services.chat_history_search_config,
+    )
 
     builtin_tool_manager = await OpenAIBuiltInToolManager.build_manager(
         uploaded_files=common_components.uploaded_documents
@@ -837,6 +845,12 @@ async def _build_completions(
         common_components=common_components,
         config=config.agent.experimental.uploaded_search_tool_config,
     )
+    _configure_chat_history_search_tool(
+        event=event,
+        logger=logger,
+        common_components=common_components,
+        config=config.agent.services.chat_history_search_config,
+    )
 
     tool_manager = ToolManager(
         logger=logger,
@@ -967,6 +981,31 @@ def _configure_uploaded_search_tool(
         return False
 
     return config.force
+
+
+def _configure_chat_history_search_tool(
+    event: ChatEvent,
+    logger: Logger,
+    common_components: _CommonComponents,
+    config: ChatHistorySearchToolConfig,
+) -> None:
+    """Add the ChatHistorySearch tool when the event comes from a project chat.
+
+    Like UploadedSearch, the tool is not configured in the space: it is added
+    here when the event carries a ``project_id``. It is never forced, and a
+    user's explicit tool choices still leave it out.
+    """
+    if not config.enabled or not event.payload.project_id:
+        return
+
+    logger.info("Project chat: adding the ChatHistorySearch tool")
+    common_components.tool_manager_config.tools.append(
+        ToolBuildConfig(
+            name=ChatHistorySearchTool.name,
+            display_name=ChatHistorySearchTool.default_display_name,
+            configuration=config.tool_config,
+        )
+    )
 
 
 def _add_sub_agents_postprocessor(
