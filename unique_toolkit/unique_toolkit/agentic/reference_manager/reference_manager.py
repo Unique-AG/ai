@@ -38,6 +38,7 @@ class ReferenceManager:
         self, tool_responses: list[ToolCallResponse]
     ) -> None:
         for tool_response in tool_responses:
+            self.add_external_context_texts(tool_response.external_context_texts)
             if not tool_response.content_chunks:
                 continue
             self._chunks.extend(tool_response.content_chunks or [])

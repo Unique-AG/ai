@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Fixed
+body: The hallucination check now reads the paging and warning text of an MCP tool result. The model sees that text, but it is not a cited source, so an answer that relied on it could be marked unsupported. Any tool can pass such text in `ToolCallResponse.external_context_texts`.
+time: 2026-12-03T16:32:26.000000+02:00
+custom:
+    Audience: user
+    Ticket: UN-30283
