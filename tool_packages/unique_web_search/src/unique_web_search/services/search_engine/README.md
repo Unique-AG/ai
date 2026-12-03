@@ -33,7 +33,7 @@ Deployment configs for Google / Brave / Perplexity / Firecrawl (and agent base f
 | Proxy route | `POST /v1/search` | `POST /v1/agent-search` |
 | Result shape | `SearchResponse` → `WebSearchResult` list | Opaque `answer` text (+ provider `citations`) → parsed locally |
 | LLM knobs | `ExposableParam` + `config.merge()` | `ExposableParam` (Bing only) |
-| Typical scrape | Often yes (Google; Brave and Perplexity by default; Firecrawl returns the pages itself) | Often no (`requires_scraping=false`) |
+| Typical scrape | Often yes (Google; Brave and Perplexity by default; off for Firecrawl, which returns previews only: pages are read by the Web Page Reader) | Often no (`requires_scraping=false`) |
 
 ---
 
