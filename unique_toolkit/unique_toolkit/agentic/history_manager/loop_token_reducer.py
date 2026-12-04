@@ -69,6 +69,13 @@ def _truncate_plain_text(text: str, overshoot_factor: float) -> str:
     return base[:chars_to_keep] + PLAIN_TEXT_TRUNCATION_MARKER
 
 
+def _can_truncate_text(text: str) -> bool:
+    """Whether :func:`_truncate_plain_text` can still shorten *text*."""
+    return len(text.removesuffix(PLAIN_TEXT_TRUNCATION_MARKER)) > (
+        MIN_PLAIN_TEXT_CHARS_TO_KEEP
+    )
+
+
 class SourceReductionResult(BaseModel):
     message: LanguageModelToolMessage
     reduced_chunks: list[ContentChunk]
@@ -215,17 +222,26 @@ class LoopTokenReducer:
     def _can_reduce_history(self, loop_history: list[LanguageModelMessage]) -> bool:
         """Whether there is any tool response left to reduce.
 
-        Two independent reduction levers exist:
-          * a tool call with more than one chunk can shed sources, and
+        Three reduction levers exist:
+          * a tool call with more than one chunk can shed sources,
+          * a tool call down to one long chunk can have that chunk truncated, and
           * a chunk-less plain-text tool response can be truncated.
-        When neither applies the reduction loop cannot make progress and stops.
+        When none applies the reduction loop cannot make progress and stops.
         """
         has_multiple_chunks_for_a_tool_call = any(
             len(chunks) > 1
             for chunks in self._reference_manager.get_chunks_of_all_tools()
         )
-        return has_multiple_chunks_for_a_tool_call or any(
-            self._can_truncate_message(message) for message in loop_history
+        has_one_long_chunk_for_a_tool_call = any(
+            tool.name != "TableSearch"
+            and len(tool.chunks) == 1
+            and _can_truncate_text(tool.chunks[0].text)
+            for tool in self._reference_manager.get_tool_chunks().values()
+        )
+        return (
+            has_multiple_chunks_for_a_tool_call
+            or has_one_long_chunk_for_a_tool_call
+            or any(self._can_truncate_message(message) for message in loop_history)
         )
 
     def _count_message_tokens(self, messages: LanguageModelMessages) -> int:
@@ -603,8 +619,7 @@ class LoopTokenReducer:
             return False
         if self._has_sources(message):
             return False
-        base = message.content.removesuffix(PLAIN_TEXT_TRUNCATION_MARKER)
-        return len(base) > MIN_PLAIN_TEXT_CHARS_TO_KEEP
+        return _can_truncate_text(message.content)
 
     def _reduce_sources_in_tool_message(
         self,
@@ -619,7 +634,8 @@ class LoopTokenReducer:
         Chunks to keep = num_sources / (overshoot_factor * SAFETY_MARGIN_FOR_AGGRESSIVE_REDUCTION)
         This ensures fewer chunks are kept when overshoot is larger.
         E.g., if overshoot_factor = 2 (2x over limit), keep 1/1.5 = 2/3 of chunks
-        Always keeps at least 1 chunk.
+        Always keeps at least 1 chunk. When only 1 chunk is left, its text is
+        truncated instead (except for TableSearch).
         """
         tool_chunks = self._reference_manager.get_chunks_of_tool(message.tool_call_id)
         num_sources = len(tool_chunks)
@@ -658,6 +674,24 @@ class LoopTokenReducer:
             self._reference_manager.replace_chunks_of_tool(
                 message.tool_call_id, reduced_chunks
             )
+
+        # A tool call already down to one source has nothing left to drop, so
+        # that source's text is truncated the way a plain-text response is.
+        if num_sources == 1 and message.name != "TableSearch":
+            source = tool_chunks[0]
+            truncated = _truncate_plain_text(source.text, overshoot_factor)
+            if truncated != source.text:
+                self._logger.warning(
+                    f"Truncated the only source of tool response '{message.name}' "
+                    f"to {len(truncated)} chars "
+                    f"(overshoot factor: {overshoot_factor:.2f}x)."
+                )
+                shortened = source.model_copy(update={"text": truncated})
+                reduced_chunks = [shortened]
+                content_chunks_reduced = [shortened]
+                self._reference_manager.replace_chunks_of_tool(
+                    message.tool_call_id, reduced_chunks
+                )
 
         # Create new message with reduced sources
         new_message = self._create_tool_call_message_with_reduced_sources(

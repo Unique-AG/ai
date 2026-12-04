@@ -1,15 +1,7 @@
-"""Reproduction: one MCP record larger than the token budget.
+"""One MCP record larger than the token budget still fits after reduction.
 
-Runs the orchestrator's path for one tool call: the MCP wrapper, the history
-manager, the reference manager, and the loop token reducer with the real
-tokenizer. The budget is tightened the way ``context_overflow`` tightens it,
-so a 200k-character record is enough to exceed it.
-
-* Before this PR, a metadata-free MCP result was plain text, and the reducer
-  truncates plain text until it fits.
-* With this PR the same result is one cited record. The reducer drops sources
-  but always keeps one, and never shortens a source's text, so the request
-  stays over the budget.
+Runs the wrapper, history manager, reference manager and loop token reducer
+with the real tokenizer, on a budget tightened as ``context_overflow`` does.
 """
 
 import json
@@ -167,11 +159,6 @@ async def test_before_this_pr__a_big_plain_text_result_is_truncated_to_fit_AI() 
 
 @pytest.mark.ai
 @pytest.mark.asyncio
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A single cited MCP record is never shortened, so it cannot fit the budget.",
-)
 async def test_with_this_pr__a_big_single_record_fits_the_budget_AI() -> None:
     event = _event()
     response = await _run_tool(_wrapper(event))
@@ -181,3 +168,6 @@ async def test_with_this_pr__a_big_single_record_fits_the_budget_AI() -> None:
     history = await _compose(response, event)
 
     assert history.last_token_count <= history.effective_token_limit
+    assert "tool response too long and was truncated" in str(
+        _tool_message(history).content
+    )

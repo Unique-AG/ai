@@ -708,6 +708,94 @@ def test_reduce_sources_in_tool_message__keeps_at_least_one_chunk_AI(
 
 
 @pytest.mark.ai
+def test_can_reduce_history__returns_true__when_a_tool_has_one_long_chunk_AI(
+    loop_token_reducer: LoopTokenReducer,
+    mock_reference_manager: ReferenceManager,
+) -> None:
+    """A single source over the truncation floor can still be shortened."""
+    from unique_toolkit.agentic.tools.schemas import ToolCallResponse
+
+    long_text = "x" * (MIN_PLAIN_TEXT_CHARS_TO_KEEP * 5)
+    mock_reference_manager.extract_referenceable_chunks(
+        [
+            ToolCallResponse(
+                id="tool_1",
+                name="TestTool",
+                content_chunks=[create_content_chunk("chunk_1", long_text)],
+            )
+        ]
+    )
+
+    assert loop_token_reducer._can_reduce_history([]) is True
+
+
+@pytest.mark.ai
+def test_reduce_sources_in_tool_message__truncates_the_only_chunk_AI(
+    loop_token_reducer: LoopTokenReducer,
+    mock_reference_manager: ReferenceManager,
+) -> None:
+    """The last source of a tool call is truncated, and the reference manager
+    keeps the truncated text that the model sees."""
+    from unique_toolkit.agentic.tools.schemas import ToolCallResponse
+
+    long_text = "x" * (MIN_PLAIN_TEXT_CHARS_TO_KEEP * 10)
+    mock_reference_manager.extract_referenceable_chunks(
+        [
+            ToolCallResponse(
+                id="tool_1",
+                name="TestTool",
+                content_chunks=[create_content_chunk("chunk_1", long_text)],
+            )
+        ]
+    )
+
+    result = loop_token_reducer._reduce_sources_in_tool_message(
+        message=create_tool_message("tool_1", "TestTool", "content"),
+        chunk_offset=0,
+        source_offset=0,
+        overshoot_factor=4.0,
+    )
+
+    [chunk] = result.reduced_chunks
+    assert chunk.text.endswith(PLAIN_TEXT_TRUNCATION_MARKER)
+    assert len(chunk.text) < len(long_text)
+    assert mock_reference_manager.get_chunks_of_tool("tool_1") == [chunk]
+    assert PLAIN_TEXT_TRUNCATION_MARKER.strip() in str(result.message.content)
+
+
+@pytest.mark.ai
+def test_reduce_sources_in_tool_message__keeps_a_table_search_chunk_whole_AI(
+    loop_token_reducer: LoopTokenReducer,
+    mock_reference_manager: ReferenceManager,
+) -> None:
+    """TableSearch keeps its own format, as with plain-text truncation."""
+    from unique_toolkit.agentic.tools.schemas import ToolCallResponse
+
+    long_text = "x" * (MIN_PLAIN_TEXT_CHARS_TO_KEEP * 10)
+    mock_reference_manager.extract_referenceable_chunks(
+        [
+            ToolCallResponse(
+                id="tool_1",
+                name="TableSearch",
+                content_chunks=[create_content_chunk("chunk_1", long_text)],
+            )
+        ]
+    )
+
+    result = loop_token_reducer._reduce_sources_in_tool_message(
+        message=create_tool_message(
+            "tool_1", "TableSearch", {"content": "SELECT * FROM users"}
+        ),
+        chunk_offset=0,
+        source_offset=0,
+        overshoot_factor=4.0,
+    )
+
+    assert [chunk.text for chunk in result.reduced_chunks] == [long_text]
+    assert loop_token_reducer._can_reduce_history([]) is False
+
+
+@pytest.mark.ai
 def test_reduce_sources_in_tool_message__reduces_chunks__with_small_overshoot_factor_AI(
     loop_token_reducer: LoopTokenReducer,
     mock_reference_manager: ReferenceManager,
