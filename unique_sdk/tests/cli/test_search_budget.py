@@ -295,6 +295,22 @@ BUDGET_CASES = {
             expected_left_out=[2, 1],
         )
     ),
+    "a top result that fits only with another query's reference to it": BudgetCase(
+        queries=["q1", "q2"],
+        ids_by_query={"q1": ["cont_a", "cont_b"], "q2": ["cont_a"]},
+        texts={"cont_a": "a" * 20, "cont_b": "b" * 1000},
+        budget=389,
+        expected_text=(
+            "Output budget reached: 1 lower-ranked result(s) left out. "
+            f"{_SEVERAL_ADVICE}\n\n"
+            "=== query 1/2 ===\nquery: 'q1'\nFound 1 result(s):\n\n"
+            + _block(1, "cont_a", "a" * 20)
+            + "\n\n=== query 2/2 ===\nquery: 'q2'\n"
+            "Also matched, shown in another block: [source1]"
+        ),
+        expected_sources=[ShownSource(1, "cont_a.pdf", "cont_a")],
+        expected_left_out=[1, 0],
+    ),
     "everything fits, a long query, title and error previewed": BudgetCase(
         queries=["q" * 300, "margin"],
         ids_by_query={"q" * 300: ["cont_r1", "cont_r2"]},

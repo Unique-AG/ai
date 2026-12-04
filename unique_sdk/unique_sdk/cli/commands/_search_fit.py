@@ -171,35 +171,44 @@ def fitted(
     fits: Callable[[Pick], bool],
     cuttable: str,
 ) -> Pick:
-    """Every result when its text fits; else ``order`` up to the first occurrence whose text does not
-    fit; else the top result with the longest start of ``cuttable`` that fits; else nothing."""
+    """Every result when its text fits; else ``order``'s steps up to the first whose text does not fit; else the
+    first step with the longest start of ``cuttable`` that fits; else nothing (``_steps``)."""
     every = taken(counts, order)
     if fits(every):
         return every
+    steps = _steps(order)
     nothing = taken(counts, ())
     best = nothing
-    for length in range(1, len(order)):
-        candidate = taken(counts, order[:length])
+    occurrences: list[Occurrence] = []
+    for step in steps[:-1]:
+        occurrences.extend(step)
+        candidate = taken(counts, occurrences)
         if not fits(candidate):
             break
         best = candidate
     if best is not nothing:
         return best
-    cut = _top_cut(order, counts, fits=fits, cuttable=cuttable)
+    cut = _top_cut(steps[0], counts, fits=fits, cuttable=cuttable)
     return nothing if cut is None else cut
 
 
+def _steps(order: Sequence[Occurrence]) -> list[list[Occurrence]]:
+    """``order`` with each result and its repeats in the same round as one step: a repeat can shorten the text,
+    so a result fits or not together with them."""
+    steps: dict[tuple[int, Hashable], list[Occurrence]] = {}
+    for occurrence in order:
+        steps.setdefault((occurrence.rank, occurrence.key), []).append(occurrence)
+    return list(steps.values())
+
+
 def _top_cut(
-    order: Sequence[Occurrence],
+    top: Sequence[Occurrence],
     counts: Sequence[int],
     *,
     fits: Callable[[Pick], bool],
     cuttable: str,
 ) -> Pick | None:
-    top = order[0]
-    whole = taken(
-        counts, [occurrence for occurrence in order if occurrence.key == top.key]
-    )
+    whole = taken(counts, top)
     start = longest_start(cuttable, fits=lambda text: fits(replace(whole, cut=text)))
     return None if start is None else replace(whole, cut=start)
 
