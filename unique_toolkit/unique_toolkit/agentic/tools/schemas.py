@@ -32,6 +32,14 @@ class ToolCallResponse(BaseModel):
         default="",
         description="A reminder for the agent to consider when using the tool that will be appended to the tool call response",
     )
+    external_context_texts: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Text from the tool result that the answer can rely on but that is not a "
+            "cited source, such as paging or warning text. The hallucination check "
+            "reads it as context next to the cited chunks."
+        ),
+    )
 
     @property
     def successful(self) -> bool:

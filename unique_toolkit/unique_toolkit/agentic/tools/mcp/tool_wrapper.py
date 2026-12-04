@@ -203,6 +203,9 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
                 content_chunks=content_chunks or None,
                 image_data_urls=image_data_urls,
                 system_reminder=remainder or "",
+                # The reminder is not a cited source, so the hallucination check
+                # would not see it otherwise.
+                external_context_texts=[remainder] if remainder else [],
             )
 
             # Update message log entry to completed
