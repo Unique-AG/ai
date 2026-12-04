@@ -312,8 +312,8 @@ class FetchPool:
     def __init__(self, *, workers: int, name: str) -> None:
         self._workers = workers
         self._name = name
-        self._pid = os.getpid()
         self._executor = self._new_executor()
+        os.register_at_fork(after_in_child=self._restart)
 
     def each(
         self,
@@ -323,9 +323,6 @@ class FetchPool:
         concurrency: int,
     ) -> list[ResultT]:
         """``fetch`` of every item, in order, at most ``concurrency`` at a time."""
-        if os.getpid() != self._pid:
-            self._pid = os.getpid()
-            self._executor = self._new_executor()
         stride = min(concurrency, len(items))
         futures = [
             self._executor.submit(_every, fetch, items, start, stride)
@@ -334,6 +331,9 @@ class FetchPool:
         wait(futures)
         done = dict(pair for future in futures for pair in future.result())
         return [done[index] for index in range(len(items))]
+
+    def _restart(self) -> None:
+        self._executor = self._new_executor()
 
     def _new_executor(self) -> ThreadPoolExecutor:
         return ThreadPoolExecutor(
