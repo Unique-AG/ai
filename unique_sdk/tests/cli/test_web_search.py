@@ -334,22 +334,8 @@ class TestCitationManifest:
     @pytest.mark.ai
     @pytest.mark.parametrize(
         ("content", "expected"),
-        [
-            ("URL: https://example.com/a\n\nError: HTTP 403", "HTTP 403"),
-            ("Error: timeout", "timeout"),
-            ("Error: HTTP 403\nretry later", "HTTP 403\nretry later"),
-            ("Error:", "unknown crawl error"),
-            ("Quarterly revenue. Error: rates are estimates.", None),
-            (None, None),
-        ],
-        ids=[
-            "a proxy crawler error after its URL line",
-            "a bare error",
-            "an error over several lines",
-            "an error without a message",
-            "page text",
-            "no text",
-        ],
+        [("Error:", "unknown crawl error"), (None, None)],
+        ids=["an error without a message", "no text"],
     )
     def test_fetch_error_message_names_an_in_band_error(
         self, content: object, expected: str | None

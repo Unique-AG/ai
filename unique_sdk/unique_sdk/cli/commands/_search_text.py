@@ -9,12 +9,14 @@ from typing import Any
 from unique_sdk.cli.commands._search_fit import (
     LEFT_OUT_BODY,
     Pick,
-    QueryFailed,
-    QueryFound,
     SearchResults,
     ShownSource,
     cut_text,
+    failed_line,
     joined,
+    query_banner,
+    search_results,
+    unchanged,
 )
 
 NO_RESULTS = "No results found."
@@ -27,10 +29,6 @@ class Blocks(Enum):
 
     ONE = "one"
     PER_QUERY = "per_query"
-
-
-def unchanged(text: str) -> str:
-    return text
 
 
 def format_source_block(source_number: int, result: Any) -> str:
@@ -54,7 +52,7 @@ def query_header(
     position: int, queries: Sequence[str], label: Callable[[str], str]
 ) -> str:
     return (
-        f"=== query {position}/{len(queries)} ===\n"
+        f"{query_banner(position, len(queries))}\n"
         f"query: {label(queries[position - 1])!r}"
     )
 
@@ -107,13 +105,8 @@ class KbText:
 
     def parts(self, pick: Pick) -> list[str]:
         offsets = self._offsets(pick)
-        cut_query = (
-            None
-            if pick.cut is None
-            else next(index for index, ranks in enumerate(pick.shown) if ranks)
-        )
         bodies = [
-            self._body(index, outcome, pick, offsets, cut_query)
+            self._body(index, outcome, pick, offsets)
             for index, outcome in enumerate(self._outcomes)
         ]
         if self._blocks is Blocks.PER_QUERY:
@@ -126,24 +119,16 @@ class KbText:
 
     def results(self, pick: Pick, text: str) -> SearchResults[ShownSource]:
         offsets = self._offsets(pick)
-        queries: list[QueryFound[ShownSource] | QueryFailed] = []
-        for index, (query, outcome) in enumerate(
-            zip(self._queries, self._outcomes, strict=True)
-        ):
-            if isinstance(outcome, str):
-                queries.append(QueryFailed(query=query, message=outcome))
-                continue
-            queries.append(
-                QueryFound(
-                    query=query,
-                    shown=tuple(
-                        self._shown_source(index, rank, offsets[index] + position)
-                        for position, rank in enumerate(pick.shown[index])
-                    ),
-                    left_out=pick.left_out[index],
-                )
-            )
-        return SearchResults(text=text, queries=tuple(queries))
+        return search_results(
+            text,
+            self._queries,
+            self._outcomes,
+            pick,
+            lambda index: tuple(
+                self._shown_source(index, rank, offsets[index] + position)
+                for position, rank in enumerate(pick.shown[index])
+            ),
+        )
 
     def _offsets(self, pick: Pick) -> list[int]:
         offsets: list[int] = []
@@ -154,11 +139,7 @@ class KbText:
         return offsets
 
     def _summary(self, pick: Pick) -> str:
-        lines = (
-            [f"{self._failed} of {len(self._queries)} queries failed."]
-            if self._failed
-            else []
-        )
+        lines = [failed_line(self._failed, len(self._queries))] if self._failed else []
         note = self._note(pick)
         if note:
             lines.append(note)
@@ -170,7 +151,6 @@ class KbText:
         outcome: list[Any] | str,
         pick: Pick,
         offsets: list[int],
-        cut_query: int | None,
     ) -> list[str]:
         if isinstance(outcome, str):
             return ["ERROR: ", self._label(outcome)]
@@ -184,7 +164,7 @@ class KbText:
                     index,
                     rank,
                     offsets[index] + position,
-                    pick.cut if index == cut_query and not position else None,
+                    pick.cut if index == pick.cut_query and not position else None,
                 )
                 for position, rank in enumerate(ranks)
             ]

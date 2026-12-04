@@ -32,7 +32,6 @@ from unique_sdk.cli.commands._citation_manifest import (
     _rewrite_turn_refs_manifest,
 )
 from unique_sdk.cli.commands._search_fit import (
-    PREVIEW_CHARS,
     FetchPool,
     Measure,
     Occurrence,
@@ -42,9 +41,10 @@ from unique_sdk.cli.commands._search_fit import (
     ShownSource,
     budget_note,
     fitted,
-    preview,
+    previewed,
     round_robin,
     taken,
+    unchanged,
     utf8_size,
     within,
 )
@@ -55,7 +55,6 @@ from unique_sdk.cli.commands._search_text import (
     format_source_block as _format_source_block,
 )
 from unique_sdk.cli.commands._search_text import result_text as _result_text
-from unique_sdk.cli.commands._search_text import unchanged as _unchanged
 from unique_sdk.cli.state import ShellState
 from unique_sdk.cli.workspace import manifest_path as workspace_manifest_path
 
@@ -352,9 +351,9 @@ def _failure(budget: _Budget, text: str) -> SearchFailure:
 def _label(budget: _Budget) -> Callable[[str], str]:
     match budget:
         case _OutputSize():
-            return partial(preview, chars=PREVIEW_CHARS)
+            return previewed
         case _Unbounded() | _EstimatedTokens():
-            return _unchanged
+            return unchanged
 
 
 def _fetch_all(

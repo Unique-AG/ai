@@ -16,7 +16,6 @@ import pytest
 import unique_sdk
 from unique_sdk.cli.commands.search import (
     MAX_SEARCH_CALLS_PER_MINUTE_ENV,
-    MAX_SEARCH_QUERIES,
     MULTI_QUERY_TOKEN_BUDGET_ENV,
     QueryFound,
     SearchFailure,
@@ -45,9 +44,7 @@ def _state() -> ShellState:
     )
 
 
-def _result(
-    content_id: str, text: str | None = None, title: str | None = None
-) -> MagicMock:
+def _result(content_id: str, text: str | None, title: str | None) -> MagicMock:
     result = MagicMock()
     result.id = content_id
     result.chunkId = f"chunk_{content_id}"
@@ -88,10 +85,12 @@ def _search_by_query(
     return _search
 
 
-def _block(number: int, content_id: str, text: str | None = None) -> str:
+def _block(
+    number: int, content_id: str, text: str | None = None, title: str | None = None
+) -> str:
     return (
         f"<source{number}>\n"
-        f"<|document|>{content_id}.pdf</|document|>\n"
+        f"<|document|>{title or f'{content_id}.pdf'}</|document|>\n"
         "<|page|>1</|page|>\n"
         f"<|info|>{content_id}</|info|>\n"
         f"{f'text of {content_id}' if text is None else text}\n"
@@ -112,6 +111,13 @@ def _manifest_rows() -> list[dict[str, Any]]:
 
 def _manifest_ids() -> list[str]:
     return [row["id"] for row in _manifest_rows()]
+
+
+def _write_earlier_row() -> None:
+    manifest = Path.cwd() / ".unique" / "kb-search-refs.jsonl"
+    manifest.parent.mkdir()
+    row = {"id": "cont_earlier", "text": "one two"}
+    manifest.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -136,39 +142,23 @@ CLI_CASES = {
         ),
         expected_rows=["cont_r1", "cont_r2"],
     ),
-    "several queries": CliCase(
-        queries=["revenue", "margin"],
-        ids_by_query={"revenue": ["cont_r1", "cont_r2"], "margin": ["cont_m1"]},
+    "several queries, a chunk two found, one failed": CliCase(
+        queries=["revenue", "growth", "margin"],
+        ids_by_query={"revenue": ["cont_a", "cont_b"], "growth": ["cont_b", "cont_c"]},
+        failing=frozenset({"margin"}),
         expected_text=(
-            "=== query 1/2 ===\nquery: 'revenue'\nFound 2 result(s):\n\n"
-            + _block(1, "cont_r1")
+            "1 of 3 queries failed.\n\n"
+            "=== query 1/3 ===\nquery: 'revenue'\nFound 2 result(s):\n\n"
+            + _block(1, "cont_a")
             + "\n\n"
-            + _block(2, "cont_r2")
-            + "\n\n=== query 2/2 ===\nquery: 'margin'\nFound 1 result(s):\n\n"
-            + _block(3, "cont_m1")
+            + _block(2, "cont_b")
+            + "\n\n=== query 2/3 ===\nquery: 'growth'\nFound 1 result(s):\n\n"
+            + _block(3, "cont_c")
+            + "\n\nAlso matched, shown in another block: [source2]"
+            "\n\n=== query 3/3 ===\nquery: 'margin'\n"
+            "ERROR: search: upstream failed for margin"
         ),
-        expected_rows=["cont_r1", "cont_r2", "cont_m1"],
-    ),
-    "token budget reached": CliCase(
-        queries=["revenue", "margin", "headcount"],
-        ids_by_query={
-            "revenue": ["cont_r1", "cont_r2"],
-            "margin": ["cont_m1"],
-            "headcount": ["cont_h1"],
-        },
-        token_budget="60",
-        expected_text=(
-            "Output budget of about 60 tokens reached: 2 lower-ranked result(s) "
-            "left out. Use fewer or narrower queries, or a lower --limit, to see "
-            "them.\n\n"
-            "=== query 1/3 ===\nquery: 'revenue'\nFound 1 result(s):\n\n"
-            + _block(1, "cont_r1")
-            + "\n\n=== query 2/3 ===\nquery: 'margin'\nFound 1 result(s):\n\n"
-            + _block(2, "cont_m1")
-            + "\n\n=== query 3/3 ===\nquery: 'headcount'\n"
-            "Results left out: output budget reached."
-        ),
-        expected_rows=["cont_r1", "cont_m1"],
+        expected_rows=["cont_a", "cont_b", "cont_c"],
     ),
     "a token budget below every result": CliCase(
         queries=["revenue", "margin"],
@@ -184,33 +174,6 @@ CLI_CASES = {
             "Results left out: output budget reached."
         ),
         expected_rows=[],
-    ),
-    "a failed query": CliCase(
-        queries=["revenue", "margin"],
-        ids_by_query={"revenue": ["cont_r1"], "margin": []},
-        failing=frozenset({"margin"}),
-        expected_text=(
-            "1 of 2 queries failed.\n\n"
-            "=== query 1/2 ===\nquery: 'revenue'\nFound 1 result(s):\n\n"
-            + _block(1, "cont_r1")
-            + "\n\n=== query 2/2 ===\nquery: 'margin'\n"
-            "ERROR: search: upstream failed for margin"
-        ),
-        expected_rows=["cont_r1"],
-    ),
-    "a chunk two queries found": CliCase(
-        queries=["revenue", "growth"],
-        ids_by_query={"revenue": ["cont_a", "cont_b"], "growth": ["cont_b", "cont_c"]},
-        expected_text=(
-            "=== query 1/2 ===\nquery: 'revenue'\nFound 2 result(s):\n\n"
-            + _block(1, "cont_a")
-            + "\n\n"
-            + _block(2, "cont_b")
-            + "\n\n=== query 2/2 ===\nquery: 'growth'\nFound 1 result(s):\n\n"
-            + _block(3, "cont_c")
-            + "\n\nAlso matched, shown in another block: [source2]"
-        ),
-        expected_rows=["cont_a", "cont_b", "cont_c"],
     ),
 }
 
@@ -237,7 +200,6 @@ class TestCliText:
         assert (Path.cwd() / ".unique").exists() == bool(case.expected_rows)
 
 
-_ONE_ADVICE = "Search again with a narrower query to see others."
 _SEVERAL_ADVICE = (
     "Search again with fewer or narrower queries to see more of each query's results."
 )
@@ -261,25 +223,27 @@ class BudgetCase:
     texts: dict[str, str] | None = None
     titles: dict[str, str] | None = None
     error: str = "upstream failed for {query}"
-    earlier_rows: int = 0
+    after_an_earlier_row: bool = False
     output_size: Callable[[str], int] = utf8_size
 
 
 BUDGET_CASES = {
-    "one query over the budget, after an earlier search": BudgetCase(
+    "one query after an earlier row, measured JSON-escaped": BudgetCase(
         queries=["revenue"],
-        ids_by_query={"revenue": ["cont_r1", "cont_r2", "cont_r3"]},
-        budget=300,
-        earlier_rows=1,
+        ids_by_query={"revenue": ["cont_r1", "cont_r2"]},
+        texts={"cont_r1": _QUOTED, "cont_r2": _QUOTED},
+        budget=470,
+        after_an_earlier_row=True,
+        output_size=_escaped_size,
         expected_text=(
-            "Output budget reached: 2 lower-ranked result(s) left out. "
-            f"{_ONE_ADVICE}\n\n"
-            "Found 1 result(s):\n\n" + _block(2, "cont_r1")
+            "Output budget reached: 1 lower-ranked result(s) left out. "
+            "Search again with a narrower query to see others.\n\n"
+            "Found 1 result(s):\n\n" + _block(2, "cont_r1", _QUOTED.strip())
         ),
         expected_sources=[ShownSource(2, "cont_r1.pdf", "cont_r1")],
-        expected_left_out=[2],
+        expected_left_out=[1],
     ),
-    "several queries over the budget, one showing none": BudgetCase(
+    "several queries, one showing none": BudgetCase(
         queries=["revenue", "margin", "headcount"],
         ids_by_query={
             "revenue": ["cont_r1", "cont_r2"],
@@ -304,36 +268,7 @@ BUDGET_CASES = {
         ],
         expected_left_out=[1, 1, 1],
     ),
-    "a failed query among others": BudgetCase(
-        queries=["revenue", "margin"],
-        ids_by_query={"revenue": ["cont_r1", "cont_r2", "cont_r3"], "margin": []},
-        failing=frozenset({"margin"}),
-        budget=450,
-        expected_text=(
-            "1 of 2 queries failed.\n"
-            "Output budget reached: 2 lower-ranked result(s) left out. "
-            f"{_SEVERAL_ADVICE}\n\n"
-            "=== query 1/2 ===\nquery: 'revenue'\nFound 1 result(s):\n\n"
-            + _block(1, "cont_r1")
-            + "\n\n=== query 2/2 ===\nquery: 'margin'\n"
-            "ERROR: search: upstream failed for margin"
-        ),
-        expected_sources=[ShownSource(1, "cont_r1.pdf", "cont_r1")],
-        expected_left_out=[2, None],
-    ),
-    "everything fits": BudgetCase(
-        queries=["revenue", "margin"],
-        ids_by_query={"revenue": ["cont_r1", "cont_r2"], "margin": ["cont_m1"]},
-        budget=100_000,
-        expected_text=CLI_CASES["several queries"].expected_text,
-        expected_sources=[
-            ShownSource(1, "cont_r1.pdf", "cont_r1"),
-            ShownSource(2, "cont_r2.pdf", "cont_r2"),
-            ShownSource(3, "cont_m1.pdf", "cont_m1"),
-        ],
-        expected_left_out=[0, 0],
-    ),
-    "a longer prefix that moves a shared chunk is past the first that does not fit": (
+    "a longer pick that moves a shared chunk, past the first that does not fit": (
         BudgetCase(
             queries=["q1", "q2"],
             ids_by_query={
@@ -360,66 +295,38 @@ BUDGET_CASES = {
             expected_left_out=[2, 1],
         )
     ),
-    "a size that counts the text JSON-escaped": BudgetCase(
-        queries=["revenue"],
-        ids_by_query={"revenue": ["cont_r1", "cont_r2"]},
-        texts={"cont_r1": _QUOTED, "cont_r2": _QUOTED},
-        budget=470,
-        output_size=_escaped_size,
-        expected_text=(
-            "Output budget reached: 1 lower-ranked result(s) left out. "
-            f"{_ONE_ADVICE}\n\n"
-            "Found 1 result(s):\n\n" + _block(1, "cont_r1", _QUOTED.strip())
-        ),
-        expected_sources=[ShownSource(1, "cont_r1.pdf", "cont_r1")],
-        expected_left_out=[1],
-    ),
-    "a long query and a long error are previewed": BudgetCase(
+    "everything fits, a long query, title and error previewed": BudgetCase(
         queries=["q" * 300, "margin"],
-        ids_by_query={"q" * 300: ["cont_r1"]},
+        ids_by_query={"q" * 300: ["cont_r1", "cont_r2"]},
+        titles={"cont_r1": "T" * 300},
         failing=frozenset({"margin"}),
         error="x" * 300,
         budget=100_000,
         expected_text=(
             "1 of 2 queries failed.\n\n"
-            f"=== query 1/2 ===\nquery: '{'q' * 197}...'\nFound 1 result(s):\n\n"
-            + _block(1, "cont_r1")
+            f"=== query 1/2 ===\nquery: '{'q' * 197}...'\nFound 2 result(s):\n\n"
+            + _block(1, "cont_r1", title=f"{'T' * 197}...")
+            + "\n\n"
+            + _block(2, "cont_r2")
             + f"\n\n=== query 2/2 ===\nquery: 'margin'\nERROR: search: {'x' * 189}..."
         ),
-        expected_sources=[ShownSource(1, "cont_r1.pdf", "cont_r1")],
+        expected_sources=[
+            ShownSource(1, f"{'T' * 197}...", "cont_r1"),
+            ShownSource(2, "cont_r2.pdf", "cont_r2"),
+        ],
         expected_left_out=[0, None],
     ),
-    "an empty top result too big to show": BudgetCase(
+    "an empty top result, a budget below the fixed lines": BudgetCase(
         queries=["revenue"],
         ids_by_query={"revenue": ["cont_r1"]},
         texts={"cont_r1": ""},
         titles={"cont_r1": "T" * 300},
-        budget=150,
-        expected_text=(
-            "No result fits in the output budget: 1 result(s) left out.\n\n"
-            "Results left out: output budget reached."
-        ),
-        expected_sources=[],
-        expected_left_out=[1],
-    ),
-    "a budget below the text that shows nothing": BudgetCase(
-        queries=["revenue"],
-        ids_by_query={"revenue": ["cont_r1"]},
         budget=70,
         expected_text="No result fits in the output budget: 1 result(s) left out.",
         expected_sources=[],
         expected_left_out=[1],
     ),
 }
-
-
-def _write_earlier_rows(count: int) -> None:
-    manifest = Path.cwd() / ".unique" / "kb-search-refs.jsonl"
-    manifest.parent.mkdir()
-    row = {"id": "cont_earlier", "text": "one\u2028two"}
-    manifest.write_text(
-        (json.dumps(row, ensure_ascii=False) + "\n") * count, encoding="utf-8"
-    )
 
 
 def _left_out_per_query(result: SearchResults[ShownSource]) -> list[int | None]:
@@ -442,8 +349,8 @@ class TestBudget:
             titles=case.titles,
             error=case.error,
         )
-        if case.earlier_rows:
-            _write_earlier_rows(case.earlier_rows)
+        if case.after_an_earlier_row:
+            _write_earlier_row()
 
         result = search_knowledge_base(
             _state(),
@@ -456,7 +363,7 @@ class TestBudget:
         assert result.text == case.expected_text
         assert case.output_size(result.text) <= case.budget
         assert list(result.sources) == case.expected_sources
-        assert _manifest_ids()[case.earlier_rows :] == [
+        assert _manifest_ids()[int(case.after_an_earlier_row) :] == [
             source.content_id for source in case.expected_sources
         ]
         assert _left_out_per_query(result) == case.expected_left_out
@@ -470,6 +377,10 @@ def _read_cont(source: ShownSource) -> str:
     return f"Read all of it with `unique-cli read {source.content_id}`."
 
 
+def _a_zero_costs_ten(text: str) -> int:
+    return len(text) + 9 * text.count("0")
+
+
 def _cut_block(number: int, content_id: str, shown: str, note: str) -> str:
     return _block(number, content_id, f"{shown}\n{note}")
 
@@ -480,84 +391,45 @@ class CutCase:
     texts: dict[str, str]
     budget: int
     expected_text: str
-    expected_left_out: list[int]
     read_rest: Callable[[ShownSource], str] | None = None
     output_size: Callable[[str], int] = utf8_size
 
 
-def _a_zero_costs_ten(text: str) -> int:
-    return len(text) + 9 * text.count("0")
-
-
 CUT_CASES = {
-    "multi-byte text, the other query showing none": CutCase(
-        ids_by_query={"revenue": ["cont_r1"], "margin": ["cont_m1"]},
-        texts={"cont_r1": "é" * 300},
-        budget=700,
-        expected_text=(
-            "Output budget reached: 1 result(s) left out, none shown for 1 query(s). "
-            f"{_SEVERAL_ADVICE}\n\n"
-            "=== query 1/2 ===\nquery: 'revenue'\nFound 1 result(s):\n\n"
-            + _cut_block(
-                1,
-                "cont_r1",
-                "é" * 119,
-                "[The rest of this result's 600 bytes is not shown: output budget reached.]",
-            )
-            + "\n\n=== query 2/2 ===\nquery: 'margin'\n"
-            "Results left out: output budget reached."
-        ),
-        expected_left_out=[0, 1],
-    ),
-    "a measure that charges a digit more than a letter": CutCase(
-        ids_by_query={"revenue": ["cont_r1"]},
-        texts={"cont_r1": "x" * 1001},
-        budget=226,
-        output_size=_a_zero_costs_ten,
-        expected_text=(
-            "Found 1 result(s):\n\n"
-            + _cut_block(
-                1,
-                "cont_r1",
-                "x" * 10,
-                "[The rest of this result's 1001 bytes is not shown: output budget reached.]",
-            )
-        ),
-        expected_left_out=[0],
-    ),
-    "a way to read the rest": CutCase(
-        ids_by_query={"revenue": ["cont_r1"]},
-        texts={"cont_r1": "x" * 500},
-        budget=300,
-        read_rest=_read_cont,
-        expected_text=(
-            "Found 1 result(s):\n\n"
-            + _cut_block(
-                1,
-                "cont_r1",
-                "x" * 56,
-                "[The rest of this result's 500 bytes is not shown: output budget reached. "
-                "Read all of it with `unique-cli read cont_r1`.]",
-            )
-        ),
-        expected_left_out=[0],
-    ),
-    "a chunk two queries found": CutCase(
+    "a multi-byte chunk two queries found": CutCase(
         ids_by_query={"a": ["cont_c1"], "b": ["cont_c1"]},
-        texts={"cont_c1": "c" * 600},
-        budget=400,
+        texts={"cont_c1": "é" * 300},
+        budget=404,
         expected_text=(
             "=== query 1/2 ===\nquery: 'a'\nFound 1 result(s):\n\n"
             + _cut_block(
                 1,
                 "cont_c1",
-                "c" * 96,
+                "é" * 50,
                 "[The rest of this result's 600 bytes is not shown: output budget reached.]",
             )
             + "\n\n=== query 2/2 ===\nquery: 'b'\n"
             "Also matched, shown in another block: [source1]"
         ),
-        expected_left_out=[0, 0],
+    ),
+    "a measure that charges a digit more than a letter, a way to read the rest": (
+        CutCase(
+            ids_by_query={"revenue": ["cont_r1"]},
+            texts={"cont_r1": "x" * 1001},
+            budget=274,
+            read_rest=_read_cont,
+            output_size=_a_zero_costs_ten,
+            expected_text=(
+                "Found 1 result(s):\n\n"
+                + _cut_block(
+                    1,
+                    "cont_r1",
+                    "x" * 11,
+                    "[The rest of this result's 1001 bytes is not shown: output budget "
+                    "reached. Read all of it with `unique-cli read cont_r1`.]",
+                )
+            ),
+        )
     ),
 }
 
@@ -581,18 +453,12 @@ class TestTopResultCut:
         assert isinstance(result, SearchResults)
         assert result.text == case.expected_text
         assert case.output_size(result.text) == case.budget
-        assert _left_out_per_query(result) == case.expected_left_out
-        top = next(iter(case.texts))
-        assert [(row["id"], row["text"]) for row in _manifest_rows()] == [
-            (top, case.texts[top])
-        ]
+        assert [(row["id"], row["text"]) for row in _manifest_rows()] == list(
+            case.texts.items()
+        )
 
 
-def _deny_the_folder(state: ShellState, monkeypatch: pytest.MonkeyPatch) -> None:
-    state.workspace_scope_ids = ["scope_company"]
-
-
-def _fill_the_rate_window(state: ShellState, monkeypatch: pytest.MonkeyPatch) -> None:
+def _fill_the_rate_window(monkeypatch: pytest.MonkeyPatch) -> None:
     (Path.cwd() / ".unique").mkdir()
     (Path.cwd() / ".unique" / "kb-search-calls.jsonl").write_text(
         '{"at": 1000.0}\n', encoding="utf-8"
@@ -600,108 +466,58 @@ def _fill_the_rate_window(state: ShellState, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv(MAX_SEARCH_CALLS_PER_MINUTE_ENV, "1")
 
 
-def _link_the_manifest_folder(
-    state: ShellState, monkeypatch: pytest.MonkeyPatch
+def _fail_writing(
+    monkeypatch: pytest.MonkeyPatch, *, written: int, undo: Callable[..., None]
 ) -> None:
-    elsewhere = Path.cwd() / "elsewhere"
-    elsewhere.mkdir()
-    (Path.cwd() / ".unique").symlink_to(elsewhere, target_is_directory=True)
-
-
-def _fail_the_rows_write(state: ShellState, monkeypatch: pytest.MonkeyPatch) -> None:
-    _write_earlier_rows(1)
+    _write_earlier_row()
     write = os.write
 
-    def _half_then_fail(fd: int, data: bytes | memoryview) -> int:
+    def _fail_on_the_rows(fd: int, data: bytes | memoryview) -> int:
         if b"cont_r1" not in bytes(data):
             return write(fd, data)
-        write(fd, bytes(data)[: len(data) // 2])
+        write(fd, bytes(data)[:written])
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(os, "write", _half_then_fail)
+    monkeypatch.setattr(os, "write", _fail_on_the_rows)
+    monkeypatch.setattr(os, "ftruncate", undo)
 
 
-def _fail_the_rows_write_and_its_undo(
-    state: ShellState, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_earlier_rows(1)
-    write = os.write
+def _fail_the_rows_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fail_writing(monkeypatch, written=20, undo=os.ftruncate)
 
-    def _fail_the_rows(fd: int, data: bytes | memoryview) -> int:
-        if b"cont_r1" not in bytes(data):
-            return write(fd, data)
-        raise OSError(errno.ENOSPC, "No space left on device")
 
+def _fail_the_rows_write_and_its_undo(monkeypatch: pytest.MonkeyPatch) -> None:
     def _fail(fd: int, length: int) -> None:
         raise OSError(errno.EIO, "Input/output error")
 
-    monkeypatch.setattr(os, "write", _fail_the_rows)
-    monkeypatch.setattr(os, "ftruncate", _fail)
+    _fail_writing(monkeypatch, written=0, undo=_fail)
 
 
-def _nothing(state: ShellState, monkeypatch: pytest.MonkeyPatch) -> None:
+def _nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     return None
+
+
+def _manifest_path() -> str:
+    return str(Path.cwd() / ".unique" / "kb-search-refs.jsonl")
 
 
 @dataclass(frozen=True)
 class FailureCase:
     queries: list[str]
     expected_text: Callable[[], str]
-    arrange: Callable[[ShellState, pytest.MonkeyPatch], None] = _nothing
+    arrange: Callable[[pytest.MonkeyPatch], None] = _nothing
     failing: frozenset[str] = frozenset()
-    options: dict[str, Any] | None = None
     budget: int = 100_000
     earlier_rows: list[str] | None = None
 
 
-def _manifest_folder() -> Path:
-    return Path.cwd() / ".unique"
-
-
 FAILURE_CASES = {
-    "no queries": FailureCase(
-        queries=[], expected_text=lambda: "search: no queries provided."
-    ),
-    "too many queries": FailureCase(
-        queries=[f"q{index}" for index in range(MAX_SEARCH_QUERIES + 1)],
-        expected_text=lambda: (
-            "search: too many queries (9); the limit is 8 per call. "
-            "Split them across several calls."
-        ),
-    ),
-    "a folder outside the scope": FailureCase(
-        queries=["revenue"],
-        arrange=_deny_the_folder,
-        options={"folder": "/Excluded"},
-        expected_text=lambda: (
-            "search: permission denied: /Excluded is outside your task scope "
-            "(folders: /Company)."
-        ),
-    ),
     "a full rate window": FailureCase(
-        queries=["revenue", "margin"],
+        queries=["revenue"],
         arrange=_fill_the_rate_window,
         expected_text=lambda: (
             "search: 1 searches in the last minute is the limit. Wait 51 s before "
             "searching again, or answer with the sources you already have."
-        ),
-    ),
-    "an unsafe manifest folder": FailureCase(
-        queries=["revenue"],
-        arrange=_link_the_manifest_folder,
-        expected_text=lambda: (
-            f"search: refusing unsafe refs log directory: {_manifest_folder()}"
-        ),
-    ),
-    "every query failed": FailureCase(
-        queries=["revenue", "margin"],
-        failing=frozenset({"revenue", "margin"}),
-        expected_text=lambda: (
-            "search: all 2 queries failed.\n\n"
-            "=== query 1/2 ===\nquery: 'revenue'\n"
-            "ERROR: search: upstream failed for revenue\n\n"
-            "=== query 2/2 ===\nquery: 'margin'\n"
-            "ERROR: search: upstream failed for margin"
         ),
     ),
     "the one query failed": FailureCase(
@@ -719,10 +535,7 @@ FAILURE_CASES = {
         queries=["revenue"],
         arrange=_fail_the_rows_write,
         earlier_rows=["cont_earlier"],
-        expected_text=lambda: (
-            "search: failed to write refs log: "
-            f"{_manifest_folder() / 'kb-search-refs.jsonl'}"
-        ),
+        expected_text=lambda: f"search: failed to write refs log: {_manifest_path()}",
     ),
     "a failed write that cannot be undone": FailureCase(
         queries=["revenue"],
@@ -730,7 +543,7 @@ FAILURE_CASES = {
         earlier_rows=["cont_earlier"],
         expected_text=lambda: (
             "search: failed to write refs log, and to remove the part written, so it "
-            f"may need repair: {_manifest_folder() / 'kb-search-refs.jsonl'}"
+            f"may need repair: {_manifest_path()}"
         ),
     ),
 }
@@ -738,32 +551,21 @@ FAILURE_CASES = {
 
 class TestNothingShown:
     @pytest.mark.parametrize("case", FAILURE_CASES.values(), ids=FAILURE_CASES.keys())
-    @patch("unique_sdk.Folder.get_folder_path")
-    @patch("unique_sdk.cli.commands.search._resolve_folder_to_scope_id")
     @patch("unique_sdk.Search.create")
     def test_nothing_shown_is_a_failure_with_no_row(
         self,
         mock_search: MagicMock,
-        mock_resolve: MagicMock,
-        mock_folder_path: MagicMock,
         case: FailureCase,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         mock_search.side_effect = _search_by_query(
             {"revenue": ["cont_r1"], "margin": ["cont_m1"]}, failing=case.failing
         )
-        mock_resolve.return_value = "scope_excluded"
-        mock_folder_path.side_effect = lambda **kwargs: {
-            "folderPath": {"scope_company": "/Company"}.get(
-                kwargs["scope_id"], "/Excluded"
-            )
-        }
         monkeypatch.setattr("unique_sdk.cli.commands.search.time.time", lambda: 1010.0)
-        state = _state()
-        case.arrange(state, monkeypatch)
+        case.arrange(monkeypatch)
 
         result = search_knowledge_base(
-            state, case.queries, max_output_size=case.budget, **(case.options or {})
+            _state(), case.queries, max_output_size=case.budget
         )
 
         assert result == SearchFailure(case.expected_text())

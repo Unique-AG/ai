@@ -12,13 +12,14 @@ from unique_sdk.cli.commands._search_fit import (
     PREVIEW_CHARS,
     URL_CHARS,
     Pick,
-    QueryFailed,
-    QueryFound,
     SearchResults,
     ShownWebSource,
     cut_text,
+    failed_line,
     joined,
     preview,
+    query_banner,
+    search_results,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -91,10 +92,10 @@ def format_many_search_results(
             if isinstance(outcome, str)
             else format_search_results(outcome)
         )
-        blocks.append(f"{_query_header(position, len(queries))}\n{body}")
+        blocks.append(f"{query_banner(position, len(queries))}\n{body}")
     failed = sum(isinstance(outcome, str) for outcome in outcomes)
     if failed:
-        blocks.append(_failed_line(failed, len(queries)))
+        blocks.append(failed_line(failed, len(queries)))
     return "\n\n".join(blocks)
 
 
@@ -177,11 +178,6 @@ class WebText:
 
     def parts(self, pick: Pick) -> list[str]:
         numbers = self._numbers(pick)
-        cut_query = (
-            None
-            if pick.cut is None
-            else next(index for index, ranks in enumerate(pick.shown) if ranks)
-        )
         single = len(self._queries) == 1
         blocks: list[list[str]] = []
         for index, (query, outcome) in enumerate(
@@ -190,19 +186,17 @@ class WebText:
             body = (
                 [_failed_body(self._label(query), self._label(outcome))]
                 if isinstance(outcome, str)
-                else self._query_parts(index, outcome, pick, numbers[index], cut_query)
+                else self._query_parts(index, outcome, pick, numbers[index])
             )
             blocks.append(
                 body
                 if single
-                else [_query_header(index + 1, len(self._queries)), "\n", *body]
+                else [query_banner(index + 1, len(self._queries)), "\n", *body]
             )
         lead = [
             [paragraph] for paragraph in (self._notice, self._note(pick)) if paragraph
         ]
-        tail = (
-            [[_failed_line(self._failed, len(self._queries))]] if self._failed else []
-        )
+        tail = [[failed_line(self._failed, len(self._queries))]] if self._failed else []
         return joined("\n\n", [*lead, *blocks, *tail])
 
     def numbered(self, *, known: Mapping[str, int], next_number: int) -> WebText:
@@ -223,30 +217,20 @@ class WebText:
 
     def results(self, pick: Pick, text: str) -> SearchResults[ShownWebSource]:
         numbers = self._numbers(pick)
-        queries: list[QueryFound[ShownWebSource] | QueryFailed] = []
-        for index, (query, outcome) in enumerate(
-            zip(self._queries, self._outcomes, strict=True)
-        ):
-            if isinstance(outcome, str):
-                queries.append(QueryFailed(query=query, message=outcome))
-                continue
-            queries.append(
-                QueryFound(
-                    query=query,
-                    shown=tuple(
-                        ShownWebSource(
-                            number=number,
-                            title=self._title(outcome.hits[rank]),
-                            url=outcome.hits[rank].url,
-                        )
-                        for rank, number in zip(
-                            pick.shown[index], numbers[index], strict=True
-                        )
-                    ),
-                    left_out=pick.left_out[index],
+        return search_results(
+            text,
+            self._queries,
+            self._outcomes,
+            pick,
+            lambda index: tuple(
+                ShownWebSource(
+                    number=number,
+                    title=self._title(self._hits[index][rank]),
+                    url=self._hits[index][rank].url,
                 )
-            )
-        return SearchResults(text=text, queries=tuple(queries))
+                for rank, number in zip(pick.shown[index], numbers[index], strict=True)
+            ),
+        )
 
     def shown(self, pick: Pick) -> list[tuple[WebHit, int]]:
         """Each hit ``pick`` shows, in text order, with its number."""
@@ -281,7 +265,6 @@ class WebText:
         outcome: WebQuery,
         pick: Pick,
         numbers: list[int],
-        cut_query: int | None,
     ) -> list[str]:
         engine, query = self._label(outcome.engine), self._label(outcome.query)
         if not outcome.hits:
@@ -293,7 +276,7 @@ class WebText:
             self._hit_parts(
                 outcome.hits[rank],
                 number,
-                pick.cut if index == cut_query and not position else None,
+                pick.cut if index == pick.cut_query and not position else None,
             )
             for position, (rank, number) in enumerate(zip(ranks, numbers, strict=True))
         ]
@@ -332,16 +315,8 @@ def all_failed_text(
     )
 
 
-def _query_header(position: int, count: int) -> str:
-    return f"=== query {position}/{count} ==="
-
-
 def _failed_body(query: str, error: str) -> str:
     return f"query: {query!r}\nERROR: {error}"
-
-
-def _failed_line(failed: int, count: int) -> str:
-    return f"{failed} of {count} queries failed."
 
 
 def _no_results(engine: str, query: str) -> str:

@@ -48,9 +48,10 @@ from unique_sdk.cli.commands._search_fit import (
     ShownWebSource,
     budget_note,
     fitted,
-    preview,
+    previewed,
     round_robin,
     taken,
+    unchanged,
     utf8_size,
     within,
 )
@@ -828,7 +829,7 @@ def _render_many_searches(
 
     failures = [outcome for outcome in outcomes if isinstance(outcome, str)]
     if len(failures) == len(queries):
-        return all_failed_text(WEB_SEARCH_ERROR_PREFIX, queries, failures, _unchanged)
+        return all_failed_text(WEB_SEARCH_ERROR_PREFIX, queries, failures, unchanged)
     if output_json:
         return _format_many_search_results_json(queries, outcomes)
     return format_many_search_results(queries, outcomes)
@@ -842,10 +843,6 @@ def _fetch_payloads(
         queries,
         concurrency=SEARCH_CONCURRENCY,
     )
-
-
-def _unchanged(text: str) -> str:
-    return text
 
 
 def _with_user_approved_notice(output: str, *, output_json: bool) -> str:
@@ -1066,7 +1063,7 @@ def search_web(
             f"snippet_chars must leave room for a character before {ELLIPSIS!r}, got {snippet_chars}"
         )
     measure = Measure(output_size)
-    label = partial(preview, chars=PREVIEW_CHARS)
+    label = previewed
 
     def failure(text: str) -> SearchFailure:
         return SearchFailure(within(text, max_size=max_output_size, measure=measure))

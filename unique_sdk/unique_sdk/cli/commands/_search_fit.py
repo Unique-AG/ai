@@ -118,6 +118,13 @@ class Pick:
     left_out: tuple[int, ...]
     cut: str | None = None
 
+    @property
+    def cut_query(self) -> int | None:
+        """The query whose block shows the cut result: the first that shows any."""
+        if self.cut is None:
+            return None
+        return next(index for index, ranks in enumerate(self.shown) if ranks)
+
 
 def round_robin(keys: Sequence[Sequence[Hashable]]) -> tuple[Occurrence, ...]:
     """Every query's best result, then every query's second, and so on."""
@@ -251,6 +258,46 @@ def budget_note(pick: Pick, *, several: bool) -> str | None:
 def preview(text: str, chars: int) -> str:
     """``text`` when it has at most ``chars`` characters; else its start and ``...`` in ``chars``."""
     return text if len(text) <= chars else text[: chars - len(ELLIPSIS)] + ELLIPSIS
+
+
+def previewed(text: str) -> str:
+    """``text`` as a budgeted text echoes it: previewed to ``PREVIEW_CHARS``."""
+    return preview(text, PREVIEW_CHARS)
+
+
+def unchanged(text: str) -> str:
+    return text
+
+
+def query_banner(position: int, count: int) -> str:
+    return f"=== query {position}/{count} ==="
+
+
+def failed_line(failed: int, count: int) -> str:
+    return f"{failed} of {count} queries failed."
+
+
+def search_results(
+    text: str,
+    queries: Sequence[str],
+    outcomes: Sequence[object],
+    pick: Pick,
+    shown: Callable[[int], tuple[SourceT, ...]],
+) -> SearchResults[SourceT]:
+    """``text`` with, per query, the sources ``shown(query_index)`` gives, or its error when it failed."""
+    return SearchResults(
+        text=text,
+        queries=tuple(
+            QueryFailed(query=query, message=outcome)
+            if isinstance(outcome, str)
+            else QueryFound(
+                query=query, shown=shown(index), left_out=pick.left_out[index]
+            )
+            for index, (query, outcome) in enumerate(
+                zip(queries, outcomes, strict=True)
+            )
+        ),
+    )
 
 
 def joined(separator: str, pieces: Sequence[Sequence[str]]) -> list[str]:

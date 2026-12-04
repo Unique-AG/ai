@@ -293,28 +293,36 @@ BUDGET_CASES = {
         ),
         expected_rows=[(1, "a1")],
     ),
-    "a 2,000-character snippet shown whole": BudgetCase(
-        queries=["revenue"],
-        hits_by_query={"revenue": [_hit("a1", snippet="s" * 2_000)]},
-        options={"snippet_chars": 2_000},
-        max_output_size=2091,
-        expected=SearchResults(
-            text=(
-                "engine: Google    query: 'revenue'\n"
-                "Found 1 result(s):\n\n"
-                "  1. T a1 [websource1]\n"
-                "     a1\n"
-                f"     {'s' * 2_000}"
-            ),
-            queries=(
-                QueryFound(
-                    query="revenue",
-                    shown=(ShownWebSource(number=1, title="T a1", url="a1"),),
-                    left_out=0,
+    "a long query, title and URL previewed, a 2,000-character snippet whole": (
+        BudgetCase(
+            queries=["q" * 250],
+            hits_by_query={
+                "q" * 250: [_hit("u" * 2_100, title="T" * 300, snippet="s" * 2_000)]
+            },
+            options={"snippet_chars": 2_000},
+            max_output_size=4_526,
+            expected=SearchResults(
+                text=(
+                    f"engine: Google    query: '{'q' * 197}...'\n"
+                    "Found 1 result(s):\n\n"
+                    f"  1. {'T' * 197}... [websource1]\n"
+                    f"     {'u' * 2_045}...\n"
+                    f"     {'s' * 2_000}"
+                ),
+                queries=(
+                    QueryFound(
+                        query="q" * 250,
+                        shown=(
+                            ShownWebSource(
+                                number=1, title=f"{'T' * 197}...", url="u" * 2_100
+                            ),
+                        ),
+                        left_out=0,
+                    ),
                 ),
             ),
-        ),
-        expected_rows=[(1, "a1")],
+            expected_rows=[(1, "u" * 2_100)],
+        )
     ),
     "no result fits": BudgetCase(
         queries=["revenue"],
@@ -325,32 +333,6 @@ BUDGET_CASES = {
             queries=(QueryFound(query="revenue", shown=(), left_out=1),),
         ),
         expected_rows=[],
-    ),
-    "a long query, title and URL previewed": BudgetCase(
-        queries=["q" * 250],
-        hits_by_query={"q" * 250: [_hit("u" * 2_100, title="T" * 300, snippet="S")]},
-        max_output_size=10_000,
-        expected=SearchResults(
-            text=(
-                f"engine: Google    query: '{'q' * 197}...'\n"
-                "Found 1 result(s):\n\n"
-                f"  1. {'T' * 197}... [websource1]\n"
-                f"     {'u' * 2_045}...\n"
-                "     S"
-            ),
-            queries=(
-                QueryFound(
-                    query="q" * 250,
-                    shown=(
-                        ShownWebSource(
-                            number=1, title=f"{'T' * 197}...", url="u" * 2_100
-                        ),
-                    ),
-                    left_out=0,
-                ),
-            ),
-        ),
-        expected_rows=[(1, "u" * 2_100)],
     ),
     "every query failed over budget": BudgetCase(
         queries=["revenue", "margin"],
