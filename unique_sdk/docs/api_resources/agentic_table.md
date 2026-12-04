@@ -173,6 +173,8 @@ Work with intelligent tables that support:
 
     Get the current processing state of a sheet.
 
+    This returns `state` only. A row rerun can leave `state` as `IDLE` while it runs, and only `processingRows` shows it; use `get_sheet_data(includeCells=False)` to read both.
+
     **Parameters:**
 
     - `tableId` (str, required) - Table/sheet ID
@@ -756,8 +758,21 @@ These mirror the public magic-table REST contract (`2023-12-06` / `node-chat`).
     - `magicTableRowCount` (int, optional) - Total row count when requested with `includeRowCount=true`
     - `magicTableCells` (List[AgenticTableCell], optional) - Cells when `includeCells=true`
     - `magicTableSheetMetadata` (List[[`MagicTableMetadataEntry`](#magictablemetadataentry)], optional) - When `includeSheetMetadata=true`
+    - `processingRows` (List[[`AgenticTableProcessingRow`](#agentictableprocessingrow)], optional) - Rows that live row reruns are processing. A row rerun can leave `state` as `IDLE` while this list is not empty, so treat the sheet as busy while `state` is `PROCESSING` or this list is not empty. Omitted by older backends.
 
     **Returned by:** `AgenticTable.get_sheet_data()`
+
+#### AgenticTableProcessingRow {#agentictableprocessingrow}
+
+??? note "The `AgenticTableProcessingRow` object is a row a live row rerun is processing"
+
+    **Fields:**
+
+    - `rowOrder` (int) - The row's current row order
+    - `runId` (str) - The run that holds the row
+    - `action` (str) - The worker action that claimed the row, e.g. `RerunRow`
+
+    **Returned by:** `processingRows` on [`AgenticTableSheet`](#agentictablesheet)
 
 #### AgenticTableSheetState {#agentictablesheetstate}
 
@@ -766,7 +781,7 @@ These mirror the public magic-table REST contract (`2023-12-06` / `node-chat`).
     **Values:**
 
     - `PROCESSING` - Sheet is currently being processed
-    - `IDLE` - Sheet is idle/ready
+    - `IDLE` - No whole-sheet run is going. A row rerun can still be running: check `processingRows` on [`AgenticTableSheet`](#agentictablesheet)
     - `STOPPED_BY_USER` - Processing stopped by user
 
     **Returned by:** `AgenticTable.get_sheet_state()`

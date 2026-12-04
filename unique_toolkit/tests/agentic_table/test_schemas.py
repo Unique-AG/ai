@@ -874,3 +874,28 @@ class TestMagicTableSheetUserAbortedAt:
             _minimal_sheet_payload(userAbortedAt="2026-09-07T12:00:00.000Z")
         )
         assert sheet.user_aborted_at == datetime(2026, 9, 7, 12, 0, tzinfo=timezone.utc)
+
+
+class TestMagicTableSheetProcessingRows:
+    """Parse ``processingRows`` from the public GET sheet payload (UN-30867)."""
+
+    @pytest.mark.ai
+    def test_magic_table_sheet__defaults_processing_rows_to_empty__when_payload_lacks_field(
+        self,
+    ):
+        """A payload from an older backend without processingRows reads as no row rerun."""
+        sheet = MagicTableSheet.model_validate(_minimal_sheet_payload())
+        assert sheet.processing_rows == []
+
+    @pytest.mark.ai
+    def test_magic_table_sheet__parses_processing_rows__from_payload(self):
+        """processingRows entries map to processing_rows with all three fields."""
+        sheet = MagicTableSheet.model_validate(
+            _minimal_sheet_payload(
+                processingRows=[{"rowOrder": 3, "runId": "run_1", "action": "RerunRow"}]
+            )
+        )
+        assert len(sheet.processing_rows) == 1
+        assert sheet.processing_rows[0].row_order == 3
+        assert sheet.processing_rows[0].run_id == "run_1"
+        assert sheet.processing_rows[0].action == "RerunRow"

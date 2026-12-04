@@ -110,7 +110,7 @@ class LockedAgenticTableError(Exception):
 
 
 class AgenticTableRunNotStartedError(TimeoutError):
-    """Raised by ``wait_for_run`` when the sheet never left IDLE within the start timeout."""
+    """Raised by ``wait_for_run`` when the sheet never became busy within the start timeout."""
 
 
 class AgenticTableRunTimeoutError(TimeoutError):
@@ -779,7 +779,7 @@ class AgenticTableService:
         is delta-based and will not re-answer a row that already exists.
 
         Asynchronous, like the whole-sheet run: this triggers it and returns.
-        Follow with ``wait_for_run`` to block until the sheet leaves PROCESSING.
+        Follow with ``wait_for_run`` to block until the rerun finishes.
 
         Args:
             row_order: Row position in the sheet's own numbering, where row 0 is
@@ -1037,45 +1037,45 @@ class AgenticTableService:
         completion_timeout: float = 3600.0,
         poll_interval: float = 5.0,
     ) -> AgenticTableSheetState:
-        """Wait for an agent run to start and complete, by polling the sheet state.
+        """Wait for an agent run to start and complete, by polling the sheet.
+
+        Busy means state PROCESSING or a non-empty ``processingRows`` (a row
+        rerun leaves the state IDLE).
 
         Two-phase poll:
-        1. Wait until the sheet enters PROCESSING (the agent picked up the trigger).
+        1. Wait until the sheet is busy (the agent picked up the trigger).
            Terminal state left over from an earlier run is not treated as a new
-           run. If PROCESSING is never observed within ``start_timeout``, raise
+           run. If the sheet is never busy within ``start_timeout``, raise
            ``AgenticTableRunNotStartedError`` — most likely the trigger did not
            start a run (e.g. no new questions were imported).
-        2. Wait until the sheet returns to IDLE or STOPPED_BY_USER (the run
-           finished), up to ``completion_timeout``.
+        2. Wait until the sheet is no longer busy, up to ``completion_timeout``.
 
-        Because the API exposes only the current state, a complete
-        PROCESSING-to-IDLE transition between two polls cannot be observed.
-        Keep ``poll_interval`` shorter than the expected minimum run duration.
+        Because the API exposes only the current state, a run that starts and
+        finishes between two polls cannot be observed. Keep ``poll_interval``
+        shorter than the expected minimum run duration. The check is
+        sheet-wide, so it also reacts to other callers' runs on the sheet.
 
         Args:
             start_timeout: Max seconds to wait for the run to start (phase 1).
             completion_timeout: Max seconds to wait for the run to finish (phase 2).
-            poll_interval: Seconds between state polls.
+            poll_interval: Seconds between polls.
 
         Returns:
-            AgenticTableSheetState: The terminal state (IDLE or STOPPED_BY_USER).
+            AgenticTableSheetState: The sheet state once it is no longer busy
+            (IDLE or STOPPED_BY_USER).
 
         Raises:
-            AgenticTableRunNotStartedError: The sheet never entered PROCESSING in phase 1.
+            AgenticTableRunNotStartedError: The sheet never became busy in phase 1.
             AgenticTableRunTimeoutError: The run did not finish within ``completion_timeout``.
         """
         deadline = time.monotonic() + start_timeout
         while True:
-            state = await AgenticTable.get_sheet_state(
-                user_id=self._user_id,
-                company_id=self._company_id,
-                tableId=self.table_id,
-            )
-            if state == AgenticTableSheetState.PROCESSING:
+            state, busy = await self._read_run_status()
+            if busy:
                 break
             if time.monotonic() >= deadline:
                 raise AgenticTableRunNotStartedError(
-                    f"Sheet {self.table_id} never entered PROCESSING within {start_timeout}s. "
+                    f"Sheet {self.table_id} never started a run within {start_timeout}s. "
                     "Did the trigger start a run (e.g. were new questions imported)?"
                 )
             await asyncio.sleep(poll_interval)
@@ -1083,20 +1083,29 @@ class AgenticTableService:
         self.logger.debug("Sheet %s run started (state=%s)", self.table_id, state)
 
         deadline = time.monotonic() + completion_timeout
-        while state == AgenticTableSheetState.PROCESSING:
+        while busy:
             if time.monotonic() >= deadline:
                 raise AgenticTableRunTimeoutError(
-                    f"Sheet {self.table_id} still PROCESSING after {completion_timeout}s."
+                    f"Sheet {self.table_id} still busy after {completion_timeout}s."
                 )
             await asyncio.sleep(poll_interval)
-            state = await AgenticTable.get_sheet_state(
-                user_id=self._user_id,
-                company_id=self._company_id,
-                tableId=self.table_id,
-            )
+            state, busy = await self._read_run_status()
 
         self.logger.debug("Sheet %s run finished (state=%s)", self.table_id, state)
         return state
+
+    async def _read_run_status(self) -> tuple[AgenticTableSheetState, bool]:
+        sheet = await AgenticTable.get_sheet_data(
+            user_id=self._user_id,
+            company_id=self._company_id,
+            tableId=self.table_id,
+            includeCells=False,
+        )
+        state = sheet["state"]
+        busy = state == AgenticTableSheetState.PROCESSING or bool(
+            sheet.get("processingRows")
+        )
+        return state, busy
 
     async def wait_for_artifacts(
         self,
