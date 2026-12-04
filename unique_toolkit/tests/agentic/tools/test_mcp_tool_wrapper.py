@@ -2494,3 +2494,21 @@ class TestMCPToolWrapperStructuredContent:
         items = mcp_tool_wrapper._extract_content_items(result)
 
         assert items == [{"type": "text", "text": json.dumps(_STRUCTURED_EMAILS)}]
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__succeeds_when_a_text_block_is_too_deep_to_compare_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        nested = "[" * 100_000 + "]" * 100_000
+        result = {
+            "content": [{"type": "text", "text": nested}],
+            "structuredContent": _STRUCTURED_EMAILS,
+        }
+
+        response = await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert response.error_message == ""
+        assert json.dumps(_STRUCTURED_EMAILS) in response.content

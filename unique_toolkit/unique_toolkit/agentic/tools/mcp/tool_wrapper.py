@@ -672,12 +672,20 @@ def _structured_content(result: dict[str, Any]) -> Any:
 
 def _has_text_copy(content_items: list[Any], structured: Any) -> bool:
     """Whether a text block already carries ``structured``, compared as parsed
-    JSON so a pretty-printed or prefixed copy is not added a second time."""
+    JSON so a pretty-printed or prefixed copy is not added a second time.
+    A block that cannot be parsed, such as deeply nested JSON that raises
+    ``RecursionError``, is not a copy."""
     for item in content_items:
         if not isinstance(item, dict) or item.get("type") != "text":
             continue
         text = str(item.get("text") or "")
-        if text.strip() and loads_embedded_json(text) == structured:
+        if not text.strip():
+            continue
+        try:
+            parsed = loads_embedded_json(text)
+        except (RecursionError, ValueError, TypeError):
+            continue
+        if parsed == structured:
             return True
     return False
 
