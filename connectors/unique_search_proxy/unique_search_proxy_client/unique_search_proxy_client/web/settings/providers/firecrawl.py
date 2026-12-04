@@ -50,7 +50,7 @@ class _FirecrawlCredentials(ProviderCredentials):
             "page. The mode must be enabled for the Firecrawl team, otherwise "
             "every call fails. `none` sends nothing. A search or crawler "
             "configuration can raise the mode for its own calls but never "
-            "lower it."
+            "lower it. Firecrawl prices as of 4 December 2026."
         ),
     )
 

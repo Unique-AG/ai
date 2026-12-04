@@ -168,6 +168,7 @@ class FirecrawlConfig(BaseCrawlerConfig[CrawlerType.FIRECRAWL]):
             "about 1 Firecrawl credit. The default of 20 is about what fits "
             "the default page length limit of 10,000 tokens, so more pages "
             "would be paid for and then cut. `10000` is Firecrawl's maximum."
+            " Firecrawl prices as of 4 December 2026."
         ),
     )
     country: CountryOrNone = Field(
@@ -196,6 +197,7 @@ class FirecrawlConfig(BaseCrawlerConfig[CrawlerType.FIRECRAWL]):
             "deployed without it. It can never turn off what the deployment "
             "sets. Costs 1 extra Firecrawl credit per page. Firecrawl must "
             "have enabled it for the account, otherwise every read fails."
+            " Firecrawl prices as of 4 December 2026."
         ),
     )
 

@@ -35,7 +35,7 @@ class FirecrawlSearchRequest:
             'firecrawl'.
         fetch_size (int | Unset): Number of results per search, web and news together. Firecrawl bills every started
             block of 10 results: 2 credits, or 10 credits with end-to-end zero data retention (`zdr`). So 11 results cost
-            twice as much as 10. Default: 10.
+            twice as much as 10. Firecrawl prices as of 4 December 2026. Default: 10.
         timeout (int | Unset): Request timeout in seconds Default: 30.
         sources (FirecrawlSearchRequestSources | Unset): Web searches regular web pages, News searches news articles.
             Web and news searches both: each source returns the full result count, so up to twice the results and the cost.
@@ -47,8 +47,8 @@ class FirecrawlSearchRequest:
         sort_by_date (bool | Unset): Return the newest web results first instead of the best matches. Default: False.
         zero_data_retention (FirecrawlSearchRequestZeroDataRetention | Unset): Raise zero data retention for this
             configuration above what the Search Proxy is deployed with. It can never lower it. `anon` costs 2 credits per 10
-            results, `zdr` 10. Firecrawl must have enabled the mode for the account, otherwise every search fails. Default:
-            FirecrawlSearchRequestZeroDataRetention.DEPLOYMENT.
+            results, `zdr` 10. Firecrawl must have enabled the mode for the account, otherwise every search fails. Firecrawl
+            prices as of 4 December 2026. Default: FirecrawlSearchRequestZeroDataRetention.DEPLOYMENT.
         exclude_domains (list[str] | None | Unset): Never return results from these hostnames, for example
             `example.com`. Not exposed to the model.
         time_filter (FirecrawlSearchRequestTimeFilterType0 | None | Unset): Only return web results from the past hour
@@ -61,7 +61,7 @@ class FirecrawlSearchRequest:
             Excluded domains are removed from this list.
         category (FirecrawlSearchRequestCategoryType0 | None | Unset): Only return one kind of web result: `research`
             (academic and research sites), `pdf` (PDF documents), `gov` (government publications, which cost no search
-            credits) or `developer` (developer sites).
+            credits) or `developer` (developer sites). Firecrawl prices as of 4 December 2026.
     """
 
     query: str

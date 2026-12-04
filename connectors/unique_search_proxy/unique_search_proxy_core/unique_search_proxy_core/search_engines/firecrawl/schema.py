@@ -119,7 +119,7 @@ class FirecrawlSearchConfig(
             "Number of results per search, web and news together. Firecrawl "
             "bills every started block of 10 results: 2 credits, or 10 credits "
             "with end-to-end zero data retention (`zdr`). So 11 results cost "
-            "twice as much as 10."
+            "twice as much as 10. Firecrawl prices as of 4 December 2026."
         ),
     )
     sources: Annotated[
@@ -176,6 +176,7 @@ class FirecrawlSearchConfig(
             "Search Proxy is deployed with. It can never lower it. `anon` "
             "costs 2 credits per 10 results, `zdr` 10. Firecrawl must have "
             "enabled the mode for the account, otherwise every search fails."
+            " Firecrawl prices as of 4 December 2026."
         ),
     )
     exclude_domains: Annotated[list[str], NoneToDefault] = Field(
@@ -229,7 +230,7 @@ class FirecrawlSearchConfig(
             "Only return one kind of web result: `research` (academic and "
             "research sites), `pdf` (PDF documents), `gov` (government "
             "publications, which cost no search credits) or `developer` "
-            "(developer sites)."
+            "(developer sites). Firecrawl prices as of 4 December 2026."
         ),
     )
 

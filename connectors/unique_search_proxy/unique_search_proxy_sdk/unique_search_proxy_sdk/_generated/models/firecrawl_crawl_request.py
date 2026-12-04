@@ -57,14 +57,15 @@ class FirecrawlCrawlRequest:
             and stores nothing. Default: True.
         max_pdf_pages (int | Unset): Read at most this many pages of each PDF. Each PDF page costs about 1 Firecrawl
             credit. The default of 20 is about what fits the default page length limit of 10,000 tokens, so more pages would
-            be paid for and then cut. `10000` is Firecrawl's maximum. Default: 20.
+            be paid for and then cut. `10000` is Firecrawl's maximum. Firecrawl prices as of 4 December 2026. Default: 20.
         country (None | str | Unset): ISO 3166-1 alpha-2 country code the pages are read from, for example `CH`.
             Firecrawl uses a proxy and the language and time zone of that country.
         languages (list[str] | None | Unset): Preferred languages for the pages, most wanted first, for example `de-CH`.
             Sent together with the country; without one Firecrawl's default country `US` is used.
         zero_data_retention (bool | Unset): Read pages with zero data retention even when the Search Proxy is deployed
             without it. It can never turn off what the deployment sets. Costs 1 extra Firecrawl credit per page. Firecrawl
-            must have enabled it for the account, otherwise every read fails. Default: False.
+            must have enabled it for the account, otherwise every read fails. Firecrawl prices as of 4 December 2026.
+            Default: False.
     """
 
     urls: list[str]

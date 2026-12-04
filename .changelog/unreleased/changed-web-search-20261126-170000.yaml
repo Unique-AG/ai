@@ -1,4 +1,4 @@
-component: Connectors
+component: Web Search
 kind: Changed
 body: >-
   The Firecrawl crawler on Search Proxy accepts cached pages at most 10 minutes

@@ -1,4 +1,4 @@
-component: Connectors
+component: Web Search
 kind: Fixed
 body: >-
   The Firecrawl crawler on Search Proxy no longer returns a page's text under

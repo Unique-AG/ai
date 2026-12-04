@@ -1,4 +1,4 @@
-component: Connectors
+component: Web Search
 kind: Added
 body: >-
   Search Proxy can use Firecrawl as a search engine (`engine: firecrawl`). A

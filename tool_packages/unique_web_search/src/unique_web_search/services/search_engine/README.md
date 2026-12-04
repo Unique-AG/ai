@@ -139,7 +139,7 @@ PERPLEXITY_API_KEY=...
 
 Config: `unique_web_search.services.search_engine.firecrawl.FirecrawlSearchConfig` (extends `unique_search_proxy_core.search_engines.firecrawl.schema.FirecrawlSearchConfig` with `requires_scraping` and `repeated_preview_max_chars`)
 
-A search returns titles and previews and costs 2 Firecrawl credits per started 10 results, 10 with end-to-end zero data retention. Page text comes from the space's Web Page Reader: for every result when `requires_scraping` is on (V1, V2), or for the pages the model picks (V3).
+A search returns titles and previews and costs 2 Firecrawl credits per started 10 results, 10 with end-to-end zero data retention (Firecrawl prices as of 4 December 2026). Page text comes from the space's Web Page Reader: for every result when `requires_scraping` is on (V1, V2), or for the pages the model picks (V3).
 
 | Field | Notes |
 |-------|-------|
