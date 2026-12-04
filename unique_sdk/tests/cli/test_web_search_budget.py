@@ -11,7 +11,17 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import unique_sdk
-from unique_sdk.cli.commands.web_search import cmd_web_search, cmd_web_search_many
+from unique_sdk.cli.commands.web_search import (
+    QueryFailed,
+    QueryFound,
+    SearchFailure,
+    SearchResults,
+    ShownWebSource,
+    WebSearchPending,
+    cmd_web_search,
+    cmd_web_search_many,
+    search_web,
+)
 from unique_sdk.cli.config import Config
 from unique_sdk.cli.state import ShellState
 
@@ -66,6 +76,8 @@ def _search_by_query(
 
 def _manifest_rows() -> list[tuple[int, str]]:
     manifest = Path.cwd() / ".unique" / "web-refs.jsonl"
+    if not manifest.exists():
+        return []
     return [
         (row["sourceNumber"], row["url"])
         for row in map(json.loads, manifest.read_text(encoding="utf-8").splitlines())
@@ -157,4 +169,216 @@ class TestCliText:
             text = cmd_web_search_many(_state(), case.queries)
 
         assert text == case.expected_text
+        assert _manifest_rows() == case.expected_rows
+
+
+_SEVERAL_NOTE = (
+    "Search again with fewer or narrower queries to see more of each query's results."
+)
+
+
+@dataclass(frozen=True)
+class BudgetCase:
+    queries: list[str]
+    hits_by_query: dict[str, list[dict[str, str]]]
+    max_output_size: int
+    expected: SearchResults[ShownWebSource] | WebSearchPending | SearchFailure
+    expected_rows: list[tuple[int, str]]
+    failing: frozenset[str] = frozenset()
+    earlier_rows: tuple[tuple[int, str], ...] = ()
+    chat_id: str | None = None
+    review: dict[str, str] | None = None
+
+
+BUDGET_CASES = {
+    "over budget after an earlier row": BudgetCase(
+        queries=["revenue", "margin"],
+        hits_by_query={
+            "revenue": [_hit("a1"), _hit("b2"), _hit("c3", snippet="x" * 100)],
+            "margin": [
+                _hit("b2"),
+                _hit("", title="No link"),
+                _hit("d4", snippet="x" * 100),
+            ],
+        },
+        earlier_rows=((1, "b2"),),
+        max_output_size=409,
+        expected=SearchResults(
+            text=(
+                "Output budget reached: 2 lower-ranked result(s) left out. "
+                f"{_SEVERAL_NOTE}\n\n"
+                "=== query 1/2 ===\n"
+                "engine: Google    query: 'revenue'\n"
+                "Found 2 result(s):\n\n"
+                "  2. T a1 [websource2]\n     a1\n     S a1\n\n"
+                "  1. T b2 [websource1]\n     b2\n     S b2\n\n"
+                "=== query 2/2 ===\n"
+                "engine: Google    query: 'margin'\n"
+                "Found 1 result(s):\n\n"
+                "  1. T b2 [websource1]\n     b2\n     S b2"
+            ),
+            queries=(
+                QueryFound(
+                    query="revenue",
+                    shown=(
+                        ShownWebSource(number=2, title="T a1", url="a1"),
+                        ShownWebSource(number=1, title="T b2", url="b2"),
+                    ),
+                    left_out=1,
+                ),
+                QueryFound(
+                    query="margin",
+                    shown=(ShownWebSource(number=1, title="T b2", url="b2"),),
+                    left_out=1,
+                ),
+            ),
+        ),
+        expected_rows=[(1, "b2"), (2, "a1"), (1, "b2"), (1, "b2")],
+    ),
+    "everything fits": BudgetCase(
+        queries=CLI_CASES["several queries"].queries,
+        hits_by_query=CLI_CASES["several queries"].hits_by_query,
+        failing=CLI_CASES["several queries"].failing,
+        max_output_size=10_000,
+        expected=SearchResults(
+            text=CLI_CASES["several queries"].expected_text,
+            queries=(
+                QueryFound(
+                    query="revenue",
+                    shown=(
+                        ShownWebSource(number=1, title="T a1", url="a1"),
+                        ShownWebSource(number=2, title="T b2", url="b2"),
+                    ),
+                    left_out=0,
+                ),
+                QueryFound(
+                    query="margin",
+                    shown=(
+                        ShownWebSource(number=2, title="T b2", url="b2"),
+                        ShownWebSource(number=3, title="T c3", url="c3"),
+                    ),
+                    left_out=0,
+                ),
+                QueryFailed(
+                    query="headcount",
+                    message="web-search: upstream failed for headcount",
+                ),
+                QueryFound(query="costs", shown=(), left_out=0),
+            ),
+        ),
+        expected_rows=CLI_CASES["several queries"].expected_rows,
+    ),
+    "the top snippet cut": BudgetCase(
+        queries=["revenue"],
+        hits_by_query={"revenue": [_hit("a1", snippet="s" * 250), _hit("b2")]},
+        max_output_size=312,
+        expected=SearchResults(
+            text=(
+                "Output budget reached: 1 lower-ranked result(s) left out. "
+                "Search again with a narrower query to see others.\n\n"
+                "engine: Google    query: 'revenue'\n"
+                "Found 1 result(s):\n\n"
+                "  1. T a1 [websource1]\n"
+                "     a1\n"
+                f"     {'s' * 40}\n"
+                "     [160 of this result's 200 bytes not shown: output budget reached.]"
+            ),
+            queries=(
+                QueryFound(
+                    query="revenue",
+                    shown=(ShownWebSource(number=1, title="T a1", url="a1"),),
+                    left_out=1,
+                ),
+            ),
+        ),
+        expected_rows=[(1, "a1")],
+    ),
+    "no result fits": BudgetCase(
+        queries=["revenue"],
+        hits_by_query={"revenue": [_hit("a1")]},
+        max_output_size=60,
+        expected=SearchResults(
+            text="No result fits in the output budget: 1 result(s) left out.",
+            queries=(QueryFound(query="revenue", shown=(), left_out=1),),
+        ),
+        expected_rows=[],
+    ),
+    "a long query, title and URL previewed": BudgetCase(
+        queries=["q" * 250],
+        hits_by_query={"q" * 250: [_hit("u" * 2_100, title="T" * 300, snippet="S")]},
+        max_output_size=10_000,
+        expected=SearchResults(
+            text=(
+                f"engine: Google    query: '{'q' * 197}...'\n"
+                "Found 1 result(s):\n\n"
+                f"  1. {'T' * 197}... [websource1]\n"
+                f"     {'u' * 2_045}...\n"
+                "     S"
+            ),
+            queries=(
+                QueryFound(
+                    query="q" * 250,
+                    shown=(
+                        ShownWebSource(
+                            number=1, title=f"{'T' * 197}...", url="u" * 2_100
+                        ),
+                    ),
+                    left_out=0,
+                ),
+            ),
+        ),
+        expected_rows=[(1, "u" * 2_100)],
+    ),
+    "every query failed over budget": BudgetCase(
+        queries=["revenue", "margin"],
+        hits_by_query={},
+        failing=frozenset({"revenue", "margin"}),
+        max_output_size=40,
+        expected=SearchFailure(text="web-search: all 2 queries failed."),
+        expected_rows=[],
+    ),
+    "a pending review": BudgetCase(
+        queries=["revenue"],
+        hits_by_query={},
+        chat_id="chat-1",
+        review={"status": "PENDING", "reviewId": "review-1"},
+        max_output_size=10_000,
+        expected=WebSearchPending(review_id="review-1", chat_id="chat-1"),
+        expected_rows=[],
+    ),
+}
+
+
+class TestSearchWeb:
+    @pytest.mark.parametrize("case", BUDGET_CASES.values(), ids=BUDGET_CASES.keys())
+    @patch("unique_sdk.WebSearchReview.review")
+    @patch("unique_sdk.WebSearch.search")
+    def test_the_text_fits_and_only_shown_results_are_recorded(
+        self, mock_search: MagicMock, mock_review: MagicMock, case: BudgetCase
+    ) -> None:
+        mock_search.side_effect = _search_by_query(
+            case.hits_by_query, failing=case.failing
+        )
+        mock_review.return_value = _Resource(case.review or {})
+        if case.earlier_rows:
+            manifest = Path.cwd() / ".unique" / "web-refs.jsonl"
+            manifest.parent.mkdir()
+            manifest.write_text(
+                "".join(
+                    json.dumps({"sourceNumber": number, "url": url}) + "\n"
+                    for number, url in case.earlier_rows
+                ),
+                encoding="utf-8",
+            )
+
+        result = search_web(
+            _state(),
+            case.queries,
+            max_output_size=case.max_output_size,
+            chat_id=case.chat_id,
+        )
+
+        assert result == case.expected
+        if isinstance(result, SearchResults | SearchFailure):
+            assert len(result.text.encode("utf-8")) <= case.max_output_size
         assert _manifest_rows() == case.expected_rows

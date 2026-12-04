@@ -24,17 +24,48 @@ from __future__ import annotations
 
 import json
 import logging
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
 import unique_sdk
 from unique_sdk.cli.commands._citation_manifest import (
     UnsafeRefsLogPathError,
+    _append_turn_refs_manifest_entries,
     _append_turn_refs_manifest_entry,
     _locked_turn_refs_manifest,
     _read_turn_refs_manifest,
+)
+from unique_sdk.cli.commands._search_fit import (
+    PREVIEW_CHARS,
+    FetchPool,
+    Measure,
+    SearchFailure,
+    SearchResults,
+    ShownWebSource,
+    budget_note,
+    fitted,
+    preview,
+    round_robin,
+    taken,
+    utf8_size,
+    within,
+)
+from unique_sdk.cli.commands._search_fit import QueryFailed as QueryFailed
+from unique_sdk.cli.commands._search_fit import QueryFound as QueryFound
+from unique_sdk.cli.commands._web_search_text import (
+    WebText,
+    all_failed_text,
+    format_many_search_results,
+    parse_web_query,
+)
+from unique_sdk.cli.commands._web_search_text import (
+    format_search_results as _format_search_results,
+)
+from unique_sdk.cli.commands._web_search_text import (
+    row_label_for_result as _row_label_for_result,
 )
 from unique_sdk.cli.commands.web_search_config import (
     ConfigOverrides,
@@ -49,13 +80,14 @@ _LOGGER = logging.getLogger(__name__)
 DEFAULT_PARALLEL = 10
 MAX_SEARCH_QUERIES = 8
 SEARCH_CONCURRENCY = MAX_SEARCH_QUERIES
-_SNIPPET_PREVIEW_LIMIT = 200
 _CONTENT_PREVIEW_LIMIT = 500
 _WEB_REFS_LOG_RELATIVE_PATH = Path(".unique") / "web-refs.jsonl"
 _WEB_REFS_LOCK_FILENAME = "web-refs.lock"
 
 WEB_SEARCH_ERROR_PREFIX = "web-search:"
 WEB_CRAWL_ERROR_PREFIX = "web-crawl:"
+
+_FETCH_POOL = FetchPool(workers=SEARCH_CONCURRENCY, name="unique-web-search")
 
 # The server clamps a review form's lifetime to this. One supervised
 # ``elicit wait`` of this length covers every configured review window.
@@ -171,92 +203,33 @@ def _annotate_web_results_for_citations(
 
             result["sourceNumber"] = source_number
             result["citation"] = f"websource{source_number}"
-            content = result.get("content")
-            error = result.get("error")
-            fetch_error = fetch_error_message(content)
-            if fetch_error is not None:
-                content = None
-                error = error or fetch_error
-            manifest_entry = {
-                "sourceNumber": source_number,
-                "url": url,
-                "title": result.get("title"),
-                "snippet": result.get("snippet"),
-                "content": content,
-                "error": error,
-            }
-            _append_turn_refs_manifest_entry(refs_log_path, manifest_entry)
+            _append_turn_refs_manifest_entry(
+                refs_log_path,
+                _manifest_entry(result, url=url, source_number=source_number),
+            )
             annotated_results.append(result)
 
         annotated["results"] = annotated_results
         return annotated
 
 
-def _row_label_for_result(result: dict[str, Any], fallback_index: int) -> int:
-    """Return the human row label for a single result.
-
-    In the happy path ``_annotate_web_results_for_citations`` runs before
-    the formatter and stamps every dict result with an ``int``
-    ``sourceNumber`` that matches the ``[websourceN]`` marker the LLM is
-    told to emit; the formatter then surfaces that same number as the row
-    label so the on-screen list and the citation namespace agree.
-
-    The ``fallback_index`` branch only fires when ``sourceNumber`` is
-    missing or non-int — i.e. a contract violation from the annotator
-    (or annotation was skipped). We never want the formatter to crash,
-    but the fallback row label deliberately *will not* match a
-    ``[websourceN]`` marker, so the agent would cite a number that is
-    not in the manifest. Warn loudly so the bug is observable instead of
-    silently degrading citations.
-    """
-    source_number = result.get("sourceNumber")
-    if isinstance(source_number, int):
-        return source_number
-    _LOGGER.warning(
-        "web result is missing a numeric `sourceNumber` after citation "
-        "annotation; falling back to row index %d. URL=%r — this row will "
-        "not be citable as [websourceN].",
-        fallback_index,
-        result.get("url"),
-    )
-    return fallback_index
-
-
-def _format_search_results(payload: dict[str, Any]) -> str:
-    """Render a /web-search-api/search response for terminal display."""
-    results: list[dict[str, Any]] = payload.get("results", [])
-    engine = payload.get("engine", "unknown")
-    query = payload.get("query", "")
-
-    if not results:
-        return f"No results found (engine={engine}, query={query!r})."
-
-    lines: list[str] = [f"engine: {engine}    query: {query!r}"]
-    lines.append(f"Found {len(results)} result(s):\n")
-
-    for i, result in enumerate(results, start=1):
-        title = result.get("title", "")
-        url = result.get("url", "")
-        snippet = (result.get("snippet") or "").replace("\n", " ").strip()
-        content = result.get("content") or ""
-
-        citation = result.get("citation")
-        citation_suffix = f" [{citation}]" if citation else ""
-        row_label = _row_label_for_result(result, i)
-        lines.append(f"  {row_label}. {title}{citation_suffix}")
-        lines.append(f"     {url}")
-
-        if snippet:
-            if len(snippet) > _SNIPPET_PREVIEW_LIMIT:
-                snippet = snippet[: _SNIPPET_PREVIEW_LIMIT - 3] + "..."
-            lines.append(f"     {snippet}")
-
-        if content:
-            lines.append(f"     [{len(content)} chars of content]")
-
-        lines.append("")
-
-    return "\n".join(lines).rstrip()
+def _manifest_entry(
+    result: Mapping[str, Any], *, url: str, source_number: int
+) -> dict[str, Any]:
+    content = result.get("content")
+    error = result.get("error")
+    fetch_error = fetch_error_message(content)
+    if fetch_error is not None:
+        content = None
+        error = error or fetch_error
+    return {
+        "sourceNumber": source_number,
+        "url": url,
+        "title": result.get("title"),
+        "snippet": result.get("snippet"),
+        "content": content,
+        "error": error,
+    }
 
 
 def _search_results_projection(payload: dict[str, Any]) -> dict[str, Any]:
@@ -817,7 +790,7 @@ def _render_one_search(
     output_json: bool,
     refs_log_path: Path | None,
 ) -> str:
-    payload = _fetch_search_payload(state, query, options)
+    payload = _fetch_payloads(state, [query], options)[0]
     if isinstance(payload, str):
         return payload
     try:
@@ -839,15 +812,7 @@ def _render_many_searches(
     output_json: bool,
     refs_log_path: Path | None,
 ) -> str:
-    with ThreadPoolExecutor(
-        max_workers=min(SEARCH_CONCURRENCY, len(queries))
-    ) as executor:
-        fetched = list(
-            executor.map(
-                lambda query: _fetch_search_payload(state, query, options), queries
-            )
-        )
-
+    fetched = _fetch_payloads(state, queries, options)
     outcomes: list[dict[str, Any] | str] = []
     for item in fetched:
         if isinstance(item, str):
@@ -860,19 +825,26 @@ def _render_many_searches(
         except UnsafeRefsLogPathError as exc:
             return f"{WEB_SEARCH_ERROR_PREFIX} {exc}"
 
-    failures = [
-        f"{query!r}: {outcome}"
-        for query, outcome in zip(queries, outcomes, strict=True)
-        if isinstance(outcome, str)
-    ]
+    failures = [outcome for outcome in outcomes if isinstance(outcome, str)]
     if len(failures) == len(queries):
-        return (
-            f"{WEB_SEARCH_ERROR_PREFIX} all {len(queries)} queries failed.\n"
-            + "\n".join(failures)
-        )
+        return all_failed_text(WEB_SEARCH_ERROR_PREFIX, queries, failures, _unchanged)
     if output_json:
         return _format_many_search_results_json(queries, outcomes)
-    return _format_many_search_results(queries, outcomes)
+    return format_many_search_results(queries, outcomes)
+
+
+def _fetch_payloads(
+    state: ShellState, queries: Sequence[str], options: dict[str, Any]
+) -> list[dict[str, Any] | str]:
+    return _FETCH_POOL.each(
+        partial(_fetch_search_payload, state, options=options),
+        queries,
+        concurrency=SEARCH_CONCURRENCY,
+    )
+
+
+def _unchanged(text: str) -> str:
+    return text
 
 
 def _with_user_approved_notice(output: str, *, output_json: bool) -> str:
@@ -1058,24 +1030,124 @@ def cmd_web_search_resume(
     )
 
 
-def _format_many_search_results(
-    queries: list[str],
-    outcomes: list[dict[str, Any] | str],
-) -> str:
-    blocks: list[str] = []
-    failed = 0
-    for position, (query, outcome) in enumerate(
-        zip(queries, outcomes, strict=True), start=1
-    ):
-        header = f"=== query {position}/{len(queries)} ==="
-        if isinstance(outcome, str):
-            failed += 1
-            blocks.append(f"{header}\nquery: {query!r}\nERROR: {outcome}")
-            continue
-        blocks.append(f"{header}\n{_format_search_results(outcome)}")
-    if failed:
-        blocks.append(f"{failed} of {len(queries)} queries failed.")
-    return "\n\n".join(blocks)
+@dataclass(frozen=True)
+class WebSearchPending:
+    """The user has not yet answered the query review: nothing was searched and no row was written.
+    Once they approve, ``search_web(state, [], chat_id=chat_id, review_id=review_id)`` searches the approved queries."""
+
+    review_id: str
+    chat_id: str
+
+
+def search_web(
+    state: ShellState,
+    queries: list[str] | tuple[str, ...],
+    *,
+    max_output_size: int,
+    output_size: Callable[[str], int] = utf8_size,
+    fetch_size: int | None = None,
+    include_content: bool = False,
+    engine_config_raw: str | None = None,
+    crawler_config_raw: str | None = None,
+    config_path: str | None = None,
+    chat_id: str | None = None,
+    message_id: str | None = None,
+    review_id: str | None = None,
+    refs_log_path: Path | None = None,
+) -> SearchResults[ShownWebSource] | WebSearchPending | SearchFailure:
+    """``unique-cli web-search search`` for a library caller: its whole text at most ``max_output_size`` by
+    ``output_size``, and only the results it shows numbered and recorded (``docs/cli/web_search.md`` § From Python)."""
+    if max_output_size < 1:
+        raise ValueError(f"max_output_size must be at least 1, got {max_output_size}")
+    measure = Measure(output_size)
+    label = partial(preview, chars=PREVIEW_CHARS)
+
+    def failure(text: str) -> SearchFailure:
+        return SearchFailure(within(text, max_size=max_output_size, measure=measure))
+
+    plan = _plan_web_search(
+        state,
+        list(queries),
+        fetch_size=fetch_size,
+        include_content=include_content,
+        engine_config_raw=engine_config_raw,
+        crawler_config_raw=crawler_config_raw,
+        config_path=config_path,
+        chat_id=chat_id,
+        message_id=message_id,
+        review_id=review_id,
+    )
+    if isinstance(plan, _PendingReview):
+        return WebSearchPending(review_id=plan.review_id, chat_id=plan.chat_id)
+    if isinstance(plan, str):
+        return failure(plan)
+    outcomes = _fetch_payloads(state, plan.queries, plan.options)
+    failures = [outcome for outcome in outcomes if isinstance(outcome, str)]
+    if len(failures) == len(plan.queries):
+        return failure(
+            label(failures[0])
+            if len(failures) == 1
+            else all_failed_text(WEB_SEARCH_ERROR_PREFIX, plan.queries, failures, label)
+        )
+    try:
+        return _fit_and_record(
+            WebText(
+                plan.queries,
+                [
+                    outcome if isinstance(outcome, str) else parse_web_query(outcome)
+                    for outcome in outcomes
+                ],
+                known={},
+                next_number=1,
+                notice=plan.notice,
+                note=partial(budget_note, several=len(plan.queries) > 1),
+                label=label,
+            ),
+            max_size=max_output_size,
+            measure=measure,
+            refs_log_path=refs_log_path
+            or workspace_manifest_path(_WEB_REFS_LOG_RELATIVE_PATH),
+        )
+    except UnsafeRefsLogPathError as exc:
+        return failure(f"{WEB_SEARCH_ERROR_PREFIX} {exc}")
+
+
+def _fit_and_record(
+    text: WebText, *, max_size: int, measure: Measure, refs_log_path: Path
+) -> SearchResults[ShownWebSource]:
+    """The pick whose whole text fits ``max_size``, numbered and recorded under the manifest lock,
+    since a result's size depends on its number."""
+    counts = text.counts()
+    order = round_robin(
+        [[(index, rank) for rank in range(count)] for index, count in enumerate(counts)]
+    )
+    pick = taken(counts, ())
+    if order:
+        with _locked_turn_refs_manifest(
+            refs_log_path, lock_filename=_WEB_REFS_LOCK_FILENAME
+        ):
+            entries = _read_turn_refs_manifest(refs_log_path)
+            text = text.numbered(
+                known=_source_numbers_by_url(entries),
+                next_number=_next_source_number(entries),
+            )
+            pick = fitted(
+                order,
+                counts,
+                fits=lambda candidate: measure(text.parts(candidate)) <= max_size,
+                cuttable=text.snippet(order[0].query_index, order[0].rank),
+            )
+            _append_turn_refs_manifest_entries(
+                refs_log_path,
+                [
+                    _manifest_entry(hit.result, url=hit.url, source_number=number)
+                    for hit, number in text.shown(pick)
+                ],
+            )
+    return text.results(
+        pick,
+        within("".join(text.parts(pick)), max_size=max_size, measure=measure),
+    )
 
 
 def _format_many_search_results_json(

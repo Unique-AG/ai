@@ -11,6 +11,8 @@ from typing import Generic, Protocol, TypeVar
 
 PREVIEW_CHARS = 200
 """How much of a line a text previews: a web snippet, and in a budgeted text a query, an error or a title."""
+URL_CHARS = 2_048
+"""The longest URL a budgeted text shows whole: the sitemaps protocol's limit on a URL."""
 LEFT_OUT_BODY = "Results left out: output budget reached."
 
 _ONE_QUERY_ADVICE = "Search again with a narrower query to see others."
@@ -285,20 +287,21 @@ class Measure:
 
 
 def within(text: str, *, max_size: int, measure: Measure) -> str:
-    """``text`` when it fits; else its longest start of whole paragraphs that fits, or of characters
-    when not even its first paragraph does."""
+    """``text`` when it fits; else its longest start of whole paragraphs that fits, else of whole lines,
+    else of characters."""
     if measure([text]) <= max_size:
         return text
-    paragraphs = text.split("\n\n")
-    kept = 0
-    while (
-        kept < len(paragraphs)
-        and measure(joined("\n\n", [[part] for part in paragraphs[: kept + 1]]))
-        <= max_size
-    ):
-        kept += 1
-    if kept:
-        return "\n\n".join(paragraphs[:kept])
+    for separator in ("\n\n", "\n"):
+        pieces = text.split(separator)
+        kept = 0
+        while (
+            kept < len(pieces)
+            and measure(joined(separator, [[piece] for piece in pieces[: kept + 1]]))
+            <= max_size
+        ):
+            kept += 1
+        if kept:
+            return separator.join(pieces[:kept])
     return longest_start(text, fits=lambda start: measure([start]) <= max_size) or ""
 
 
