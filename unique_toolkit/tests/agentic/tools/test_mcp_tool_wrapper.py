@@ -2464,6 +2464,26 @@ class TestMCPToolWrapperStructuredContent:
         assert [c.title for c in chunks] == ["Offsite", "Budget"]
 
     @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_run__keeps_a_long_document_as_the_source_next_to_a_small_structured_content_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        document = "# Report\n\n" + "A finding. " * 1_000 + "The last fact."
+        result = {
+            "content": [{"type": "text", "text": document}],
+            "structuredContent": {"title": "Report", "url": "https://wiki.test/r"},
+        }
+
+        response = await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        assert mcp_tool_wrapper._extract_content_items(result) == result["content"]
+        assert response.content_chunks is not None
+        assert len(response.content_chunks) == 1
+        assert "The last fact." in (response.content_chunks[0].text or "")
+
+    @pytest.mark.ai
     @pytest.mark.parametrize(
         "result",
         [
@@ -2497,7 +2517,7 @@ class TestMCPToolWrapperStructuredContent:
 
     @pytest.mark.ai
     @pytest.mark.asyncio
-    async def test_run__succeeds_when_a_text_block_is_too_deep_to_compare_AI(
+    async def test_run__succeeds_when_a_text_block_is_too_deep_to_parse_AI(
         self,
         mcp_tool_wrapper: MCPToolWrapper,
         caplog: pytest.LogCaptureFixture,
@@ -2511,4 +2531,5 @@ class TestMCPToolWrapperStructuredContent:
         response = await _run_with_result(mcp_tool_wrapper, result, caplog)
 
         assert response.error_message == ""
-        assert json.dumps(_STRUCTURED_EMAILS) in response.content
+        # Too long to fit the reminder, so the text stays as it is, without a copy.
+        assert json.dumps(_STRUCTURED_EMAILS) not in response.content

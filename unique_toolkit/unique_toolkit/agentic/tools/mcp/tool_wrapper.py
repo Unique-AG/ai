@@ -534,12 +534,15 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
 
         The MCP spec asks a server that returns ``structuredContent`` to repeat it
         as a text block, but does not require it. When no text block carries it,
-        the copy is added here, so its records reach the model and can be cited."""
+        the copy is added here, so its records reach the model and can be cited.
+        Only while the other text fits the reminder whole: a long document next to
+        a small ``structuredContent`` would otherwise be cut down to the reminder."""
         items = self._content_array(result)
         structured = _structured_content(result)
         if (
             structured is None
             or self._is_error_result(result)
+            or _text_length(items) > _MAX_REMINDER_CHARS
             or _has_text_copy(items, structured)
         ):
             return items
@@ -668,6 +671,14 @@ def _structured_content(result: dict[str, Any]) -> Any:
     if value is None and isinstance(inner, dict):
         value = inner.get("structuredContent")
     return None if value in (None, {}, []) else value
+
+
+def _text_length(content_items: list[Any]) -> int:
+    return sum(
+        len(str(item.get("text") or ""))
+        for item in content_items
+        if isinstance(item, dict) and item.get("type") == "text"
+    )
 
 
 def _has_text_copy(content_items: list[Any], structured: Any) -> bool:
