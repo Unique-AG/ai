@@ -4,7 +4,7 @@
 
 ## Crawl Errors in the Manifest
 
-With `--include-content`, a page the crawler could not fetch comes back in-band as its content: `Error: <message>`, or `URL: <url>` followed by `Error: <message>`. The manifest row of such a result holds the message under `error` and no `content`, so a correctly cited result is never checked against an error text. Any content of that shape counts: after an optional first line starting `URL:`, the content's first text starts with `Error:`. A real page whose text starts that way is recorded as an error too. The printed result is unchanged.
+With `--include-content`, a page the crawler could not fetch comes back in-band as its content: `Error: <message>`, or `URL: <url>` followed by `Error: <message>`. The manifest row of such a result holds the message under `error` and no `content`, so a correctly cited result is never checked against an error text. Only content of exactly that shape counts: after an optional first line starting `URL:`, the rest is one line starting `Error:`. A page whose text starts with `Error:` and goes on is page text. The printed result is unchanged.
 
 ## From Python
 
@@ -51,14 +51,14 @@ The other arguments are those of `unique-cli web-search search`: up to 8 queries
 | No result fits, not even a cut of the top one | No result is shown and no manifest row is written. The text starts with `No result fits in the output budget: N result(s) left out.` |
 | Some queries fail | Each failed query is a `QueryFailed`; its block shows `ERROR: web-search: …`, and the text ends with `F of M queries failed.` |
 | The user must approve the queries | `WebSearchPending(review_id, chat_id)`: nothing was searched and no manifest row was written. The review is the elicitation `review_id`. Once the user has approved it, `search_web(state, [], max_output_size=…, chat_id=chat_id, review_id=review_id)` searches the approved queries. |
-| The search cannot run | `SearchFailure` with the text `unique-cli web-search search` prints: no queries or too many, an invalid engine, crawler or config file, a review the user declined or let expire, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written. |
+| The search cannot run | `SearchFailure` with the text `unique-cli web-search search` prints: no queries or too many, an invalid engine, crawler or config file, a review the user declined or let expire, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written, unless a failed write could not be cut back (below). |
 | `max_output_size < 1`, or `snippet_chars` of 3 or less (no room for a character before `...`) | `ValueError`. |
 
 When the review answers at once with approved queries, which may differ from those asked, the text starts with `These are the user-approved queries.`
 
 The whole text, a `SearchFailure`'s included, never measures more than `max_output_size`. Echoed queries, engine names, errors and titles longer than 200 characters are previewed (their start and `...`). A lone surrogate in a result, which JSON can carry but no Unicode encoding can, is shown, measured and recorded as U+FFFD. A URL longer than 2,048 characters, the sitemaps protocol's limit, is previewed in the text; `ShownWebSource.url` and the manifest row keep it whole. A text that still does not fit keeps its leading whole paragraphs that fit, else its leading whole lines, else its leading characters.
 
-Each shown result gets one manifest row, and a URL two queries show gets a row in each. The rows are appended in one write under the manifest lock; a failed write leaves the manifest as it was. A URL already in the manifest keeps its number; a new URL is numbered on from the highest number there, in text order, so the numbers stay contiguous. A later call, a crawl, or a concurrent `unique-cli web-search` continues the numbering.
+Each shown result gets one manifest row, and a URL two queries show gets a row in each. The rows are appended in one write under the manifest lock; a failed write is cut back to where it started. When even that fails, rows of that write may remain, and the failure text says the manifest may need repair (within `max_output_size`, like every failure text). A URL already in the manifest keeps its number; a new URL is numbered on from the highest number there, in text order, so the numbers stay contiguous. A later call, a crawl, or a concurrent `unique-cli web-search` continues the numbering.
 
 `SearchResults` holds:
 
@@ -66,3 +66,38 @@ Each shown result gets one manifest row, and a URL two queries show gets a row i
 - `queries`: one `QueryFound(query, shown, left_out)` or `QueryFailed(query, message)` per query, in the order asked.
 - `sources`: each shown `ShownWebSource(number, title, url)` once, in text order; `number` is the `N` of `[websourceN]` and the number on the source's manifest rows.
 - `left_out`: how many results the budget left out, over all queries.
+
+### Crawling pages
+
+A library caller that shows only some of the pages it crawls calls `crawl_web` instead of `cmd_web_crawl`. The caller decides what to show; the SDK numbers the pages and writes manifest rows only for the pages the caller says it shows:
+
+```python
+from unique_sdk.cli.commands.web_search import (
+    CrawledPage,
+    SearchFailure,
+    ShownPages,
+    crawl_web,
+)
+from unique_sdk.cli.config import load_config
+from unique_sdk.cli.state import ShellState
+
+
+def show(pages: tuple[CrawledPage, ...]) -> ShownPages[str]:
+    kept = pages[:3]
+    text = "\n\n".join(f"[websource{page.number}] {page.url}\n{page.content or page.error}" for page in kept)
+    return ShownPages(value=text, urls=frozenset(page.url for page in kept))
+
+
+crawled = crawl_web(ShellState(load_config()), urls, show=show, chat_id=chat_id)
+match crawled:
+    case SearchFailure(text=text):
+        print("crawl failed:", text)
+    case text:
+        print(text)
+```
+
+`show` gets one `CrawledPage(url, number, title, content, error)` per crawled URL, the first result for it, in crawl order. `number` is the `N` of `[websourceN]`: the number the URL already has this turn, from a search or an earlier crawl, else the next free one; a URL crawled twice in one call has one number. A page whose fetch failed has `content=None` and the failure in `error`, by the rule in [Crawl Errors in the Manifest](#crawl-errors-in-the-manifest). `show` returns `ShownPages(value, urls)`: `crawl_web` returns `value`, and each page whose URL is in `urls` gets the manifest row `unique-cli web-search crawl` writes for it, a URL a search already recorded included. A page not shown gets no row. If its URL was recorded before, it keeps that number. If its number is new, the number is unrecorded: the next number is one above the highest recorded number, so it is given out again when it is above every recorded number, and otherwise stays a gap.
+
+`show` runs under the manifest lock, after the crawl request and before the rows are written, so a concurrent search or crawl in the same turn numbers after the pages it shows. It must return without waiting on other work: every search and crawl of the turn waits for that lock, so it should not search or crawl itself, nor wait for a task that does. Its numbers hold only once `crawl_web` returns `value`: `show` builds the value and must not publish or store the numbers itself, since a failed write gives them out again.
+
+The other arguments are those of `unique-cli web-search crawl`: `parallel`, `crawler_config_raw` as a JSON string, `config_path` (with the same fallbacks), `chat_id`, `message_id`, and `refs_log_path` for the manifest. When the crawl cannot run, `crawl_web` returns `SearchFailure` with the text `unique-cli web-search crawl` prints (no URLs, `parallel` below 1, an invalid crawler or config file, a failed request, or an unsafe manifest path), does not call `show`, and writes no row. A manifest write that fails after `show` also returns `SearchFailure` with that text; the write is cut back to where it started. When even that fails, rows of that write may remain, and the text says the manifest may need repair. A lone surrogate in a page is passed to `show` and recorded as U+FFFD.

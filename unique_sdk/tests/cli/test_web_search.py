@@ -334,8 +334,18 @@ class TestCitationManifest:
     @pytest.mark.ai
     @pytest.mark.parametrize(
         ("content", "expected"),
-        [("Error:", "unknown crawl error"), (None, None)],
-        ids=["an error without a message", "no text"],
+        [
+            ("Error:", "unknown crawl error"),
+            (None, None),
+            ("Error: ENOENT explained\n\nThis article explains the error.", None),
+            ("URL: https://a.example\n\nError: 403\nmore text", None),
+        ],
+        ids=[
+            "an error without a message",
+            "no text",
+            "a page that starts with Error: and goes on",
+            "an error line followed by page text",
+        ],
     )
     def test_fetch_error_message_names_an_in_band_error(
         self, content: object, expected: str | None

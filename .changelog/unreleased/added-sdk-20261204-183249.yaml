@@ -1,0 +1,7 @@
+component: SDK
+kind: Added
+body: '`crawl_web` in `unique_sdk.cli.commands.web_search` runs the `unique-cli web-search crawl` crawl for a library caller that shows only some of the pages: it numbers the crawled pages as the turn''s web citation manifest does and passes them (`CrawledPage`: URL, `[websourceN]` number, title, content, and the error of a failed fetch) to the caller''s `show`, which returns its value and the URLs of the pages it shows (`ShownPages`). Only those pages get manifest rows, so a page left out holds no citation number; numbering, `show` and the rows run under the manifest lock. A failure returns `SearchFailure` with the text the CLI prints. A lone surrogate in a crawled page is now shown and recorded as U+FFFD instead of failing the crawl. A crawled page whose text starts with `Error:` and goes on is now page text, not a failed fetch: only content that is one `Error:` line (after an optional `URL:` line) is an in-band crawl error. The output of `unique-cli web-search crawl` is otherwise unchanged.'
+time: 2026-12-04T18:32:49.960460+08:00
+custom:
+    Audience: developer
+    Ticket: UN-30006

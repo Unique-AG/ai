@@ -165,12 +165,12 @@ The other arguments are those of `unique-cli search`: up to 8 queries, `folder`,
 | The top result alone is over the budget | It is shown with its document, page and info lines and its closing tag. Its text is cut between characters to the longest start that fits, followed by `[The rest of this result's Y bytes is not shown: output budget reached.]`, where Y is the chunk's size, and the `read_rest` sentence. The note is the same whatever the cut's length, so under any measure that adds up over a join a longer cut never measures less, and the cut is the longest start that fits. Another query that found the same chunk at the same rank refers to it with `Also matched, shown in another block: [sourceN]`. Its manifest row holds the whole chunk. |
 | No result fits, not even a cut of the top one | No result is shown and no manifest row is written. The text starts with `No result fits in the output budget: N result(s) left out.` |
 | Some queries fail | The text starts with `F of M queries failed.`; each failed query is a `QueryFailed` and its block shows `ERROR: search: …`. |
-| The search cannot run | `SearchFailure` with the text `unique-cli search` prints: no queries or too many, a folder outside the task scope, a full rate window, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written. |
+| The search cannot run | `SearchFailure` with the text `unique-cli search` prints: no queries or too many, a folder outside the task scope, a full rate window, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written, unless a failed write could not be cut back (below). |
 | `max_output_size < 1` | `ValueError`. |
 
 The whole text, a `SearchFailure`'s included, never measures more than `max_output_size`. Echoed queries, errors and document titles longer than 200 characters are previewed (their start and `...`). A lone surrogate in a result, which JSON can carry but no Unicode encoding can, is shown, measured and recorded as U+FFFD. A text that still does not fit keeps its leading whole paragraphs that fit, its summary line first, else its leading whole lines, else its leading characters.
 
-The shown results' manifest rows are appended in one write under the manifest lock, numbered on from the rows already there; a failed write leaves the manifest as it was. A later call, or a concurrent `unique-cli search`, continues the numbering.
+The shown results' manifest rows are appended in one write under the manifest lock, numbered on from the rows already there; a failed write is cut back to where it started. When even that fails, rows of that write may remain, and the failure text says the manifest may need repair (within `max_output_size`, like every failure text). A later call, or a concurrent `unique-cli search`, continues the numbering.
 
 `SearchResults` holds:
 
