@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Hashable, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from typing import Generic, Protocol, TypeVar
 
@@ -23,6 +25,8 @@ class _Numbered(Protocol):
 
 
 SourceT = TypeVar("SourceT", bound=_Numbered)
+ItemT = TypeVar("ItemT")
+ResultT = TypeVar("ResultT")
 
 
 @dataclass(frozen=True)
@@ -296,3 +300,44 @@ def within(text: str, *, max_size: int, measure: Measure) -> str:
     if kept:
         return "\n\n".join(paragraphs[:kept])
     return longest_start(text, fits=lambda start: measure([start]) <= max_size) or ""
+
+
+class FetchPool:
+    """Threads that live on across calls, so each keeps its HTTP session; a forked child starts its own."""
+
+    def __init__(self, *, workers: int, name: str) -> None:
+        self._workers = workers
+        self._name = name
+        self._pid = os.getpid()
+        self._executor = self._new_executor()
+
+    def each(
+        self,
+        fetch: Callable[[ItemT], ResultT],
+        items: Sequence[ItemT],
+        *,
+        concurrency: int,
+    ) -> list[ResultT]:
+        """``fetch`` of every item, in order, at most ``concurrency`` at a time."""
+        if os.getpid() != self._pid:
+            self._pid = os.getpid()
+            self._executor = self._new_executor()
+        stride = min(concurrency, len(items))
+        futures = [
+            self._executor.submit(_every, fetch, items, start, stride)
+            for start in range(stride)
+        ]
+        wait(futures)
+        done = dict(pair for future in futures for pair in future.result())
+        return [done[index] for index in range(len(items))]
+
+    def _new_executor(self) -> ThreadPoolExecutor:
+        return ThreadPoolExecutor(
+            max_workers=self._workers, thread_name_prefix=self._name
+        )
+
+
+def _every(
+    fetch: Callable[[ItemT], ResultT], items: Sequence[ItemT], start: int, stride: int
+) -> list[tuple[int, ResultT]]:
+    return [(index, fetch(items[index])) for index in range(start, len(items), stride)]

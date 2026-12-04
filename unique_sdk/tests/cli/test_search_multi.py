@@ -439,6 +439,25 @@ class TestMultiQueryRequests:
         assert 2 <= peak <= SEARCH_CONCURRENCY
 
     @patch("unique_sdk.Search.create")
+    def test_the_fetch_threads_live_on_after_the_call(
+        self, mock_search: MagicMock
+    ) -> None:
+        threads: list[threading.Thread] = []
+        inner = _search_by_query(IDS_BY_QUERY)
+
+        def _tracked(**kwargs: Any) -> list[MagicMock]:
+            threads.append(threading.current_thread())
+            return inner(**kwargs)
+
+        mock_search.side_effect = _tracked
+
+        cmd_search(_state(), "revenue")
+        cmd_search_many(_state(), list(IDS_BY_QUERY))
+
+        assert len(threads) == 4
+        assert all(thread.is_alive() for thread in threads)
+
+    @patch("unique_sdk.Search.create")
     def test_concurrency_override_runs_queries_one_at_a_time(
         self, mock_search: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:

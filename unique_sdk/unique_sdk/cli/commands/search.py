@@ -17,7 +17,6 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Hashable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -34,6 +33,7 @@ from unique_sdk.cli.commands._citation_manifest import (
 )
 from unique_sdk.cli.commands._search_fit import (
     PREVIEW_CHARS,
+    FetchPool,
     Measure,
     Occurrence,
     Pick,
@@ -76,6 +76,8 @@ UPLOADED_SEARCH_ERROR_PREFIX = "uploaded-search:"
 _REFS_LOG_RELATIVE_PATH = Path(".unique") / "kb-search-refs.jsonl"
 _LOCK_FILENAME = "kb-search-refs.lock"
 _CALLS_FILENAME = "kb-search-calls.jsonl"
+
+_FETCH_POOL = FetchPool(workers=MAX_SEARCH_QUERIES, name="unique-search")
 
 
 @dataclass(frozen=True)
@@ -358,13 +360,11 @@ def _label(budget: _Budget) -> Callable[[str], str]:
 def _fetch_all(
     state: ShellState, queries: Sequence[str], search_params: dict[str, Any]
 ) -> list[list[Any] | str]:
-    concurrency = _positive_int_from_env(SEARCH_CONCURRENCY_ENV, SEARCH_CONCURRENCY)
-    with ThreadPoolExecutor(max_workers=min(concurrency, len(queries))) as executor:
-        return list(
-            executor.map(
-                lambda query: _fetch_results(state, query, search_params), queries
-            )
-        )
+    return _FETCH_POOL.each(
+        partial(_fetch_results, state, search_params=search_params),
+        queries,
+        concurrency=_positive_int_from_env(SEARCH_CONCURRENCY_ENV, SEARCH_CONCURRENCY),
+    )
 
 
 def _all_failed_text(
