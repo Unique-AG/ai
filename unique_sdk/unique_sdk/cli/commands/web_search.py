@@ -28,13 +28,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Generic, TypeVar, cast
 
 import unique_sdk
 from unique_sdk.cli.commands._citation_manifest import (
     UnsafeRefsLogPathError,
     _append_turn_refs_manifest_entries,
-    _append_turn_refs_manifest_entry,
     _locked_turn_refs_manifest,
     _read_turn_refs_manifest,
 )
@@ -55,6 +54,7 @@ from unique_sdk.cli.commands._search_fit import (
     taken,
     unchanged,
     utf8_size,
+    valid_text,
     within,
 )
 from unique_sdk.cli.commands._search_fit import QueryFailed as QueryFailed
@@ -112,6 +112,29 @@ _REVIEW_TERMINAL_ERRORS = {
         "Tell the user that the web search did not run."
     ),
 }
+
+ValueT = TypeVar("ValueT")
+
+
+@dataclass(frozen=True)
+class CrawledPage:
+    """A crawled page with its ``[websourceN]`` number; for a failed fetch ``content`` is ``None`` and ``error``
+    says why."""
+
+    url: str
+    number: int
+    title: str | None
+    content: str | None
+    error: str | None
+
+
+@dataclass(frozen=True)
+class ShownPages(Generic[ValueT]):
+    """What ``crawl_web``'s ``show`` returns: its value, and the URLs of the pages it shows, which alone get
+    manifest rows."""
+
+    value: ValueT
+    urls: frozenset[str]
 
 
 def _source_numbers_by_url(entries: list[dict[str, Any]]) -> dict[str, int]:
@@ -176,6 +199,52 @@ def _annotate_web_results_for_citations(
     (UN-23356). The on-screen result still shows the error text so the
     agent can react to the failed fetch.
     """
+    results = _dict_results(payload)
+    return _numbered_and_recorded(
+        results,
+        show=partial(_every_result_numbered, payload, results),
+        refs_log_path=refs_log_path,
+    )
+
+
+def _dict_results(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for result in payload.get("results") or []:
+        if isinstance(result, dict):
+            results.append(result)
+        else:
+            _LOGGER.warning(
+                "skipping non-dict web result while annotating citations: %r",
+                result,
+            )
+    return results
+
+
+def _every_result_numbered(
+    payload: Mapping[str, Any],
+    results: Sequence[dict[str, Any]],
+    pages: tuple[CrawledPage, ...],
+) -> ShownPages[dict[str, Any]]:
+    numbers = {page.url: page.number for page in pages}
+    annotated: list[dict[str, Any]] = []
+    for result in results:
+        number = numbers.get(_result_url(result))
+        annotated.append(
+            dict(result)
+            if number is None
+            else {**result, "sourceNumber": number, "citation": f"websource{number}"}
+        )
+    return ShownPages(value={**payload, "results": annotated}, urls=frozenset(numbers))
+
+
+def _numbered_and_recorded(
+    results: Sequence[dict[str, Any]],
+    *,
+    show: Callable[[tuple[CrawledPage, ...]], ShownPages[ValueT]],
+    refs_log_path: Path | None,
+) -> ValueT:
+    """``show``'s value for ``results`` numbered as the turn's manifest numbers them; under the manifest lock, so a
+    concurrent call numbers after the rows written for the pages ``show`` shows, and only for those."""
     refs_log_path = refs_log_path or workspace_manifest_path(
         _WEB_REFS_LOG_RELATIVE_PATH
     )
@@ -183,50 +252,62 @@ def _annotate_web_results_for_citations(
         refs_log_path, lock_filename=_WEB_REFS_LOCK_FILENAME
     ):
         entries = _read_turn_refs_manifest(refs_log_path)
-        source_numbers_by_url = _source_numbers_by_url(entries)
-        annotated = dict(payload)
-        annotated_results: list[dict[str, Any]] = []
-
-        for raw_result in payload.get("results") or []:
-            if not isinstance(raw_result, dict):
-                _LOGGER.warning(
-                    "skipping non-dict web result while annotating citations: %r",
-                    raw_result,
-                )
-                continue
-            result = dict(raw_result)
-            url = str(result.get("url") or "").strip()
+        numbers = _source_numbers_by_url(entries)
+        next_number = _next_source_number(entries)
+        numbered: list[tuple[CrawledPage, dict[str, Any]]] = []
+        for result in results:
+            url = _result_url(result)
             if not url:
-                annotated_results.append(result)
                 continue
+            if url not in numbers:
+                numbers[url] = next_number
+                next_number += 1
+            numbered.append((_crawled_page(result, url, numbers[url]), result))
+        shown = show(tuple(page for page, _ in numbered))
+        _append_turn_refs_manifest_entries(
+            refs_log_path,
+            [
+                _manifest_entry(result, url=page.url, source_number=page.number)
+                for page, result in numbered
+                if page.url in shown.urls
+            ],
+        )
+    return shown.value
 
-            source_number = source_numbers_by_url.get(url)
-            if source_number is None:
-                source_number = _next_source_number(entries)
-                source_numbers_by_url[url] = source_number
-                entries.append({"sourceNumber": source_number, "url": url})
 
-            result["sourceNumber"] = source_number
-            result["citation"] = f"websource{source_number}"
-            _append_turn_refs_manifest_entry(
-                refs_log_path,
-                _manifest_entry(result, url=url, source_number=source_number),
-            )
-            annotated_results.append(result)
+def _result_url(result: Mapping[str, Any]) -> str:
+    return str(result.get("url") or "").strip()
 
-        annotated["results"] = annotated_results
-        return annotated
+
+def _crawled_page(result: Mapping[str, Any], url: str, number: int) -> CrawledPage:
+    content, error = _fetched(result)
+    return CrawledPage(
+        url=url,
+        number=number,
+        title=_text(result.get("title")),
+        content=_text(content),
+        error=_text(error),
+    )
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _fetched(result: Mapping[str, Any]) -> tuple[Any, Any]:
+    """The result's content and error, an in-band fetch error moved from content to error."""
+    content = result.get("content")
+    error = result.get("error")
+    fetch_error = fetch_error_message(content)
+    if fetch_error is not None:
+        return None, error or fetch_error
+    return content, error
 
 
 def _manifest_entry(
     result: Mapping[str, Any], *, url: str, source_number: int
 ) -> dict[str, Any]:
-    content = result.get("content")
-    error = result.get("error")
-    fetch_error = fetch_error_message(content)
-    if fetch_error is not None:
-        content = None
-        error = error or fetch_error
+    content, error = _fetched(result)
     return {
         "sourceNumber": source_number,
         "url": url,
@@ -1223,6 +1304,72 @@ def cmd_web_crawl(
         message_id: Optional assistant message this call serves; sent as
             ``messageId`` only when set.
     """
+    payload = _fetch_crawl_payload(
+        state,
+        urls,
+        parallel=parallel,
+        crawler_config_raw=crawler_config_raw,
+        config_path=config_path,
+        chat_id=chat_id,
+        message_id=message_id,
+    )
+    if isinstance(payload, str):
+        return payload
+    try:
+        payload = _annotate_web_results_for_citations(
+            payload, refs_log_path=refs_log_path
+        )
+    except UnsafeRefsLogPathError as exc:
+        return f"{WEB_CRAWL_ERROR_PREFIX} {exc}"
+    if output_json:
+        return _format_crawl_results_json(payload)
+    return _format_crawl_results(payload)
+
+
+def crawl_web(
+    state: ShellState,
+    urls: list[str] | tuple[str, ...],
+    *,
+    show: Callable[[tuple[CrawledPage, ...]], ShownPages[ValueT]],
+    parallel: int = DEFAULT_PARALLEL,
+    crawler_config_raw: str | None = None,
+    config_path: str | None = None,
+    chat_id: str | None = None,
+    message_id: str | None = None,
+    refs_log_path: Path | None = None,
+) -> ValueT | SearchFailure:
+    """``unique-cli web-search crawl`` for a library caller: ``show``'s value for the crawled pages, numbered, with
+    manifest rows only for the pages it shows (``docs/cli/web_search.md`` § From Python)."""
+    payload = _fetch_crawl_payload(
+        state,
+        urls,
+        parallel=parallel,
+        crawler_config_raw=crawler_config_raw,
+        config_path=config_path,
+        chat_id=chat_id,
+        message_id=message_id,
+    )
+    if isinstance(payload, str):
+        return SearchFailure(payload)
+    try:
+        return _numbered_and_recorded(
+            _dict_results(payload), show=show, refs_log_path=refs_log_path
+        )
+    except UnsafeRefsLogPathError as exc:
+        return SearchFailure(f"{WEB_CRAWL_ERROR_PREFIX} {exc}")
+
+
+def _fetch_crawl_payload(
+    state: ShellState,
+    urls: Sequence[str],
+    *,
+    parallel: int,
+    crawler_config_raw: str | None,
+    config_path: str | None,
+    chat_id: str | None,
+    message_id: str | None,
+) -> dict[str, Any] | str:
+    """Run one crawl request; return the payload as ``valid_text`` makes it, or an error string."""
     if not urls:
         return f"{WEB_CRAWL_ERROR_PREFIX} no URLs provided. Pass URLs as arguments or use --stdin."
     if parallel < 1:
@@ -1257,16 +1404,7 @@ def cmd_web_crawl(
         )
     except (ValueError, unique_sdk.UniqueError) as exc:
         return f"{WEB_CRAWL_ERROR_PREFIX} {exc}"
-
-    try:
-        payload = _annotate_web_results_for_citations(
-            _payload_from_resource(resource), refs_log_path=refs_log_path
-        )
-    except UnsafeRefsLogPathError as exc:
-        return f"{WEB_CRAWL_ERROR_PREFIX} {exc}"
-    if output_json:
-        return _format_crawl_results_json(payload)
-    return _format_crawl_results(payload)
+    return valid_text(_payload_from_resource(resource))
 
 
 def is_error_output(output: str) -> bool:

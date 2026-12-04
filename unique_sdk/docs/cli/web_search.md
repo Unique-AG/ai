@@ -66,3 +66,38 @@ Each shown result gets one manifest row, and a URL two queries show gets a row i
 - `queries`: one `QueryFound(query, shown, left_out)` or `QueryFailed(query, message)` per query, in the order asked.
 - `sources`: each shown `ShownWebSource(number, title, url)` once, in text order; `number` is the `N` of `[websourceN]` and the number on the source's manifest rows.
 - `left_out`: how many results the budget left out, over all queries.
+
+### Crawling pages
+
+A library caller that shows only some of the pages it crawls calls `crawl_web` instead of `cmd_web_crawl`. The caller decides what to show; the SDK numbers the pages and writes manifest rows only for the pages the caller says it shows:
+
+```python
+from unique_sdk.cli.commands.web_search import (
+    CrawledPage,
+    SearchFailure,
+    ShownPages,
+    crawl_web,
+)
+from unique_sdk.cli.config import load_config
+from unique_sdk.cli.state import ShellState
+
+
+def show(pages: tuple[CrawledPage, ...]) -> ShownPages[str]:
+    kept = pages[:3]
+    text = "\n\n".join(f"[websource{page.number}] {page.url}\n{page.content or page.error}" for page in kept)
+    return ShownPages(value=text, urls=frozenset(page.url for page in kept))
+
+
+crawled = crawl_web(ShellState(load_config()), urls, show=show, chat_id=chat_id)
+match crawled:
+    case SearchFailure(text=text):
+        print("crawl failed:", text)
+    case text:
+        print(text)
+```
+
+`show` gets one `CrawledPage(url, number, title, content, error)` per crawled result with a URL, in crawl order. `number` is the `N` of `[websourceN]`: the number the URL already has this turn, from a search or an earlier crawl, else the next free one; a URL crawled twice in one call has one number. A page whose fetch failed has `content=None` and the failure in `error`, by the rule in [Crawl Errors in the Manifest](#crawl-errors-in-the-manifest). `show` returns `ShownPages(value, urls)`: `crawl_web` returns `value`, and each page whose URL is in `urls` gets the manifest row `unique-cli web-search crawl` writes for it, a URL a search already recorded included. A page not shown gets no row, so its number is free again for the next call.
+
+`show` runs under the manifest lock, after the crawl request and before the rows are written, so a concurrent search or crawl in the same turn numbers after the pages it shows. It should not search or crawl itself.
+
+The other arguments are those of `unique-cli web-search crawl`: `parallel`, `crawler_config_raw` as a JSON string, `config_path` (with the same fallbacks), `chat_id`, `message_id`, and `refs_log_path` for the manifest. When the crawl cannot run, `crawl_web` returns `SearchFailure` with the text `unique-cli web-search crawl` prints (no URLs, `parallel` below 1, an invalid crawler or config file, a failed request, or an unsafe manifest path), does not call `show`, and writes no row. A manifest write that fails after `show` also returns `SearchFailure` with that text and leaves the manifest as it was. A lone surrogate in a page is passed to `show` and recorded as U+FFFD.

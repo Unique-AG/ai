@@ -1,8 +1,11 @@
-"""The text ``unique-cli web-search search`` prints, and web search within an output budget."""
+"""The text ``unique-cli web-search search`` prints, web search within an output budget, and a crawl that records
+only the pages its caller shows."""
 
 from __future__ import annotations
 
 import json
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -12,14 +15,18 @@ import pytest
 
 import unique_sdk
 from unique_sdk.cli.commands.web_search import (
+    CrawledPage,
     QueryFailed,
     QueryFound,
     SearchFailure,
     SearchResults,
+    ShownPages,
     ShownWebSource,
     WebSearchPending,
+    cmd_web_crawl,
     cmd_web_search,
     cmd_web_search_many,
+    crawl_web,
     search_web,
 )
 from unique_sdk.cli.config import Config
@@ -82,6 +89,20 @@ def _manifest_rows() -> list[tuple[int, str]]:
         (row["sourceNumber"], row["url"])
         for row in map(json.loads, manifest.read_text(encoding="utf-8").splitlines())
     ]
+
+
+def _write_manifest(rows: tuple[tuple[int, str], ...]) -> None:
+    if not rows:
+        return
+    manifest = Path.cwd() / ".unique" / "web-refs.jsonl"
+    manifest.parent.mkdir()
+    manifest.write_text(
+        "".join(
+            json.dumps({"sourceNumber": number, "url": url}) + "\n"
+            for number, url in rows
+        ),
+        encoding="utf-8",
+    )
 
 
 @dataclass(frozen=True)
@@ -405,16 +426,7 @@ class TestSearchWeb:
             case.hits_by_query, failing=case.failing
         )
         mock_review.return_value = _Resource(case.review or {})
-        if case.earlier_rows:
-            manifest = Path.cwd() / ".unique" / "web-refs.jsonl"
-            manifest.parent.mkdir()
-            manifest.write_text(
-                "".join(
-                    json.dumps({"sourceNumber": number, "url": url}) + "\n"
-                    for number, url in case.earlier_rows
-                ),
-                encoding="utf-8",
-            )
+        _write_manifest(case.earlier_rows)
 
         result = search_web(
             _state(),
@@ -441,3 +453,169 @@ class TestSearchWeb:
             search_web(_state(), ["revenue"], **options)
 
         mock_search.assert_not_called()
+
+
+def _crawl(results: list[dict[str, Any]]) -> _Resource:
+    return _Resource({"crawler": "BasicCrawler", "results": results})
+
+
+def _page(url: str, content: str | None = None) -> dict[str, Any]:
+    return {"url": url, "content": content or f"page {url}", "error": None}
+
+
+def _crawled(url: str, number: int, content: str | None = None) -> CrawledPage:
+    return CrawledPage(
+        url=url, number=number, title=None, content=content or f"page {url}", error=None
+    )
+
+
+_Pages = tuple[CrawledPage, ...]
+
+
+def _showing(urls: frozenset[str]) -> Callable[[_Pages], ShownPages[_Pages]]:
+    def show(pages: _Pages) -> ShownPages[_Pages]:
+        return ShownPages(value=pages, urls=urls)
+
+    return show
+
+
+@dataclass(frozen=True)
+class CrawlCase:
+    results: list[dict[str, Any]]
+    shown: frozenset[str]
+    expected_pages: tuple[CrawledPage, ...]
+    expected_rows: list[tuple[int, str]]
+    earlier_rows: tuple[tuple[int, str], ...] = ()
+
+
+CRAWL_CASES = {
+    "only the pages shown are recorded": CrawlCase(
+        results=[
+            _page("a1"),
+            _page("b2", content="URL: b2\n\nError: HTTP 403"),
+            _page("c3"),
+        ],
+        shown=frozenset({"a1", "b2"}),
+        expected_pages=(
+            _crawled("a1", 1),
+            CrawledPage(url="b2", number=2, title=None, content=None, error="HTTP 403"),
+            _crawled("c3", 3),
+        ),
+        expected_rows=[(1, "a1"), (2, "b2")],
+    ),
+    "a URL a search numbered keeps its number and gets its crawled row": CrawlCase(
+        results=[_page("b2"), _page("a1")],
+        earlier_rows=((1, "a1"),),
+        shown=frozenset({"a1", "b2"}),
+        expected_pages=(_crawled("b2", 2), _crawled("a1", 1)),
+        expected_rows=[(1, "a1"), (2, "b2"), (1, "a1")],
+    ),
+    "a lone surrogate in a page": CrawlCase(
+        results=[_page("a1", content="page \ud800")],
+        shown=frozenset({"a1"}),
+        expected_pages=(_crawled("a1", 1, content="page \ufffd"),),
+        expected_rows=[(1, "a1")],
+    ),
+}
+
+
+class TestCrawlWeb:
+    @pytest.mark.parametrize("case", CRAWL_CASES.values(), ids=CRAWL_CASES.keys())
+    @patch("unique_sdk.WebCrawl.crawl")
+    def test_show_sees_the_numbered_pages_and_only_those_it_shows_are_recorded(
+        self, mock_crawl: MagicMock, case: CrawlCase
+    ) -> None:
+        mock_crawl.return_value = _crawl(case.results)
+        _write_manifest(case.earlier_rows)
+
+        result = crawl_web(
+            _state(),
+            [page["url"] for page in case.results],
+            show=_showing(case.shown),
+        )
+
+        assert result == case.expected_pages
+        assert _manifest_rows() == case.expected_rows
+
+    @patch("unique_sdk.WebCrawl.crawl")
+    def test_the_number_of_a_page_not_shown_is_free_for_the_next_call(
+        self, mock_crawl: MagicMock
+    ) -> None:
+        mock_crawl.side_effect = [_crawl([_page("a1")]), _crawl([_page("b2")])]
+
+        crawl_web(_state(), ["a1"], show=_showing(frozenset()))
+        second = crawl_web(_state(), ["b2"], show=_showing(frozenset({"b2"})))
+
+        assert second == (_crawled("b2", 1),)
+        assert _manifest_rows() == [(1, "b2")]
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"urls": []},
+            {"urls": ["a1"], "parallel": 0},
+            {"urls": ["a1"], "crawler_config_raw": "garbage"},
+            {"urls": ["a1"], "refs_log_path": Path("linked") / "web-refs.jsonl"},
+        ],
+        ids=[
+            "no URLs",
+            "parallel below 1",
+            "an invalid crawler config",
+            "an unsafe manifest path",
+        ],
+    )
+    @patch("unique_sdk.WebCrawl.crawl")
+    def test_a_failure_has_the_cli_text_and_shows_nothing(
+        self, mock_crawl: MagicMock, options: dict[str, Any]
+    ) -> None:
+        mock_crawl.return_value = _crawl([_page("a1")])
+        (Path.cwd() / "real").mkdir()
+        (Path.cwd() / "linked").symlink_to(Path.cwd() / "real")
+        show = MagicMock()
+
+        result = crawl_web(_state(), show=show, **options)
+
+        assert result == SearchFailure(cmd_web_crawl(_state(), **options))
+        show.assert_not_called()
+        assert _manifest_rows() == []
+
+    @patch("unique_sdk.WebCrawl.crawl")
+    def test_a_failed_request_has_the_cli_text(self, mock_crawl: MagicMock) -> None:
+        mock_crawl.side_effect = unique_sdk.APIError("upstream failed")
+
+        result = crawl_web(_state(), ["a1"], show=_showing(frozenset({"a1"})))
+
+        assert result == SearchFailure(cmd_web_crawl(_state(), ["a1"]))
+        assert result == SearchFailure("web-crawl: upstream failed")
+
+    @patch("unique_sdk.WebCrawl.crawl")
+    def test_a_call_in_the_same_turn_numbers_after_the_pages_another_is_showing(
+        self, mock_crawl: MagicMock
+    ) -> None:
+        mock_crawl.side_effect = lambda **kwargs: _crawl(
+            [_page(url) for url in kwargs["urls"]]
+        )
+        first_showing = threading.Event()
+        second_showing = threading.Event()
+        second: list[object] = []
+
+        def show_first(pages: _Pages) -> ShownPages[_Pages]:
+            first_showing.set()
+            second_showing.wait(timeout=0.5)
+            return ShownPages(value=pages, urls=frozenset({"a1"}))
+
+        def show_second(pages: _Pages) -> ShownPages[_Pages]:
+            second_showing.set()
+            return ShownPages(value=pages, urls=frozenset({"b2"}))
+
+        def crawl_second() -> None:
+            first_showing.wait()
+            second.append(crawl_web(_state(), ["b2"], show=show_second))
+
+        thread = threading.Thread(target=crawl_second)
+        thread.start()
+        first = crawl_web(_state(), ["a1"], show=show_first)
+        thread.join()
+
+        assert (first, second) == ((_crawled("a1", 1),), [(_crawled("b2", 2),)])
+        assert _manifest_rows() == [(1, "a1"), (2, "b2")]
