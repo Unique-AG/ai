@@ -96,7 +96,7 @@ def _next_source_number(entries: list[dict[str, Any]]) -> int:
     return max(source_numbers, default=0) + 1
 
 
-def _fetch_error_message(content: Any) -> str | None:
+def fetch_error_message(content: Any) -> str | None:
     """Extract the failure message when ``content`` is a crawl-error payload.
 
     The web-search backend reports per-URL fetch failures in-band: proxy
@@ -131,7 +131,7 @@ def _annotate_web_results_for_citations(
     the same turn, so the crawled-content row carries the same citation
     marker the search-snippet row already advertised.
 
-    Crawl-error payloads (``_fetch_error_message``) are kept out of the
+    Crawl-error payloads (``fetch_error_message``) are kept out of the
     manifest's ``content`` field and recorded under ``error`` instead: the
     platform grounds the hallucination judge on manifest ``content``, so an
     in-band fetch error stored as content turns a correctly cited,
@@ -173,7 +173,7 @@ def _annotate_web_results_for_citations(
             result["citation"] = f"websource{source_number}"
             content = result.get("content")
             error = result.get("error")
-            fetch_error = _fetch_error_message(content)
+            fetch_error = fetch_error_message(content)
             if fetch_error is not None:
                 content = None
                 error = error or fetch_error

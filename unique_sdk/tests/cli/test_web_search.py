@@ -25,6 +25,7 @@ from unique_sdk.cli.commands.web_search import (
     _payload_from_resource,
     cmd_web_crawl,
     cmd_web_search,
+    fetch_error_message,
     is_error_output,
 )
 from unique_sdk.cli.commands.web_search_config import (
@@ -329,6 +330,31 @@ class TestCitationManifest:
         assert entry["content"] is None
         assert entry["error"] == "HTTP 403 while fetching URL"
         assert entry["snippet"] == "Total revenue decreased 12% YoY to $22.5B"
+
+    @pytest.mark.ai
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            ("URL: https://example.com/a\n\nError: HTTP 403", "HTTP 403"),
+            ("Error: timeout", "timeout"),
+            ("Error: HTTP 403\nretry later", "HTTP 403\nretry later"),
+            ("Error:", "unknown crawl error"),
+            ("Quarterly revenue. Error: rates are estimates.", None),
+            (None, None),
+        ],
+        ids=[
+            "a proxy crawler error after its URL line",
+            "a bare error",
+            "an error over several lines",
+            "an error without a message",
+            "page text",
+            "no text",
+        ],
+    )
+    def test_fetch_error_message_names_an_in_band_error(
+        self, content: object, expected: str | None
+    ) -> None:
+        assert fetch_error_message(content) == expected
 
     def test_error_content_with_redirected_url_is_kept_out_of_manifest(
         self, tmp_path: Path

@@ -1,7 +1,0 @@
-component: SDK
-kind: Added
-body: '`search_knowledge_base` in `unique_sdk.cli.commands.search` runs the `unique-cli search` knowledge-base search for a library caller within a given number of bytes. It shows the best-ranked results of every query that fit, cuts the top result when not even that one fits, writes citation manifest rows only for the results it shows, and returns the text with the `[sourceN]` number, title and content id of each shown result (`SearchResults`), or the error text the CLI prints (`SearchFailure`). `record_mcp_citation_sources` in `unique_sdk.cli.commands.mcp` returns the Sources block `record_mcp_citations` returns together with the `[mcpsourceN]` number and label of each source it lists. `unique-cli search` and `unique-cli mcp` output is unchanged.'
-time: 2026-12-04T10:25:07.86814+08:00
-custom:
-    Audience: developer
-    Ticket: UN-30006
