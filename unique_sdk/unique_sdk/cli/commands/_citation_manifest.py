@@ -21,13 +21,14 @@ import fcntl
 import json
 import os
 import tempfile
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 __all__ = [
     "UnsafeRefsLogPathError",
+    "_append_turn_refs_manifest_entries",
     "_append_turn_refs_manifest_entry",
     "_locked_turn_refs_manifest",
     "_read_turn_refs_manifest",
@@ -107,11 +108,22 @@ def _append_turn_refs_manifest_entry(
     refs_log_path: Path,
     payload: dict[str, Any],
 ) -> None:
-    """Append one JSON object as a single line, creating parents if needed.
+    """Append one JSON object as a single line, creating parents if needed."""
+    _append_turn_refs_manifest_entries(refs_log_path, [payload])
 
-    Uses ``O_NOFOLLOW`` and a 0o600 mode so a symlink swap between the
-    safety check and the open call still fails closed.
-    """
+
+def _append_turn_refs_manifest_entries(
+    refs_log_path: Path,
+    payloads: Sequence[dict[str, Any]],
+) -> None:
+    """Append each JSON object as a line, all in one write; a failed write cuts the manifest back to
+    its length before, and an open with ``O_NOFOLLOW`` and mode 0o600 fails closed on a symlink swap."""
+    if not payloads:
+        return
+    lines = "".join(
+        json.dumps(payload, default=str, ensure_ascii=False) + "\n"
+        for payload in payloads
+    ).encode("utf-8")
     _assert_safe_refs_log_path(refs_log_path)
     try:
         refs_log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,12 +141,18 @@ def _append_turn_refs_manifest_entry(
             f"failed to open refs log safely: {refs_log_path}"
         ) from exc
     try:
-        with os.fdopen(fd, "a", encoding="utf-8") as fp:
-            fp.write(json.dumps(payload, default=str, ensure_ascii=False) + "\n")
-    except OSError as exc:
-        raise UnsafeRefsLogPathError(
-            f"failed to write refs log: {refs_log_path}"
-        ) from exc
+        length_before = os.fstat(fd).st_size
+        try:
+            unwritten = memoryview(lines)
+            while unwritten:
+                unwritten = unwritten[os.write(fd, unwritten) :]
+        except OSError as exc:
+            os.ftruncate(fd, length_before)
+            raise UnsafeRefsLogPathError(
+                f"failed to write refs log: {refs_log_path}"
+            ) from exc
+    finally:
+        os.close(fd)
 
 
 def _rewrite_turn_refs_manifest(
