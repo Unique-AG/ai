@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-user-memory-v2026.50.0...unique-user-memory-v2026.52.0) (2026-12-04)
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-user-memory-v2026.48.0...unique-user-memory-v2026.50.0) (2026-12-04)
 
 

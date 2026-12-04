@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-web-search-v2026.50.0...unique-web-search-v2026.52.0) (2026-12-04)
+
+
+### Features
+
+* **search-proxy:** add Firecrawl as a web search engine [UN-30449] ([#2892](https://github.com/Unique-AG/ai/issues/2892)) ([4f63a7f](https://github.com/Unique-AG/ai/commit/4f63a7f2c2d05586dc1b7e4f2b7b0a2076823da8))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-web-search-v2026.48.0...unique-web-search-v2026.50.0) (2026-12-04)
 
 
