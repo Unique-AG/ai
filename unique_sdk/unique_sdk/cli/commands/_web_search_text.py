@@ -185,22 +185,6 @@ class WebText:
         tail = [[failed_line(self._failed, len(self._queries))]] if self._failed else []
         return joined("\n\n", [*lead, *blocks, *tail])
 
-    def numbered(self, *, known: Mapping[str, int], next_number: int) -> WebText:
-        """This text with a URL the manifest numbered keeping its number, and a new one numbered on
-        from ``next_number``."""
-        return WebText(
-            self._queries,
-            self._outcomes,
-            known=known,
-            next_number=next_number,
-            notice=self._notice,
-            note=self._note,
-            label=self._label,
-        )
-
-    def counts(self) -> list[int]:
-        return [len(hits) for hits in self._hits]
-
     def results(self, pick: Pick, text: str) -> SearchResults[ShownWebSource]:
         numbers = self._numbers(pick)
         return search_results(
@@ -227,9 +211,6 @@ class WebText:
             )
             for rank, number in zip(ranks, query_numbers, strict=True)
         ]
-
-    def snippet(self, query_index: int, rank: int) -> str:
-        return self._hits[query_index][rank].snippet
 
     def _numbers(self, pick: Pick) -> list[list[int]]:
         assigned: dict[str, int] = {}

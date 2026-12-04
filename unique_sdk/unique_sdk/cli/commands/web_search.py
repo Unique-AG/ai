@@ -60,6 +60,7 @@ from unique_sdk.cli.commands._search_fit import (
 from unique_sdk.cli.commands._search_fit import QueryFailed as QueryFailed
 from unique_sdk.cli.commands._search_fit import QueryFound as QueryFound
 from unique_sdk.cli.commands._web_search_text import (
+    WebQuery,
     WebText,
     all_failed_text,
     format_many_search_results,
@@ -1096,20 +1097,15 @@ def search_web(
         )
     try:
         return _fit_and_record(
-            WebText(
-                plan.queries,
-                [
-                    outcome
-                    if isinstance(outcome, str)
-                    else parse_web_query(outcome, snippet_chars=snippet_chars)
-                    for outcome in outcomes
-                ],
-                known={},
-                next_number=1,
-                notice=plan.notice,
-                note=partial(budget_note, several=len(plan.queries) > 1),
-                label=label,
-            ),
+            plan.queries,
+            [
+                outcome
+                if isinstance(outcome, str)
+                else parse_web_query(outcome, snippet_chars=snippet_chars)
+                for outcome in outcomes
+            ],
+            notice=plan.notice,
+            label=label,
             max_size=max_output_size,
             measure=measure,
             refs_log_path=refs_log_path
@@ -1120,14 +1116,35 @@ def search_web(
 
 
 def _fit_and_record(
-    text: WebText, *, max_size: int, measure: Measure, refs_log_path: Path
+    queries: Sequence[str],
+    outcomes: Sequence[WebQuery | str],
+    *,
+    notice: str | None,
+    label: Callable[[str], str],
+    max_size: int,
+    measure: Measure,
+    refs_log_path: Path,
 ) -> SearchResults[ShownWebSource]:
     """The pick whose whole text fits ``max_size``, numbered, rendered and then recorded under the
     manifest lock, since a result's size depends on its number."""
-    counts = text.counts()
+    hits = [
+        outcome.hits if isinstance(outcome, WebQuery) else () for outcome in outcomes
+    ]
+    counts = [len(query_hits) for query_hits in hits]
     order = round_robin(
         [[(index, rank) for rank in range(count)] for index, count in enumerate(counts)]
     )
+
+    def web_text(entries: list[dict[str, Any]]) -> WebText:
+        return WebText(
+            queries,
+            outcomes,
+            known=_source_numbers_by_url(entries),
+            next_number=_next_source_number(entries),
+            notice=notice,
+            note=partial(budget_note, several=len(queries) > 1),
+            label=label,
+        )
 
     def results(text: WebText, pick: Pick) -> SearchResults[ShownWebSource]:
         return text.results(
@@ -1136,20 +1153,17 @@ def _fit_and_record(
         )
 
     if not order:
-        return results(text, taken(counts, ()))
+        return results(web_text([]), taken(counts, ()))
     with _locked_turn_refs_manifest(
         refs_log_path, lock_filename=_WEB_REFS_LOCK_FILENAME
     ):
-        entries = _read_turn_refs_manifest(refs_log_path)
-        text = text.numbered(
-            known=_source_numbers_by_url(entries),
-            next_number=_next_source_number(entries),
-        )
+        text = web_text(_read_turn_refs_manifest(refs_log_path))
+        top = order[0]
         pick = fitted(
             order,
             counts,
             fits=lambda candidate: measure(text.parts(candidate)) <= max_size,
-            cuttable=text.snippet(order[0].query_index, order[0].rank),
+            cuttable=hits[top.query_index][top.rank].snippet,
         )
         shown = results(text, pick)
         _append_turn_refs_manifest_entries(
