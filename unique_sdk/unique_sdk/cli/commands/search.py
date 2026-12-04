@@ -484,9 +484,9 @@ def _fit_and_record(
     budget: _OutputSize,
     refs_log_path: Path,
 ) -> SearchResults[ShownSource]:
-    """The pick whose whole text fits ``budget``, numbered and recorded under the manifest lock,
-    since a block's size depends on its number."""
-    counts = [len(results) for results in ranked]
+    """The pick whose whole text fits ``budget``, numbered, rendered and then recorded under the
+    manifest lock, since a block's size depends on its number."""
+    counts = [len(ranked_results) for ranked_results in ranked]
 
     def kb_text(first_number: int) -> KbText:
         return KbText(
@@ -502,28 +502,30 @@ def _fit_and_record(
     def fits(text: KbText, pick: Pick) -> bool:
         return budget.measure(text.parts(pick)) <= budget.max_size
 
+    def results(text: KbText, pick: Pick) -> SearchResults[ShownSource]:
+        return text.results(
+            pick,
+            within(
+                "".join(text.parts(pick)),
+                max_size=budget.max_size,
+                measure=budget.measure,
+            ),
+        )
+
     if not order:
-        text = kb_text(1)
-        pick = taken(counts, ())
-    else:
-        with _locked_turn_refs_manifest(refs_log_path, lock_filename=_LOCK_FILENAME):
-            text = kb_text(len(_read_turn_refs_manifest(refs_log_path)) + 1)
-            top = ranked[order[0].query_index][order[0].rank]
-            pick = fitted(
-                order, counts, fits=partial(fits, text), cuttable=_result_text(top)
-            )
-            _append_turn_refs_manifest_entries(
-                refs_log_path,
-                [_result_to_chunk_payload(result) for result in _shown(ranked, pick)],
-            )
-    return text.results(
-        pick,
-        within(
-            "".join(text.parts(pick)),
-            max_size=budget.max_size,
-            measure=budget.measure,
-        ),
-    )
+        return results(kb_text(1), taken(counts, ()))
+    with _locked_turn_refs_manifest(refs_log_path, lock_filename=_LOCK_FILENAME):
+        text = kb_text(len(_read_turn_refs_manifest(refs_log_path)) + 1)
+        top = ranked[order[0].query_index][order[0].rank]
+        pick = fitted(
+            order, counts, fits=partial(fits, text), cuttable=_result_text(top)
+        )
+        shown = results(text, pick)
+        _append_turn_refs_manifest_entries(
+            refs_log_path,
+            [_result_to_chunk_payload(result) for result in _shown(ranked, pick)],
+        )
+    return shown
 
 
 def _record(refs_log_path: Path, shown: Sequence[Any]) -> int:

@@ -43,6 +43,7 @@ from unique_sdk.cli.commands._search_fit import (
     PREVIEW_CHARS,
     FetchPool,
     Measure,
+    Pick,
     SearchFailure,
     SearchResults,
     ShownWebSource,
@@ -1120,39 +1121,44 @@ def search_web(
 def _fit_and_record(
     text: WebText, *, max_size: int, measure: Measure, refs_log_path: Path
 ) -> SearchResults[ShownWebSource]:
-    """The pick whose whole text fits ``max_size``, numbered and recorded under the manifest lock,
-    since a result's size depends on its number."""
+    """The pick whose whole text fits ``max_size``, numbered, rendered and then recorded under the
+    manifest lock, since a result's size depends on its number."""
     counts = text.counts()
     order = round_robin(
         [[(index, rank) for rank in range(count)] for index, count in enumerate(counts)]
     )
-    pick = taken(counts, ())
-    if order:
-        with _locked_turn_refs_manifest(
-            refs_log_path, lock_filename=_WEB_REFS_LOCK_FILENAME
-        ):
-            entries = _read_turn_refs_manifest(refs_log_path)
-            text = text.numbered(
-                known=_source_numbers_by_url(entries),
-                next_number=_next_source_number(entries),
-            )
-            pick = fitted(
-                order,
-                counts,
-                fits=lambda candidate: measure(text.parts(candidate)) <= max_size,
-                cuttable=text.snippet(order[0].query_index, order[0].rank),
-            )
-            _append_turn_refs_manifest_entries(
-                refs_log_path,
-                [
-                    _manifest_entry(hit.result, url=hit.url, source_number=number)
-                    for hit, number in text.shown(pick)
-                ],
-            )
-    return text.results(
-        pick,
-        within("".join(text.parts(pick)), max_size=max_size, measure=measure),
-    )
+
+    def results(text: WebText, pick: Pick) -> SearchResults[ShownWebSource]:
+        return text.results(
+            pick,
+            within("".join(text.parts(pick)), max_size=max_size, measure=measure),
+        )
+
+    if not order:
+        return results(text, taken(counts, ()))
+    with _locked_turn_refs_manifest(
+        refs_log_path, lock_filename=_WEB_REFS_LOCK_FILENAME
+    ):
+        entries = _read_turn_refs_manifest(refs_log_path)
+        text = text.numbered(
+            known=_source_numbers_by_url(entries),
+            next_number=_next_source_number(entries),
+        )
+        pick = fitted(
+            order,
+            counts,
+            fits=lambda candidate: measure(text.parts(candidate)) <= max_size,
+            cuttable=text.snippet(order[0].query_index, order[0].rank),
+        )
+        shown = results(text, pick)
+        _append_turn_refs_manifest_entries(
+            refs_log_path,
+            [
+                _manifest_entry(hit.result, url=hit.url, source_number=number)
+                for hit, number in text.shown(pick)
+            ],
+        )
+    return shown
 
 
 def _format_many_search_results_json(

@@ -32,15 +32,8 @@ class Blocks(Enum):
 
 
 def format_source_block(source_number: int, result: Any) -> str:
-    """Render one search result as a ``<sourceN>...</sourceN>`` block.
-
-    Mirrors the legacy ``unique_ai`` source format that the Swappable
-    Intelligence runner's reference post-processor recognises — ``<sourceN>``
-    open/close tags with ``<|document|>``, ``<|page|>``, ``<|info|>``
-    sub-sections. The chunk-level metadata (startPage, endPage, url, etc.)
-    is captured in full in the JSONL manifest for the runner to consume;
-    only the human-relevant bits appear in the on-screen block.
-    """
+    """One result as the ``<sourceN>`` block the runner's reference post-processor recognises; the
+    full chunk metadata lives in the manifest row."""
     return "".join(
         _source_parts(
             str(source_number), _head(result, unchanged) + result_text(result)

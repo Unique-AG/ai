@@ -156,6 +156,8 @@ The other arguments are those of `unique-cli search`: up to 8 queries, `folder`,
 - `output_size`: how the caller's consumer measures a text; by default its UTF-8 byte length. Pass the consumer's own measure when it counts another form of the text, for example the length of the text as an escaped JSON string when the consumer sends it that way and cuts that. The measure must add up over a join, as any per-character measure does: `output_size(a + b) == output_size(a) + output_size(b) - output_size("")`.
 - `read_rest`: when set, it is called with the `ShownSource` of a cut result and returns a sentence the cut note ends with, for example how to read the rest when the consumer has a shell. The sentence counts toward the budget.
 
+`output_size` and `read_rest` run while the manifest lock is held, before any row is written: keep them pure and quick, and never search from inside them.
+
 | Case | Result |
 |---|---|
 | Everything fits | `SearchResults` whose text is what `unique-cli search` prints for those results, with the previews below. |
