@@ -35,6 +35,12 @@ __all__ = [
     "_rewrite_turn_refs_manifest",
 ]
 
+_ESCAPED_LINE_BREAKS = str.maketrans(
+    {"\u0085": "\\u0085", " ": "\\u2028", " ": "\\u2029"}
+)
+"""Line breaks a JSON string may hold raw but ``str.splitlines`` splits on; escaped, a row parses to the same value
+and every line reader sees one row per line."""
+
 
 class UnsafeRefsLogPathError(OSError):
     """Raised when the internal refs log path would follow a symlink.
@@ -156,7 +162,8 @@ def _cut_back(fd: int, length: int, refs_log_path: Path, error: OSError) -> NoRe
 
 
 def _json_line(payload: dict[str, Any]) -> str:
-    return json.dumps(payload, default=str, ensure_ascii=False) + "\n"
+    row = json.dumps(payload, default=str, ensure_ascii=False)
+    return row.translate(_ESCAPED_LINE_BREAKS) + "\n"
 
 
 def _open_for_append(refs_log_path: Path) -> int:
@@ -227,7 +234,7 @@ def _rewrite_turn_refs_manifest(
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fp:
             for entry in entries:
-                fp.write(json.dumps(entry, default=str, ensure_ascii=False) + "\n")
+                fp.write(_json_line(entry))
         os.replace(tmp_path, refs_log_path)
     except OSError as exc:
         # The live manifest is untouched; drop the partial temp file.

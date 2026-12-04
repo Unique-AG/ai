@@ -324,6 +324,26 @@ BUDGET_CASES = {
             expected_rows=[(1, "u" * 2_100)],
         )
     ),
+    "a snippet holding line breaks a JSON string keeps raw": BudgetCase(
+        queries=["revenue"],
+        hits_by_query={"revenue": [_hit("a1", snippet="S\u0085a b c")]},
+        max_output_size=10_000,
+        expected=SearchResults(
+            text=(
+                "engine: Google    query: 'revenue'\n"
+                "Found 1 result(s):\n\n"
+                "  1. T a1 [websource1]\n     a1\n     S\u0085a b c"
+            ),
+            queries=(
+                QueryFound(
+                    query="revenue",
+                    shown=(ShownWebSource(number=1, title="T a1", url="a1"),),
+                    left_out=0,
+                ),
+            ),
+        ),
+        expected_rows=[(1, "a1")],
+    ),
     "no result fits": BudgetCase(
         queries=["revenue"],
         hits_by_query={"revenue": [_hit("a1")]},
