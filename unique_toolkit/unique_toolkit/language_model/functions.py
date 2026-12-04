@@ -257,6 +257,7 @@ def _to_search_context(
             endPage=chunk.end_page,
             order=chunk.order,
             object=chunk.object,
+            **({"description": chunk.description} if chunk.description else {}),
         )
         for chunk in chunks
     ]

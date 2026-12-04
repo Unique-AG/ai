@@ -61,6 +61,14 @@ class ContentChunk(BaseModel):
         default=None,
         description="The title of the chunk. For document chunks this is the title of the document.",
     )
+    description: str | None = Field(
+        default=None,
+        description=(
+            "Saved as the description of the chat reference made from this chunk. "
+            'MCP records carry the ``{"mcp": {connectorName, title, details?, '
+            "mcpServerId?}}`` JSON the chat renders as a connector card."
+        ),
+    )
     start_page: int | None = Field(
         default=None,
         description="The start page of the chunk. For document chunks this is the start page of the document.",

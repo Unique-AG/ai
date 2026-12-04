@@ -374,7 +374,12 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
             fallback_text=full_text,
         )
         records = [
-            (item.get("title") or self._source_name(), item.get("url"), text)
+            (
+                item.get("title") or self._source_name(),
+                item.get("url"),
+                text,
+                item.get("details"),
+            )
             for item in items
             if (text := item.get("text") or _link_label(item))
         ]
@@ -390,13 +395,15 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
 
         chunks: list[ContentChunk] = []
         references: list[ContentReference] = []
-        for index, (title, url, text) in enumerate(records):
+        for index, (title, url, text, details) in enumerate(records):
             source_id = f"mcp:{self._mcp_server.name}:{self.name}:{call_id}:{index}"
+            description = self._card_description(title, details)
             chunks.append(
                 ContentChunk(
                     id=source_id,
                     key=title,
                     title=title,
+                    description=description,
                     text=text,
                     url=url,
                     order=index,
@@ -409,10 +416,23 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
                     sequence_number=index + 1,
                     source=f"mcp:{self._mcp_server.name}",
                     source_id=source_id,
+                    description=description,
                     url=url,
                 )
             )
         return chunks, references, remainder
+
+    def _card_description(self, title: str, details: object) -> str:
+        """The ``{"mcp": {...}}`` card payload chat reads from a reference's
+        description, the same shape Conduct writes."""
+        card = {
+            "connectorName": self._mcp_server.name,
+            "title": title,
+            "mcpServerId": self._mcp_server.id,
+        }
+        if isinstance(details, str) and details:
+            card["details"] = details
+        return json.dumps({"mcp": card}, ensure_ascii=False)
 
     def _log_uncited_links(
         self, result: dict[str, Any], chunks: list[ContentChunk]

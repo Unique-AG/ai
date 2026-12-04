@@ -1573,6 +1573,46 @@ class TestMCPToolWrapperRecordReferences:
         assert references[0].source_id == chunks[0].id
 
     @pytest.mark.ai
+    def test_extract_record_references__describes_each_record_as_a_connector_card_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        result = _json_text_result(
+            {
+                "results": [
+                    {
+                        "subject": "Weekly sync",
+                        "date": "2026-12-07",
+                        "organizer": "Jamie",
+                    },
+                    {"subject": "Retro"},
+                ]
+            }
+        )
+
+        chunks, references, _ = mcp_tool_wrapper._extract_record_references(result)
+
+        cards = [json.loads(chunk.description or "") for chunk in chunks]
+        assert cards == [
+            {
+                "mcp": {
+                    "connectorName": "Test MCP Server",
+                    "title": "Weekly sync",
+                    "mcpServerId": "server_123",
+                    "details": "2026-12-07",
+                }
+            },
+            {
+                "mcp": {
+                    "connectorName": "Test MCP Server",
+                    "title": "Retro",
+                    "mcpServerId": "server_123",
+                }
+            },
+        ]
+        assert [r.description for r in references] == [c.description for c in chunks]
+
+    @pytest.mark.ai
     def test_extract_record_references__returns_fields_outside_records_AI(
         self,
         mcp_tool_wrapper: MCPToolWrapper,
