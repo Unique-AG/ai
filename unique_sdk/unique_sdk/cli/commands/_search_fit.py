@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable, Hashable, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
-from typing import Generic, Protocol, TypeVar
+from typing import Generic, Protocol, TypeVar, cast
 
 PREVIEW_CHARS = 200
 """How much of a line a text previews: a web snippet, and in a budgeted text a query, an error or a title."""
@@ -33,6 +33,7 @@ class _Numbered(Protocol):
 SourceT = TypeVar("SourceT", bound=_Numbered)
 ItemT = TypeVar("ItemT")
 ResultT = TypeVar("ResultT")
+ValueT = TypeVar("ValueT")
 
 
 @dataclass(frozen=True)
@@ -392,7 +393,7 @@ class FetchPool:
         *,
         concurrency: int,
     ) -> list[ResultT]:
-        """``fetch`` of every item, in order, at most ``concurrency`` at a time."""
+        """``fetch`` of every item as ``valid_text`` makes it, in order, at most ``concurrency`` at a time."""
         stride = min(concurrency, len(items))
         futures = [
             self._executor.submit(_every, fetch, items, start, stride)
@@ -414,4 +415,24 @@ class FetchPool:
 def _every(
     fetch: Callable[[ItemT], ResultT], items: Sequence[ItemT], start: int, stride: int
 ) -> list[tuple[int, ResultT]]:
-    return [(index, fetch(items[index])) for index in range(start, len(items), stride)]
+    return [
+        (index, valid_text(fetch(items[index])))
+        for index in range(start, len(items), stride)
+    ]
+
+
+def valid_text(value: ValueT) -> ValueT:
+    """``value`` with U+FFFD for each lone surrogate in its strings, a dict's or list's changed in place: JSON can carry
+    one, no Unicode encoding can, so the text could not be measured, shown or recorded."""
+    if isinstance(value, str):
+        return cast(
+            ValueT,
+            value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace"),
+        )
+    if isinstance(value, dict):
+        items = [(valid_text(key), valid_text(item)) for key, item in value.items()]
+        dict.clear(value)
+        dict.update(value, items)
+    elif isinstance(value, list):
+        value[:] = [valid_text(item) for item in value]
+    return value

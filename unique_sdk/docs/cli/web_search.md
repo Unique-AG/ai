@@ -56,7 +56,7 @@ The other arguments are those of `unique-cli web-search search`: up to 8 queries
 
 When the review answers at once with approved queries, which may differ from those asked, the text starts with `These are the user-approved queries.`
 
-The whole text, a `SearchFailure`'s included, never measures more than `max_output_size`. Echoed queries, engine names, errors and titles longer than 200 characters are previewed (their start and `...`). A URL longer than 2,048 characters, the sitemaps protocol's limit, is previewed in the text; `ShownWebSource.url` and the manifest row keep it whole. A text that still does not fit keeps its leading whole paragraphs that fit, else its leading whole lines, else its leading characters.
+The whole text, a `SearchFailure`'s included, never measures more than `max_output_size`. Echoed queries, engine names, errors and titles longer than 200 characters are previewed (their start and `...`). A lone surrogate in a result, which JSON can carry but no Unicode encoding can, is shown, measured and recorded as U+FFFD. A URL longer than 2,048 characters, the sitemaps protocol's limit, is previewed in the text; `ShownWebSource.url` and the manifest row keep it whole. A text that still does not fit keeps its leading whole paragraphs that fit, else its leading whole lines, else its leading characters.
 
 Each shown result gets one manifest row, and a URL two queries show gets a row in each. The rows are appended in one write under the manifest lock; a failed write leaves the manifest as it was. A URL already in the manifest keeps its number; a new URL is numbered on from the highest number there, in text order, so the numbers stay contiguous. A later call, a crawl, or a concurrent `unique-cli web-search` continues the numbering.
 

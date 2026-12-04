@@ -344,6 +344,26 @@ BUDGET_CASES = {
         ),
         expected_rows=[(1, "a1")],
     ),
+    "a lone surrogate in a title and a snippet": BudgetCase(
+        queries=["revenue"],
+        hits_by_query={"revenue": [_hit("a1", title="T \ud800", snippet="S \udfff")]},
+        max_output_size=10_000,
+        expected=SearchResults(
+            text=(
+                "engine: Google    query: 'revenue'\n"
+                "Found 1 result(s):\n\n"
+                "  1. T � [websource1]\n     a1\n     S �"
+            ),
+            queries=(
+                QueryFound(
+                    query="revenue",
+                    shown=(ShownWebSource(number=1, title="T �", url="a1"),),
+                    left_out=0,
+                ),
+            ),
+        ),
+        expected_rows=[(1, "a1")],
+    ),
     "no result fits": BudgetCase(
         queries=["revenue"],
         hits_by_query={"revenue": [_hit("a1")]},
