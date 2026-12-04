@@ -1034,7 +1034,7 @@ def cmd_web_search_resume(
 @dataclass(frozen=True)
 class WebSearchPending:
     """The user has not yet answered the query review: nothing was searched and no row was written.
-    Once they approve, ``search_web(state, [], chat_id=chat_id, review_id=review_id)`` searches the approved queries."""
+    Once they approve, ``search_web(state, [], max_output_size=…, chat_id=…, review_id=…)`` searches the approved queries."""
 
     review_id: str
     chat_id: str

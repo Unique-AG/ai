@@ -45,12 +45,12 @@ The other arguments are those of `unique-cli web-search search`: up to 8 queries
 
 | Case | Result |
 |---|---|
-| Everything fits | `SearchResults` whose text is what `unique-cli web-search search` prints for those results, except that a result without a URL is left out: it is not a source. |
+| Everything fits | `SearchResults` whose text is what `unique-cli web-search search` prints for those results, with the previews below and snippets as long as `snippet_chars`, except that a result without a URL is left out: it is not a source. |
 | Over the budget | Results are taken round-robin by rank, every query's best result first, up to the first one whose text does not fit. The text starts with `Output budget reached: N lower-ranked result(s) left out.` and advice; when a query that has results shows none of them, with `Output budget reached: N result(s) left out, none shown for K query(s).` A query that shows none says `Results left out: output budget reached.` under its engine and query line. Every result a query leaves out ranks below every result it shows. |
-| The top result alone is over the budget | It is shown with its title, citation and URL. Its snippet, as `snippet_chars` shows it, is cut between characters to the longest start that fits, followed by `[X of this result's Y bytes not shown: output budget reached.]`, where Y is the size of that shown snippet. |
+| The top result alone is over the budget | It is shown with its title, citation and URL. Its snippet, as `snippet_chars` shows it, is cut between characters to the longest start that fits, followed by `[The rest of this result's Y bytes is not shown: output budget reached.]`, where Y is the size of that shown snippet. |
 | No result fits, not even a cut of the top one | No result is shown and no manifest row is written. The text starts with `No result fits in the output budget: N result(s) left out.` |
 | Some queries fail | Each failed query is a `QueryFailed`; its block shows `ERROR: web-search: …`, and the text ends with `F of M queries failed.` |
-| The user must approve the queries | `WebSearchPending(review_id, chat_id)`: nothing was searched and no manifest row was written. The review is the elicitation `review_id`. Once the user has approved it, `search_web(state, [], chat_id=chat_id, review_id=review_id)` searches the approved queries. |
+| The user must approve the queries | `WebSearchPending(review_id, chat_id)`: nothing was searched and no manifest row was written. The review is the elicitation `review_id`. Once the user has approved it, `search_web(state, [], max_output_size=…, chat_id=chat_id, review_id=review_id)` searches the approved queries. |
 | The search cannot run | `SearchFailure` with the text `unique-cli web-search search` prints: no queries or too many, an invalid engine, crawler or config file, a review the user declined or let expire, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written. |
 | `max_output_size < 1`, or `snippet_chars` of 3 or less (no room for a character before `...`) | `ValueError`. |
 
