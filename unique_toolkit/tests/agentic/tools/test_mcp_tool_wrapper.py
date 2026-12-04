@@ -2189,6 +2189,27 @@ class TestMCPToolWrapperUncitedLinks:
 
     @pytest.mark.ai
     @pytest.mark.asyncio
+    async def test_run__logs_an_unknown_scheme_or_unique_type_as_other_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        text = (
+            "See unique://acme-merger-project/notes and "
+            "jane-doe-crm://record/1 for details."
+        )
+        result = {"content": [{"type": "text", "text": text}]}
+
+        await _run_with_result(mcp_tool_wrapper, result, caplog)
+
+        logs = _uncited_link_logs(caplog)
+        assert len(logs) == 1
+        assert "(other: 1, unique://other: 1)" in logs[0]
+        assert "acme" not in logs[0]
+        assert "jane" not in logs[0]
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
     async def test_run__scans_a_long_run_without_a_scheme_in_linear_time_AI(
         self,
         mcp_tool_wrapper: MCPToolWrapper,

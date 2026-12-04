@@ -42,8 +42,14 @@ _LINK_PATTERN = re.compile(
     r"(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s<>\"'()\[\]{}\\]+", re.IGNORECASE
 )
 _RESOURCE_TYPE_PATTERN = re.compile(r"[a-z0-9_-]*", re.IGNORECASE)
+# Link labels in logs come only from these lists. Anything else is ``other``, so
+# a scheme or resource name taken from the tool result never reaches the log.
+_LOGGED_SCHEMES = frozenset(
+    {"http", "https", "ftp", "ftps", "sftp", "file", "s3", "ws", "wss"}
+)
+_LOGGED_UNIQUE_TYPES = frozenset({"content", "folder", "chat", "scope"})
 # Paging and warning text is short. A longer reminder would be kept whole by the
-# token reducer, which cannot shorten a tool message that has sources.
+# token reducer, which shortens a tool message's sources but not its reminder.
 _MAX_REMINDER_CHARS = 4000
 _REMINDER_TRUNCATION_MARKER = "\n[... truncated]"
 # Leftover JSON over the limit has its longest strings shortened first, in these
@@ -606,15 +612,15 @@ def _is_openable(link: str) -> bool:
 
 
 def _scheme_label(link: str) -> str:
-    """``unique://`` links are told apart by resource type, such as ``unique://folder``.
-    Only the leading name characters are kept, so a query such as
-    ``?access_token=…`` never reaches the log."""
+    """A fixed label for a link: a known scheme, or ``unique://`` with a known
+    resource type such as ``unique://folder``. Everything else is ``other``."""
     scheme, _, rest = link.partition("://")
     scheme = scheme.lower()
     if scheme == "unique":
         match = _RESOURCE_TYPE_PATTERN.match(rest)
-        return f"unique://{match.group(0).lower() if match else ''}"
-    return scheme
+        resource = match.group(0).lower() if match else ""
+        return f"unique://{resource if resource in _LOGGED_UNIQUE_TYPES else 'other'}"
+    return scheme if scheme in _LOGGED_SCHEMES else "other"
 
 
 def _count_by_scheme(links: list[str]) -> str:
