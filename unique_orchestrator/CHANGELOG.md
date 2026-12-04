@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-orchestrator-v2026.48.0...unique-orchestrator-v2026.50.0) (2026-12-04)
+
+
+### Features
+
+* **chat-history-search:** keep ChatHistorySearch when the user picks tools [UN-29150] ([#2920](https://github.com/Unique-AG/ai/issues/2920)) ([7daffd9](https://github.com/Unique-AG/ai/commit/7daffd9afc6b39e4086aa1a6d9700d581c61903e))
+* **orchestrator:** add ChatHistorySearch in project chats [UN-29150] ([#2904](https://github.com/Unique-AG/ai/issues/2904)) ([af5884d](https://github.com/Unique-AG/ai/commit/af5884d65dc3644dec2643658f129a7bee7018d5))
+* **orchestrator:** add project memory to the system prompt of project chats [UN-29145] ([#2898](https://github.com/Unique-AG/ai/issues/2898)) ([5b370c8](https://github.com/Unique-AG/ai/commit/5b370c8cc23449ee23e7157ad468c475c584302b))
+* **orchestrator:** show skill load counts in the debug info [UN-30534] ([#2880](https://github.com/Unique-AG/ai/issues/2880)) ([a265893](https://github.com/Unique-AG/ai/commit/a265893eb54a2ddad04b4423fc842c756c7a290b))
+* **skill-tool:** size the skill list by the model's context window [UN-30534] ([#2875](https://github.com/Unique-AG/ai/issues/2875)) ([5b41e8f](https://github.com/Unique-AG/ai/commit/5b41e8f3ff027e947d0d8e7f25e2e5eedf0467a5))
+
+
+### Bug Fixes
+
+* **orchestrator:** limit, retry and cache skill file downloads [UN-30534] ([#2869](https://github.com/Unique-AG/ai/issues/2869)) ([b7cf94e](https://github.com/Unique-AG/ai/commit/b7cf94e3d55bd153faf4b49a9523e571c692df23))
+* **orchestrator:** record zero skill counts when no skills are usable [UN-30534] ([#2881](https://github.com/Unique-AG/ai/issues/2881)) ([79c45b4](https://github.com/Unique-AG/ai/commit/79c45b414719a5a7dd633781f0511271760bfc7a))
+
+
+### Miscellaneous
+
+* arm release 2026.50.0 ([32ba2fe](https://github.com/Unique-AG/ai/commit/32ba2fe1069cc772127bab1b2794318eb6d3d167))
+
 ## [2026.48.0](https://github.com/Unique-AG/ai/compare/unique-orchestrator-v2026.46.0...unique-orchestrator-v2026.48.0) (2026-11-20)
 
 

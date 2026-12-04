@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.50.0](https://github.com/Unique-AG/ai/compare/uqadm-v2026.48.0...uqadm-v2026.50.0) (2026-12-04)
+
+
+### Features
+
+* **uqadm:** attach matched MCP servers on space migrate and upsert ([#2648](https://github.com/Unique-AG/ai/issues/2648)) ([b4a31d2](https://github.com/Unique-AG/ai/commit/b4a31d21fcff96ce8d7770317b5d4f6afc1d1b6f))
+
+
+### Miscellaneous
+
+* arm release 2026.50.0 ([32ba2fe](https://github.com/Unique-AG/ai/commit/32ba2fe1069cc772127bab1b2794318eb6d3d167))
+
 ## [2026.48.0](https://github.com/Unique-AG/ai/compare/uqadm-v2026.46.0...uqadm-v2026.48.0) (2026-11-20)
 
 

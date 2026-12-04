@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.48.0...unique-toolkit-v2026.50.0) (2026-12-04)
+
+
+### Features
+
+* **orchestrator:** add project memory to the system prompt of project chats [UN-29145] ([#2898](https://github.com/Unique-AG/ai/issues/2898)) ([5b370c8](https://github.com/Unique-AG/ai/commit/5b370c8cc23449ee23e7157ad468c475c584302b))
+* **toolkit:** add amazon-ergo-1.0 model info [UN-31010] ([#2910](https://github.com/Unique-AG/ai/issues/2910)) ([fdedb8d](https://github.com/Unique-AG/ai/commit/fdedb8d166d63dcc2e927c34642f34e6b9367bbf))
+* **toolkit:** add the experimental ProjectChats resource for project chat search [UN-29429] ([#2858](https://github.com/Unique-AG/ai/issues/2858)) ([5882107](https://github.com/Unique-AG/ai/commit/588210719d455644bad30c837b60dda8252e2d01))
+
+
+### Bug Fixes
+
+* **orchestrator:** limit, retry and cache skill file downloads [UN-30534] ([#2869](https://github.com/Unique-AG/ai/issues/2869)) ([b7cf94e](https://github.com/Unique-AG/ai/commit/b7cf94e3d55bd153faf4b49a9523e571c692df23))
+* **toolkit:** cite MCP tool results without reference metadata [UN-30283] ([#2879](https://github.com/Unique-AG/ai/issues/2879)) ([f708ae0](https://github.com/Unique-AG/ai/commit/f708ae0acf9666bb0910210c8bb6dae38f7891a6))
+* **toolkit:** cover wide tables, escaping and regeneration in the code interpreter PDF rules [UN-28750] ([#2834](https://github.com/Unique-AG/ai/issues/2834)) ([111cdb6](https://github.com/Unique-AG/ai/commit/111cdb69d5b14ce032a933619b981671f4ca308d))
+* **toolkit:** let the hallucination check read MCP paging and warning text [UN-30283] ([#2916](https://github.com/Unique-AG/ai/issues/2916)) ([0b4b84b](https://github.com/Unique-AG/ai/commit/0b4b84b3eba4536e1e1ed4fcf1278ffd9ade26fd))
+
+
+### Miscellaneous
+
+* arm release 2026.50.0 ([32ba2fe](https://github.com/Unique-AG/ai/commit/32ba2fe1069cc772127bab1b2794318eb6d3d167))
+
 ## [2026.48.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.46.0...unique-toolkit-v2026.48.0) (2026-11-20)
 
 

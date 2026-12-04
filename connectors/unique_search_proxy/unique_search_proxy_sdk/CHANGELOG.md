@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-search-proxy-sdk-v2026.48.0...unique-search-proxy-sdk-v2026.50.0) (2026-12-04)
+
+
+### Features
+
+* **search-proxy:** add client hooks to validate requests [UN-30757] ([#2896](https://github.com/Unique-AG/ai/issues/2896)) ([1edf142](https://github.com/Unique-AG/ai/commit/1edf142952c6f9cf7337fa27bca2764c52a07717))
+
+
+### Miscellaneous
+
+* arm release 2026.50.0 ([32ba2fe](https://github.com/Unique-AG/ai/commit/32ba2fe1069cc772127bab1b2794318eb6d3d167))
+
 ## [2026.48.0](https://github.com/Unique-AG/ai/compare/unique-search-proxy-sdk-v2026.46.0...unique-search-proxy-sdk-v2026.48.0) (2026-11-20)
 
 
