@@ -80,6 +80,8 @@ class Message(APIResource["Message"]):
     class ListParams(RequestOptions):
         chatId: str
         excludeGptRequest: NotRequired[bool]
+        projection: NotRequired[Literal["slim"]]
+        take: NotRequired[int]
 
     class RetrieveParams(RequestOptions):
         chatId: str
