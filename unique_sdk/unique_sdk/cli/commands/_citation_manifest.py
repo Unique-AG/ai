@@ -24,7 +24,7 @@ import tempfile
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 __all__ = [
     "UnsafeRefsLogPathError",
@@ -108,22 +108,59 @@ def _append_turn_refs_manifest_entry(
     refs_log_path: Path,
     payload: dict[str, Any],
 ) -> None:
-    """Append one JSON object as a single line, creating parents if needed."""
-    _append_turn_refs_manifest_entries(refs_log_path, [payload])
+    """Append one JSON object as a single line, creating parents if needed; it may run without the manifest
+    lock, so a failed write is left as it is rather than cut back over another writer's row."""
+    fd = _open_for_append(refs_log_path)
+    try:
+        with os.fdopen(fd, "a", encoding="utf-8") as fp:
+            fp.write(_json_line(payload))
+    except OSError as exc:
+        raise UnsafeRefsLogPathError(
+            f"failed to write refs log: {refs_log_path}"
+        ) from exc
 
 
 def _append_turn_refs_manifest_entries(
     refs_log_path: Path,
     payloads: Sequence[dict[str, Any]],
 ) -> None:
-    """Append each JSON object as a line, all in one write; a failed write cuts the manifest back to
-    its length before, and an open with ``O_NOFOLLOW`` and mode 0o600 fails closed on a symlink swap."""
+    """Append each JSON object as a line, all in one write, under the manifest lock the caller holds; a failed
+    write cuts the manifest back to its length before."""
     if not payloads:
         return
-    lines = "".join(
-        json.dumps(payload, default=str, ensure_ascii=False) + "\n"
-        for payload in payloads
-    ).encode("utf-8")
+    lines = "".join(_json_line(payload) for payload in payloads).encode("utf-8")
+    fd = _open_for_append(refs_log_path)
+    try:
+        length_before = os.fstat(fd).st_size
+        try:
+            unwritten = memoryview(lines)
+            while unwritten:
+                unwritten = unwritten[os.write(fd, unwritten) :]
+        except OSError as exc:
+            _cut_back(fd, length_before, refs_log_path, exc)
+    finally:
+        os.close(fd)
+
+
+def _cut_back(fd: int, length: int, refs_log_path: Path, error: OSError) -> NoReturn:
+    try:
+        os.ftruncate(fd, length)
+    except OSError:
+        raise UnsafeRefsLogPathError(
+            "failed to write refs log, and to remove the part written, so it may "
+            f"need repair: {refs_log_path}"
+        ) from error
+    raise UnsafeRefsLogPathError(
+        f"failed to write refs log: {refs_log_path}"
+    ) from error
+
+
+def _json_line(payload: dict[str, Any]) -> str:
+    return json.dumps(payload, default=str, ensure_ascii=False) + "\n"
+
+
+def _open_for_append(refs_log_path: Path) -> int:
+    """Open the manifest to append, creating parents; ``O_NOFOLLOW`` and mode 0o600 fail closed on a symlink swap."""
     _assert_safe_refs_log_path(refs_log_path)
     try:
         refs_log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -135,24 +172,11 @@ def _append_turn_refs_manifest_entries(
     flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
     flags |= getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(refs_log_path, flags, 0o600)
+        return os.open(refs_log_path, flags, 0o600)
     except OSError as exc:
         raise UnsafeRefsLogPathError(
             f"failed to open refs log safely: {refs_log_path}"
         ) from exc
-    try:
-        length_before = os.fstat(fd).st_size
-        try:
-            unwritten = memoryview(lines)
-            while unwritten:
-                unwritten = unwritten[os.write(fd, unwritten) :]
-        except OSError as exc:
-            os.ftruncate(fd, length_before)
-            raise UnsafeRefsLogPathError(
-                f"failed to write refs log: {refs_log_path}"
-            ) from exc
-    finally:
-        os.close(fd)
 
 
 def _rewrite_turn_refs_manifest(

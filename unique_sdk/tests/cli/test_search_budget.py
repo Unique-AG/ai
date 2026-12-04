@@ -621,6 +621,24 @@ def _fail_the_rows_write(state: ShellState, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(os, "write", _half_then_fail)
 
 
+def _fail_the_rows_write_and_its_undo(
+    state: ShellState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_earlier_rows(1)
+    write = os.write
+
+    def _fail_the_rows(fd: int, data: bytes | memoryview) -> int:
+        if b"cont_r1" not in bytes(data):
+            return write(fd, data)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def _fail(fd: int, length: int) -> None:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(os, "write", _fail_the_rows)
+    monkeypatch.setattr(os, "ftruncate", _fail)
+
+
 def _nothing(state: ShellState, monkeypatch: pytest.MonkeyPatch) -> None:
     return None
 
@@ -704,6 +722,15 @@ FAILURE_CASES = {
         expected_text=lambda: (
             "search: failed to write refs log: "
             f"{_manifest_folder() / 'kb-search-refs.jsonl'}"
+        ),
+    ),
+    "a failed write that cannot be undone": FailureCase(
+        queries=["revenue"],
+        arrange=_fail_the_rows_write_and_its_undo,
+        earlier_rows=["cont_earlier"],
+        expected_text=lambda: (
+            "search: failed to write refs log, and to remove the part written, so it "
+            f"may need repair: {_manifest_folder() / 'kb-search-refs.jsonl'}"
         ),
     ),
 }
