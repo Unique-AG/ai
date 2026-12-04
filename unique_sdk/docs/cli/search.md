@@ -122,6 +122,56 @@ unique-cli search "regulatory changes" -f /Legal -m year=2025 -l 50
 unique-cli search "quarterly" -m department=Finance -m status=published
 ```
 
+## From Python
+
+A library caller that can pass on only a given number of bytes calls `search_knowledge_base` instead of `cmd_search`. The SDK picks the results that fit, numbers them, writes their manifest rows and renders the text, and returns what it shows as typed values:
+
+```python
+from unique_sdk.cli.commands.search import (
+    SearchFailure,
+    SearchResults,
+    search_knowledge_base,
+)
+from unique_sdk.cli.config import load_config
+from unique_sdk.cli.state import ShellState
+
+found = search_knowledge_base(
+    ShellState(load_config()),
+    ["revenue growth", "operating margin"],
+    max_output_bytes=20_000,
+    limit=10,
+)
+match found:
+    case SearchFailure(text=text):
+        print("search failed:", text)
+    case SearchResults(text=text):
+        print(text)
+        for source in found.sources:
+            print(source.number, source.title, source.content_id)
+```
+
+The arguments are those of `unique-cli search`: up to 8 queries, `folder`, `metadata` as `(key, value)` pairs, `limit` per query, and `refs_log_path` for the manifest. One query renders like `cmd_search` (no query header); several render like `cmd_search_many` (one headed block per query, a chunk found by several queries shown once). `UNIQUE_CLI_SEARCH_TOKEN_BUDGET` does not apply: `max_output_bytes` is the only budget.
+
+| Case | Result |
+|---|---|
+| Everything fits | `SearchResults` whose text is what `unique-cli search` prints for those results. |
+| Over the budget | Results are taken round-robin by rank, every query's best result first, up to the first one that does not fit. The text starts with `Output budget of B bytes reached: N lower-ranked result(s) left out.` and advice. A query that shows none says `Results left out: output budget reached.` Every result a query leaves out ranks below every result it shows. |
+| The top result alone is over the budget | It is shown with its document, page and info lines and its closing tag. Its text is cut at a UTF-8 boundary to the longest start that fits, followed by `[X of this result's Y bytes not shown: output budget reached.]`. Its manifest row holds the whole chunk. |
+| Some queries fail | The text starts with `F of M queries failed.`; each failed query is a `QueryFailed` and its block shows `ERROR: search: …`. |
+| Nothing can be shown | `SearchFailure` with the text `unique-cli search` prints: every query failed, too many queries, a folder outside the task scope, a full rate window, or an unsafe manifest path. No manifest row is written. |
+| `max_output_bytes < 1` | `ValueError`. |
+
+The text stays within `max_output_bytes` of UTF-8. Only a budget smaller than the query headers and notes, which are never dropped, gives a longer text.
+
+Manifest rows are written for the shown results only, in text order, under the manifest lock, numbered on from the rows already there. A later call, or a concurrent `unique-cli search`, continues the numbering.
+
+`SearchResults` holds:
+
+- `text`: what to pass on.
+- `queries`: one `QueryFound(query, shown, left_out)` or `QueryFailed(query, message)` per query, in the order asked.
+- `sources`: every shown `ShownSource(number, title, content_id)` in text order; `number` is the `N` of `<sourceN>` and `[sourceN]`, and the source's manifest row.
+- `left_out`: how many results the budget left out, over all queries.
+
 ## Technical Details
 
 - **Search type**: Always `COMBINED` (vector similarity + full-text keyword matching, results merged and ranked)
