@@ -170,7 +170,7 @@ The other arguments are those of `unique-cli search`: up to 8 queries, `folder`,
 
 The whole text, a `SearchFailure`'s included, never measures more than `max_output_size`. Echoed queries, errors and document titles longer than 200 characters are previewed (their start and `...`). A lone surrogate in a result, which JSON can carry but no Unicode encoding can, is shown, measured and recorded as U+FFFD. A text that still does not fit keeps its leading whole paragraphs that fit, its summary line first, else its leading whole lines, else its leading characters.
 
-The shown results' manifest rows are appended in one write under the manifest lock, numbered on from the rows already there; a failed write leaves the manifest as it was. A later call, or a concurrent `unique-cli search`, continues the numbering.
+The shown results' manifest rows are appended in one write under the manifest lock, numbered on from the rows already there; a failed write is cut back to where it started, and when even that fails, the error says the manifest may need repair. A later call, or a concurrent `unique-cli search`, continues the numbering.
 
 `SearchResults` holds:
 
