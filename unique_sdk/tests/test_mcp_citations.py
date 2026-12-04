@@ -89,8 +89,25 @@ def test_url_path_mapping_keeps_internal_url() -> None:
 
 
 @pytest.mark.ai
+def test_internal_url_keeps_its_query() -> None:
+    url = f"{_INTERNAL}?version=2"
+
+    items = extract_mcp_citation_items(_json_response({"title": "Doc", "url": url}))
+
+    assert [(item["title"], item.get("url")) for item in items] == [("Doc", url)]
+
+
+@pytest.mark.ai
 @pytest.mark.parametrize(
-    "url", ["ftp://x", "unique://other/x", "unique://content/?view=preview"]
+    "url",
+    [
+        "ftp://x",
+        "unique://other/x",
+        "unique://content/?view=preview",
+        "unique://content/123",
+        "unique://content/mcp:srv:tool:call_1:0",
+        "unique://content/cont_abc/../x",
+    ],
 )
 def test_other_schemes_are_dropped(url: str) -> None:
     from_json = extract_mcp_citation_items(_json_response({"title": "Doc", "url": url}))
@@ -100,6 +117,25 @@ def test_other_schemes_are_dropped(url: str) -> None:
 
     assert [(item["title"], item.get("url")) for item in from_json] == [("Doc", None)]
     assert [(item["title"], item.get("url")) for item in from_link] == [("Doc", None)]
+
+
+@pytest.mark.ai
+def test_unnamed_field_prefers_https_over_internal_url() -> None:
+    https = "https://example.com/report"
+    record = {"title": "Report", "source": _INTERNAL, "permalink": https}
+
+    items = extract_mcp_citation_items(_json_response(record))
+
+    assert [(item["title"], item.get("url")) for item in items] == [("Report", https)]
+
+
+@pytest.mark.ai
+def test_link_key_keeps_its_internal_url_over_an_unnamed_https_field() -> None:
+    record = {"title": "Doc", "url": _INTERNAL, "homepage": "https://example.com"}
+
+    items = extract_mcp_citation_items(_json_response(record))
+
+    assert [(item["title"], item.get("url")) for item in items] == [("Doc", _INTERNAL)]
 
 
 @pytest.mark.ai

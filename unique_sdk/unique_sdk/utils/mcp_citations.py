@@ -35,7 +35,8 @@ _URL_KEYS = (
 )
 
 # Internal reference: a Unique knowledge-base document, opened in the preview.
-_INTERNAL_URL = re.compile(r"unique://content/[^\s/?#]\S*")
+# Only ``cont_`` ids are documents; chat opens any other id as a missing file.
+_INTERNAL_URL = re.compile(r"unique://content/cont_[A-Za-z0-9]+(?:[?#]\S*)?")
 
 # How deep untitled wrapper objects are searched for lists of titled records.
 _MAX_WRAPPER_DEPTH = 4
@@ -269,17 +270,19 @@ def _is_citable_url(value: object) -> str | None:
 
 def _url_from_item(obj: dict[str, Any]) -> str | None:
     """First citable URL on a record. Preferred keys, then any string field,
-    unless a preferred key is present but empty: the record then has no link."""
+    unless a preferred key is present but empty: the record then has no link.
+    Among the other fields an http(s) link wins over an internal one."""
     for key in _URL_KEYS:
         url = _is_citable_url(obj.get(key))
         if url:
             return url
     if any(key in obj and obj[key] in ("", None) for key in _URL_KEYS):
         return None
-    for value in obj.values():
-        url = _is_citable_url(value)
-        if url:
-            return url
+    for accept in (_is_http_url, _is_citable_url):
+        for value in obj.values():
+            url = accept(value)
+            if url:
+                return url
     return None
 
 
