@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from unique_sdk.cli.commands.mcp import record_mcp_citations
+import pytest
+
+from unique_sdk.cli.commands.mcp import (
+    record_mcp_citation_sources,
+    record_mcp_citations,
+)
 
 _PAGE_ONE_URL = "https://example.com/docs/auth"
 _PAGE_TWO_URL = "https://example.com/docs/tokens"
@@ -169,3 +174,45 @@ def test_titleless_row_is_labelled_with_the_tool_name(tmp_path: Path) -> None:
     rows = _refs(unique_dir)
     assert rows[0]["title"] is None
     assert rows[0]["text"] == "status: ok"
+
+
+_TWO_LINE_TITLE_PAYLOAD = {
+    "results": [{"title": "Auth\nsign-in", "webUrl": _PAGE_ONE_URL, "text": "x"}]
+}
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            json.dumps(_LIST_PAYLOAD),
+            [(1, "Auth overview — search_pages"), (2, "Token refresh — search_pages")],
+        ),
+        ("status: ok", [(1, "search_pages")]),
+        (
+            json.dumps(_TWO_LINE_TITLE_PAYLOAD),
+            [(1, "Auth\nsign-in — search_pages")],
+        ),
+    ],
+    ids=["titled records", "untitled output", "a title over two lines"],
+)
+def test_each_entry_is_a_line_of_the_sources_block(
+    tmp_path: Path, body: str, expected: list[tuple[int, str]]
+) -> None:
+    response = _FakeMCPResponse(
+        content=[{"type": "text", "text": body}], mcp_server_id="docs"
+    )
+
+    sources = record_mcp_citation_sources(
+        response,
+        tool_name="search_pages",
+        server_name="docs",
+        unique_dir=tmp_path / ".unique",
+        formatted_text=body,
+    )
+
+    assert [(entry.number, entry.label) for entry in sources.entries] == expected
+    assert sources.block.split("\n", 1)[1] == "\n".join(
+        f"  [mcpsource{number}] {label}" for number, label in expected
+    )
