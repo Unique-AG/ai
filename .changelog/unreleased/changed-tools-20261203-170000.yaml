@@ -1,0 +1,7 @@
+component: Tools
+kind: Changed
+body: '`ChatHistorySearch` stays available when the user picks tools explicitly, as `UploadedSearch` does. It is a capability tool, so it is kept next to the picked tools without being forced.'
+time: 2026-12-03T17:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-29150
