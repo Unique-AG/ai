@@ -166,7 +166,9 @@ def fetch_error_message(content: Any) -> str | None:
 
     Any leading ``URL: …`` line is skipped without matching it against the
     result's own URL — redirects or normalization can make the reported URL
-    differ from the requested one.
+    differ from the requested one. Only a body that is that one ``Error:``
+    line counts: a page whose text starts with ``Error:`` and goes on is page
+    text.
     """
     if not isinstance(content, str):
         return None
@@ -174,7 +176,7 @@ def fetch_error_message(content: Any) -> str | None:
     first_line, _, rest = stripped.partition("\n")
     if first_line.startswith("URL:"):
         stripped = rest.lstrip()
-    if stripped.startswith("Error:"):
+    if stripped.startswith("Error:") and "\n" not in stripped:
         return stripped[len("Error:") :].strip() or "unknown crawl error"
     return None
 

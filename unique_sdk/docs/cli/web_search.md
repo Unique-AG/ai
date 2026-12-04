@@ -4,7 +4,7 @@
 
 ## Crawl Errors in the Manifest
 
-With `--include-content`, a page the crawler could not fetch comes back in-band as its content: `Error: <message>`, or `URL: <url>` followed by `Error: <message>`. The manifest row of such a result holds the message under `error` and no `content`, so a correctly cited result is never checked against an error text. Any content of that shape counts: after an optional first line starting `URL:`, the content's first text starts with `Error:`. A real page whose text starts that way is recorded as an error too. The printed result is unchanged.
+With `--include-content`, a page the crawler could not fetch comes back in-band as its content: `Error: <message>`, or `URL: <url>` followed by `Error: <message>`. The manifest row of such a result holds the message under `error` and no `content`, so a correctly cited result is never checked against an error text. Only content of exactly that shape counts: after an optional first line starting `URL:`, the rest is one line starting `Error:`. A page whose text starts with `Error:` and goes on is page text. The printed result is unchanged.
 
 ## From Python
 
