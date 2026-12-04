@@ -49,6 +49,7 @@ from unique_sdk.cli.commands._search_fit import (
     ShownWebSource,
     budget_note,
     fitted,
+    fitted_text,
     previewed,
     round_robin,
     taken,
@@ -1131,7 +1132,7 @@ def _fit_and_record(
     def results(text: WebText, pick: Pick) -> SearchResults[ShownWebSource]:
         return text.results(
             pick,
-            within("".join(text.parts(pick)), max_size=max_size, measure=measure),
+            fitted_text(pick, text.parts(pick), max_size=max_size, measure=measure),
         )
 
     if not order:

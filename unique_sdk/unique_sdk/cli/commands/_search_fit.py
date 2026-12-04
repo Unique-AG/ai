@@ -362,6 +362,16 @@ def within(text: str, *, max_size: int, measure: Measure) -> str:
     return longest_start(text, fits=lambda start: measure([start]) <= max_size) or ""
 
 
+def fitted_text(
+    pick: Pick, parts: Sequence[str], *, max_size: int, measure: Measure
+) -> str:
+    """``parts`` joined: as ``fitted`` proved they fit when ``pick`` shows a result, else cut by ``within``."""
+    text = "".join(parts)
+    if any(pick.shown):
+        return text
+    return within(text, max_size=max_size, measure=measure)
+
+
 class FetchPool:
     """Threads that live on across calls, so each keeps its HTTP session; a forked child starts its own."""
 

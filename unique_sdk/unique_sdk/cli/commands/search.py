@@ -41,6 +41,7 @@ from unique_sdk.cli.commands._search_fit import (
     ShownSource,
     budget_note,
     fitted,
+    fitted_text,
     previewed,
     round_robin,
     taken,
@@ -505,8 +506,9 @@ def _fit_and_record(
     def results(text: KbText, pick: Pick) -> SearchResults[ShownSource]:
         return text.results(
             pick,
-            within(
-                "".join(text.parts(pick)),
+            fitted_text(
+                pick,
+                text.parts(pick),
                 max_size=budget.max_size,
                 measure=budget.measure,
             ),
