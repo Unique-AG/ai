@@ -145,14 +145,6 @@ class KbText:
             )
         return SearchResults(text=text, queries=tuple(queries))
 
-    def shown_results(self, pick: Pick) -> list[Any]:
-        """The results ``pick`` shows, in text order."""
-        return [
-            self._results[index][rank]
-            for index, ranks in enumerate(pick.shown)
-            for rank in ranks
-        ]
-
     def _offsets(self, pick: Pick) -> list[int]:
         offsets: list[int] = []
         next_number = self._first_number
