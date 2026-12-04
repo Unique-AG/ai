@@ -222,6 +222,14 @@ def _dict_results(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     return results
 
 
+def _first_per_url(results: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The first result for each URL with one, so a URL the caller shows is recorded once."""
+    first: dict[str, dict[str, Any]] = {}
+    for result in results:
+        first.setdefault(_result_url(result), result)
+    return [result for url, result in first.items() if url]
+
+
 def _every_result_numbered(
     payload: Mapping[str, Any],
     results: Sequence[dict[str, Any]],
@@ -1355,7 +1363,9 @@ def crawl_web(
         return SearchFailure(payload)
     try:
         return _numbered_and_recorded(
-            _dict_results(payload), show=show, refs_log_path=refs_log_path
+            _first_per_url(_dict_results(payload)),
+            show=show,
+            refs_log_path=refs_log_path,
         )
     except UnsafeRefsLogPathError as exc:
         return SearchFailure(f"{WEB_CRAWL_ERROR_PREFIX} {exc}")

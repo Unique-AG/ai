@@ -510,6 +510,12 @@ CRAWL_CASES = {
         expected_pages=(_crawled("b2", 2), _crawled("a1", 1)),
         expected_rows=[(1, "a1"), (2, "b2"), (1, "a1")],
     ),
+    "a URL the crawl returns twice is one page with one row": CrawlCase(
+        results=[_page("a1"), _page("a1", content="another body")],
+        shown=frozenset({"a1"}),
+        expected_pages=(_crawled("a1", 1),),
+        expected_rows=[(1, "a1")],
+    ),
     "a lone surrogate in a page": CrawlCase(
         results=[_page("a1", content="page \ud800")],
         shown=frozenset({"a1"}),
