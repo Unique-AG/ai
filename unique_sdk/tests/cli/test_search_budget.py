@@ -104,7 +104,9 @@ def _manifest_rows() -> list[dict[str, Any]]:
     if not manifest.exists():
         return []
     return [
-        json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()
+        json.loads(line)
+        for line in manifest.read_text(encoding="utf-8").split("\n")
+        if line
     ]
 
 
@@ -414,7 +416,10 @@ BUDGET_CASES = {
 def _write_earlier_rows(count: int) -> None:
     manifest = Path.cwd() / ".unique" / "kb-search-refs.jsonl"
     manifest.parent.mkdir()
-    manifest.write_text('{"id": "cont_earlier"}\n' * count, encoding="utf-8")
+    row = {"id": "cont_earlier", "text": "one\u2028two"}
+    manifest.write_text(
+        (json.dumps(row, ensure_ascii=False) + "\n") * count, encoding="utf-8"
+    )
 
 
 def _left_out_per_query(result: SearchResults[ShownSource]) -> list[int | None]:

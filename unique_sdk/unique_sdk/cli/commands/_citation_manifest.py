@@ -85,7 +85,7 @@ def _read_turn_refs_manifest(refs_log_path: Path) -> list[dict[str, Any]]:
     if not refs_log_path.is_file():
         return []
     try:
-        raw_lines = refs_log_path.read_text(encoding="utf-8").splitlines()
+        raw_lines = refs_log_path.read_text(encoding="utf-8").split("\n")
     except OSError as exc:
         raise UnsafeRefsLogPathError(
             f"failed to read refs log: {refs_log_path}"
