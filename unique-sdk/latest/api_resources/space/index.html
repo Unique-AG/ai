@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.48.0/api_resources/space/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0.dev18/api_resources/space/">
       
       
         <link rel="prev" href="../short_term_memory/">
@@ -620,6 +620,8 @@
       
         
       
+        
+      
     
     
     
@@ -1124,6 +1126,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../project_chat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project Chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../project_memory/" class="md-nav__link">
         
   
@@ -1527,6 +1557,17 @@
     <span class="md-ellipsis">
       
         Space.McpServerStatusResponse
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#spaceskillsresponse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Space.SkillsResponse
       
     </span>
   </a>
@@ -2299,6 +2340,8 @@
       
         
       
+        
+      
     
     
     
@@ -2475,6 +2518,34 @@
     
   
     Search Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/web_search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web Search Guide
   
 
     
@@ -2753,6 +2824,17 @@
     <span class="md-ellipsis">
       
         Space.McpServerStatusResponse
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#spaceskillsresponse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Space.SkillsResponse
       
     </span>
   </a>
@@ -3224,6 +3306,26 @@
 <span class="k">for</span> <span class="n">server</span> <span class="ow">in</span> <span class="n">status</span><span class="p">[</span><span class="s2">&quot;mcpServers&quot;</span><span class="p">]:</span>
     <span class="k">if</span> <span class="n">server</span><span class="p">[</span><span class="s2">&quot;requiresOAuth&quot;</span><span class="p">]</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">server</span><span class="p">[</span><span class="s2">&quot;isOAuth2Connected&quot;</span><span class="p">]:</span>
         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Sign in to </span><span class="si">{</span><span class="n">server</span><span class="p">[</span><span class="s1">&#39;name&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">server</span><span class="p">[</span><span class="s1">&#39;oauth2Url&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+</code></pre></div>
+</details>
+<details class="example">
+<summary><code>unique_sdk.Space.get_skills</code> - Get the skills the caller can read</summary>
+<p>Get the skills of a space that the calling user can read: personal skills first, then the skills in the space's configured skill folders. Each skill comes with the last-modified time of its skill file, which changes whenever the file is edited. The list is empty when the space has no skills or the caller may not use the space.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>space_id</code> (str, required) - The ID of the space</li>
+</ul>
+<p><strong>Returns:</strong></p>
+<p>Returns a <a href="#spaceskillsresponse"><code>SkillsResponse</code></a> object.</p>
+<p><strong>Example:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">unique_sdk</span><span class="o">.</span><span class="n">Space</span><span class="o">.</span><span class="n">get_skills</span><span class="p">(</span>
+    <span class="n">user_id</span><span class="o">=</span><span class="n">user_id</span><span class="p">,</span>
+    <span class="n">company_id</span><span class="o">=</span><span class="n">company_id</span><span class="p">,</span>
+    <span class="n">space_id</span><span class="o">=</span><span class="s2">&quot;assistant_abc123&quot;</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="k">for</span> <span class="n">skill</span> <span class="ow">in</span> <span class="n">result</span><span class="p">[</span><span class="s2">&quot;skills&quot;</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">skill</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">],</span> <span class="n">skill</span><span class="p">[</span><span class="s2">&quot;contentId&quot;</span><span class="p">],</span> <span class="n">skill</span><span class="p">[</span><span class="s2">&quot;updatedAt&quot;</span><span class="p">])</span>
 </code></pre></div>
 </details>
 <details class="example">
@@ -3886,6 +3988,22 @@ the next message without <code>languageModel</code> runs on the space's configur
 </li>
 </ul>
 <p><strong>Returned by:</strong> <code>Space.get_mcp_server_status()</code></p>
+</details>
+<h4 id="spaceskillsresponse">Space.SkillsResponse<a class="headerlink" href="#spaceskillsresponse" title="Permanent link">&para;</a></h4>
+<details class="note">
+<summary>The <code>Space.SkillsResponse</code> object contains the skills of a space the caller can read</summary>
+<p><strong>Fields:</strong></p>
+<ul>
+<li><code>spaceId</code> (str) - Space ID</li>
+<li><code>skills</code> (List[Skill]) - Skills the calling user can read, personal skills first:<ul>
+<li><code>contentId</code> (str) - Content ID of the skill file (<code>SKILL.md</code>)</li>
+<li><code>scopeId</code> (str) - Knowledge base folder ID of the skill</li>
+<li><code>name</code> (str) - Skill name, the name of its folder</li>
+<li><code>updatedAt</code> (str | None) - Last-modified time of the skill file, ISO-8601</li>
+</ul>
+</li>
+</ul>
+<p><strong>Returned by:</strong> <code>Space.get_skills()</code></p>
 </details>
 <h4 id="spacemodule">Space.Module<a class="headerlink" href="#spacemodule" title="Permanent link">&para;</a></h4>
 <details class="note">

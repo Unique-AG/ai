@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-toolkit/2026.48.0/modules/content/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-toolkit/2026.50.0.dev9/modules/content/">
       
       
         <link rel="prev" href="../identity/">
@@ -8113,7 +8113,10 @@
 <span class="normal">865</span>
 <span class="normal">866</span>
 <span class="normal">867</span>
-<span class="normal">868</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@deprecated</span><span class="p">(</span><span class="s2">&quot;Use KnowledgeBaseService instead&quot;</span><span class="p">)</span>
+<span class="normal">868</span>
+<span class="normal">869</span>
+<span class="normal">870</span>
+<span class="normal">871</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@deprecated</span><span class="p">(</span><span class="s2">&quot;Use KnowledgeBaseService instead&quot;</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ContentService</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Provides methods for searching, downloading and uploading content in the knowledge base.</span>
@@ -8877,6 +8880,7 @@
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">content_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Asynchronously downloads content to memory.</span>
@@ -8884,6 +8888,7 @@
 <span class="sd">        Args:</span>
 <span class="sd">            content_id (str): The id of the uploaded content.</span>
 <span class="sd">            chat_id (Optional[str]): The chat_id, defaults to None.</span>
+<span class="sd">            timeout (Optional[float]): Seconds to wait for the response, defaults to None (httpx default).</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            bytes: The downloaded content.</span>
@@ -8897,6 +8902,7 @@
             <span class="n">company_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_company_id</span><span class="p">,</span>
             <span class="n">content_id</span><span class="o">=</span><span class="n">content_id</span><span class="p">,</span>
             <span class="n">chat_id</span><span class="o">=</span><span class="n">chat_id</span><span class="p">,</span>
+            <span class="n">timeout</span><span class="o">=</span><span class="n">timeout</span><span class="p">,</span>
         <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">get_documents_uploaded_to_chat</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Content</span><span class="p">]:</span>
@@ -9668,7 +9674,7 @@
 
 
 <h3 id="unique_toolkit.content.service.ContentService.download_content_to_bytes_async" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">download_content_to_bytes_async</span><span class="p">(</span><span class="n">content_id</span><span class="p">,</span> <span class="n">chat_id</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">download_content_to_bytes_async</span><span class="p">(</span><span class="n">content_id</span><span class="p">,</span> <span class="n">chat_id</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -9719,6 +9725,22 @@
             <td>
               <div class="doc-md-description">
                 <p>The chat_id, defaults to None.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>timeout</code>
+            </td>
+            <td>
+                  <code><span title="Optional">Optional</span>[<span title="float">float</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Seconds to wait for the response, defaults to None (httpx default).</p>
               </div>
             </td>
             <td>
@@ -9801,10 +9823,14 @@
 <span class="normal">821</span>
 <span class="normal">822</span>
 <span class="normal">823</span>
-<span class="normal">824</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">download_content_to_bytes_async</span><span class="p">(</span>
+<span class="normal">824</span>
+<span class="normal">825</span>
+<span class="normal">826</span>
+<span class="normal">827</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">download_content_to_bytes_async</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">content_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Asynchronously downloads content to memory.</span>
@@ -9812,6 +9838,7 @@
 <span class="sd">    Args:</span>
 <span class="sd">        content_id (str): The id of the uploaded content.</span>
 <span class="sd">        chat_id (Optional[str]): The chat_id, defaults to None.</span>
+<span class="sd">        timeout (Optional[float]): Seconds to wait for the response, defaults to None (httpx default).</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        bytes: The downloaded content.</span>
@@ -9825,6 +9852,7 @@
         <span class="n">company_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_company_id</span><span class="p">,</span>
         <span class="n">content_id</span><span class="o">=</span><span class="n">content_id</span><span class="p">,</span>
         <span class="n">chat_id</span><span class="o">=</span><span class="n">chat_id</span><span class="p">,</span>
+        <span class="n">timeout</span><span class="o">=</span><span class="n">timeout</span><span class="p">,</span>
     <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
@@ -27814,15 +27842,7 @@ See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>unique_toolkit/unique_toolkit/content/functions.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">868</span>
-<span class="normal">869</span>
-<span class="normal">870</span>
-<span class="normal">871</span>
-<span class="normal">872</span>
-<span class="normal">873</span>
-<span class="normal">874</span>
-<span class="normal">875</span>
-<span class="normal">876</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">876</span>
 <span class="normal">877</span>
 <span class="normal">878</span>
 <span class="normal">879</span>
@@ -27854,7 +27874,15 @@ See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for 
 <span class="normal">905</span>
 <span class="normal">906</span>
 <span class="normal">907</span>
-<span class="normal">908</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">download_content</span><span class="p">(</span>
+<span class="normal">908</span>
+<span class="normal">909</span>
+<span class="normal">910</span>
+<span class="normal">911</span>
+<span class="normal">912</span>
+<span class="normal">913</span>
+<span class="normal">914</span>
+<span class="normal">915</span>
+<span class="normal">916</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">download_content</span><span class="p">(</span>
     <span class="n">user_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">company_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">content_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>

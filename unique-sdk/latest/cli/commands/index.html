@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.48.0/cli/commands/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0.dev18/cli/commands/">
       
       
         <link rel="prev" href="../">
@@ -618,6 +618,8 @@
       
         
       
+        
+      
     
     
     
@@ -1102,6 +1104,34 @@
     
   
     MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api_resources/project_chat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project Chat
   
 
     
@@ -1927,6 +1957,8 @@
       
         
       
+        
+      
     
     
     
@@ -2243,6 +2275,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#user-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User Memory
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="User Memory">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#memory-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        memory read
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#memory-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        memory write
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#shell-control" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2389,6 +2460,34 @@
     
   
     Search Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web_search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web Search Guide
   
 
     
@@ -2652,6 +2751,45 @@
     <span class="md-ellipsis">
       
         read
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#user-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User Memory
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="User Memory">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#memory-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        memory read
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#memory-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        memory write
       
     </span>
   </a>
@@ -3345,6 +3483,26 @@ Content: annual.pdf (cont_mno345) — 1 chunk(s)
 unique-cli<span class="w"> </span><span class="nb">read</span><span class="w"> </span>cont_abc123<span class="w"> </span>--page<span class="w"> </span><span class="m">12</span>
 unique-cli<span class="w"> </span><span class="nb">read</span><span class="w"> </span>cont_abc123<span class="w"> </span>--from-page<span class="w"> </span><span class="m">5</span><span class="w"> </span>--to-page<span class="w"> </span><span class="m">9</span><span class="w"> </span>--max-chars<span class="w"> </span><span class="m">8000</span>
 </code></pre></div>
+<hr />
+<h2 id="user-memory">User Memory<a class="headerlink" href="#user-memory" title="Permanent link">&para;</a></h2>
+<p>Both commands are one-shot only. They work only when the platform sets <code>UNIQUE_USER_MEMORY_ACCESS=1</code> for the turn; otherwise they exit non-zero with <code>memory: permission denied</code>.</p>
+<p>The profile is stored per user through the context-memory API, not in a knowledge-base folder, so a space's knowledge scope does not limit it. Text moves through stdin and stdout and is never written to disk.</p>
+<h3 id="memory-read">memory read<a class="headerlink" href="#memory-read" title="Permanent link">&para;</a></h3>
+<p>Print the stored profile body, preceded by a <code>version:</code> line (a hash of the stored profile). A user without a profile reads <code>version: none</code>. A failed read exits non-zero with <code>memory: read failed</code>.</p>
+<div class="highlight"><pre><span></span><code>unique-cli<span class="w"> </span>memory<span class="w"> </span><span class="nb">read</span>
+</code></pre></div>
+<h3 id="memory-write">memory write<a class="headerlink" href="#memory-write" title="Permanent link">&para;</a></h3>
+<p>Replace the profile body with the text on stdin, if the stored profile still has the version <code>memory read</code> printed.</p>
+<div class="highlight"><pre><span></span><code>unique-cli<span class="w"> </span>memory<span class="w"> </span>write<span class="w"> </span>--expect-version<span class="w"> </span>sha256:3f1c9a0b7d2e4f68<span class="w"> </span><span class="s">&lt;&lt;&#39;EOF&#39;</span>
+<span class="s">## Identity</span>
+<span class="s">- Employer: Unique AG</span>
+<span class="s">EOF</span>
+</code></pre></div>
+<ul>
+<li>Pass the complete profile body, starting with its first <code>##</code> section heading. Frontmatter on stdin is ignored; the CLI writes <code>user_id</code>, <code>schema_version</code>, <code>last_updated</code> and keeps the stored <code>turn_count</code>.</li>
+<li>When the stored profile changed since it was read, the write is refused. Read again and reapply the change.</li>
+<li>An unchanged body writes nothing. An empty body, or one larger than 256 KiB, is refused. stdin as a whole, frontmatter included, may hold at most 272 KiB.</li>
+</ul>
 <hr />
 <h2 id="shell-control">Shell Control<a class="headerlink" href="#shell-control" title="Permanent link">&para;</a></h2>
 <h3 id="help">help<a class="headerlink" href="#help" title="Permanent link">&para;</a></h3>

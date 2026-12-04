@@ -12,13 +12,13 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.48.0/cli/search/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0.dev18/cli/search/">
       
       
         <link rel="prev" href="../agentic_table/">
       
       
-        <link rel="next" href="../configuration/">
+        <link rel="next" href="../web_search/">
       
       
         
@@ -618,6 +618,8 @@
       
         
       
+        
+      
     
     
     
@@ -1102,6 +1104,34 @@
     
   
     MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api_resources/project_chat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project Chat
   
 
     
@@ -1927,6 +1957,8 @@
       
         
       
+        
+      
     
     
     
@@ -2238,6 +2270,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#from-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From Python
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#technical-details" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2252,6 +2295,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web_search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web Search Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2402,6 +2473,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#from-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From Python
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#technical-details" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2526,6 +2608,84 @@ unique-cli<span class="w"> </span>search<span class="w"> </span><span class="s2"
 <span class="c1"># Combine multiple metadata filters</span>
 unique-cli<span class="w"> </span>search<span class="w"> </span><span class="s2">&quot;quarterly&quot;</span><span class="w"> </span>-m<span class="w"> </span><span class="nv">department</span><span class="o">=</span>Finance<span class="w"> </span>-m<span class="w"> </span><span class="nv">status</span><span class="o">=</span>published
 </code></pre></div>
+<h2 id="from-python">From Python<a class="headerlink" href="#from-python" title="Permanent link">&para;</a></h2>
+<p>A library caller that can pass on only so much text calls <code>search_knowledge_base</code> instead of <code>cmd_search</code>. The SDK picks the results that fit, numbers them, writes their manifest rows and renders the text, and returns what it shows as typed values:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">unique_sdk.cli.commands.search</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">SearchFailure</span><span class="p">,</span>
+    <span class="n">SearchResults</span><span class="p">,</span>
+    <span class="n">search_knowledge_base</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unique_sdk.cli.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_config</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unique_sdk.cli.state</span><span class="w"> </span><span class="kn">import</span> <span class="n">ShellState</span>
+
+<span class="n">found</span> <span class="o">=</span> <span class="n">search_knowledge_base</span><span class="p">(</span>
+    <span class="n">ShellState</span><span class="p">(</span><span class="n">load_config</span><span class="p">()),</span>
+    <span class="p">[</span><span class="s2">&quot;revenue growth&quot;</span><span class="p">,</span> <span class="s2">&quot;operating margin&quot;</span><span class="p">],</span>
+    <span class="n">max_output_size</span><span class="o">=</span><span class="mi">20_000</span><span class="p">,</span>
+    <span class="n">limit</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">match</span> <span class="n">found</span><span class="p">:</span>
+    <span class="k">case</span> <span class="n">SearchFailure</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">text</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;search failed:&quot;</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
+    <span class="k">case</span> <span class="n">SearchResults</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">text</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">source</span> <span class="ow">in</span> <span class="n">found</span><span class="o">.</span><span class="n">sources</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">number</span><span class="p">,</span> <span class="n">source</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">source</span><span class="o">.</span><span class="n">content_id</span><span class="p">)</span>
+</code></pre></div>
+<p>The other arguments are those of <code>unique-cli search</code>: up to 8 queries, <code>folder</code>, <code>metadata</code> as <code>(key, value)</code> pairs, <code>limit</code> per query, and <code>refs_log_path</code> for the manifest. One query renders like <code>cmd_search</code> (no query header); several render like <code>cmd_search_many</code> (one headed block per query, a chunk found by several queries shown once). <code>UNIQUE_CLI_SEARCH_TOKEN_BUDGET</code> does not apply.</p>
+<ul>
+<li><code>max_output_size</code>: the most the whole text may measure.</li>
+<li><code>output_size</code>: how the caller's consumer measures a text; by default its UTF-8 byte length. Pass the consumer's own measure when it counts another form of the text, for example the length of the text as an escaped JSON string when the consumer sends it that way and cuts that. The measure must add up over a join, as any per-character measure does: <code>output_size(a + b) == output_size(a) + output_size(b) - output_size("")</code>.</li>
+<li><code>read_rest</code>: when set, it is called with the <code>ShownSource</code> of a cut result and returns a sentence the cut note ends with, for example how to read the rest when the consumer has a shell. The sentence counts toward the budget.</li>
+</ul>
+<p><code>output_size</code> and <code>read_rest</code> run while the manifest lock is held, before any row is written: keep them pure and quick, and never search from inside them.</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Everything fits</td>
+<td><code>SearchResults</code> whose text is what <code>unique-cli search</code> prints for those results, with the previews below.</td>
+</tr>
+<tr>
+<td>Over the budget</td>
+<td>Results are taken round-robin by rank, every query's best result first, up to the first one whose text does not fit; a result and the other queries' matches of the same chunk at the same rank, which refer to it, are taken together. The text starts with <code>Output budget reached: N lower-ranked result(s) left out.</code> and advice; when a query that has results shows none of them, with <code>Output budget reached: N result(s) left out, none shown for K query(s).</code> A query that shows none says <code>Results left out: output budget reached.</code> Every result a query leaves out ranks below every result it shows.</td>
+</tr>
+<tr>
+<td>The top result alone is over the budget</td>
+<td>It is shown with its document, page and info lines and its closing tag. Its text is cut between characters to the longest start that fits, followed by <code>[The rest of this result's Y bytes is not shown: output budget reached.]</code>, where Y is the chunk's size, and the <code>read_rest</code> sentence. The note is the same whatever the cut's length, so under any measure that adds up over a join a longer cut never measures less, and the cut is the longest start that fits. Another query that found the same chunk at the same rank refers to it with <code>Also matched, shown in another block: [sourceN]</code>. Its manifest row holds the whole chunk.</td>
+</tr>
+<tr>
+<td>No result fits, not even a cut of the top one</td>
+<td>No result is shown and no manifest row is written. The text starts with <code>No result fits in the output budget: N result(s) left out.</code></td>
+</tr>
+<tr>
+<td>Some queries fail</td>
+<td>The text starts with <code>F of M queries failed.</code>; each failed query is a <code>QueryFailed</code> and its block shows <code>ERROR: search: …</code>.</td>
+</tr>
+<tr>
+<td>The search cannot run</td>
+<td><code>SearchFailure</code> with the text <code>unique-cli search</code> prints: no queries or too many, a folder outside the task scope, a full rate window, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written.</td>
+</tr>
+<tr>
+<td><code>max_output_size &lt; 1</code></td>
+<td><code>ValueError</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The whole text, a <code>SearchFailure</code>'s included, never measures more than <code>max_output_size</code>. Echoed queries, errors and document titles longer than 200 characters are previewed (their start and <code>...</code>). A lone surrogate in a result, which JSON can carry but no Unicode encoding can, is shown, measured and recorded as U+FFFD. A text that still does not fit keeps its leading whole paragraphs that fit, its summary line first, else its leading whole lines, else its leading characters.</p>
+<p>The shown results' manifest rows are appended in one write under the manifest lock, numbered on from the rows already there; a failed write leaves the manifest as it was. A later call, or a concurrent <code>unique-cli search</code>, continues the numbering.</p>
+<p><code>SearchResults</code> holds:</p>
+<ul>
+<li><code>text</code>: what to pass on.</li>
+<li><code>queries</code>: one <code>QueryFound(query, shown, left_out)</code> or <code>QueryFailed(query, message)</code> per query, in the order asked.</li>
+<li><code>sources</code>: each shown <code>ShownSource(number, title, content_id)</code> once, in text order; <code>number</code> is the <code>N</code> of <code>&lt;sourceN&gt;</code> and <code>[sourceN]</code>, and the source's manifest row.</li>
+<li><code>left_out</code>: how many results the budget left out, over all queries.</li>
+</ul>
 <h2 id="technical-details">Technical Details<a class="headerlink" href="#technical-details" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Search type</strong>: Always <code>COMBINED</code> (vector similarity + full-text keyword matching, results merged and ranked)</li>
