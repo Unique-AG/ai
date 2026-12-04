@@ -1146,8 +1146,8 @@ def record_mcp_citation_sources(
     formatted_text: str,
     reference_mapping: dict[str, Any] | None = None,
 ) -> McpCitationSources:
-    """``record_mcp_citations``, which it runs, with the number and label of each
-    source its Sources block lists, in block order."""
+    """Write both per-turn MCP manifests under the ``.unique`` directory ``unique_dir``, as ``record_mcp_citations``
+    does by calling this, and return the Sources block with the number and label of each source it lists, in order."""
     _append_mcp_output_manifest(
         tool_name,
         formatted_text,
