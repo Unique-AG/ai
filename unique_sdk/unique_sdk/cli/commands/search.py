@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Hashable, Sequence
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -24,11 +26,36 @@ import unique_sdk
 from unique_sdk import UQLCombinator, UQLOperator
 from unique_sdk.cli.commands._citation_manifest import (
     UnsafeRefsLogPathError,
-    _append_turn_refs_manifest_entry,
+    _append_turn_refs_manifest_entries,
     _locked_turn_refs_manifest,
     _read_turn_refs_manifest,
     _rewrite_turn_refs_manifest,
 )
+from unique_sdk.cli.commands._search_fit import (
+    FetchPool,
+    Measure,
+    Occurrence,
+    Pick,
+    SearchFailure,
+    SearchResults,
+    ShownSource,
+    budget_note,
+    fitted,
+    fitted_text,
+    previewed,
+    round_robin,
+    taken,
+    unchanged,
+    utf8_size,
+    within,
+)
+from unique_sdk.cli.commands._search_fit import QueryFailed as QueryFailed
+from unique_sdk.cli.commands._search_fit import QueryFound as QueryFound
+from unique_sdk.cli.commands._search_text import Blocks, KbText, query_header
+from unique_sdk.cli.commands._search_text import (
+    format_source_block as _format_source_block,
+)
+from unique_sdk.cli.commands._search_text import result_text as _result_text
 from unique_sdk.cli.state import ShellState
 from unique_sdk.cli.workspace import manifest_path as workspace_manifest_path
 
@@ -50,10 +77,36 @@ _REFS_LOG_RELATIVE_PATH = Path(".unique") / "kb-search-refs.jsonl"
 _LOCK_FILENAME = "kb-search-refs.lock"
 _CALLS_FILENAME = "kb-search-calls.jsonl"
 
+_FETCH_POOL = FetchPool(per_call=MAX_SEARCH_QUERIES, name="unique-search")
+
+
+@dataclass(frozen=True)
+class _Unbounded:
+    """Every result is shown."""
+
+
+@dataclass(frozen=True)
+class _EstimatedTokens:
+    """Results are shown round-robin by rank until their estimated tokens pass ``tokens``."""
+
+    tokens: int
+
+
+@dataclass(frozen=True)
+class _OutputSize:
+    """Results are shown round-robin by rank while the text fits ``max_size`` by ``measure``."""
+
+    max_size: int
+    measure: Measure
+    read_rest: Callable[[ShownSource], str] | None
+
+
+_Budget = _Unbounded | _EstimatedTokens | _OutputSize
+
 
 def _build_metadata_filter(
     folder_scope_id: str | None,
-    extra_metadata: list[tuple[str, str]] | None,
+    extra_metadata: Sequence[tuple[str, str]] | None,
 ) -> dict[str, Any] | None:
     """Build a UniqueQL metadata filter from folder scope and key=value pairs."""
     conditions: list[dict[str, Any]] = []
@@ -105,41 +158,6 @@ def _resolve_folder_to_scope_id(state: ShellState, folder: str) -> str:
     return scope_id
 
 
-def _format_source_block(source_number: int, result: Any) -> str:
-    """Render one search result as a ``<sourceN>...</sourceN>`` block.
-
-    Mirrors the legacy ``unique_ai`` source format that the Swappable
-    Intelligence runner's reference post-processor recognises — ``<sourceN>``
-    open/close tags with ``<|document|>``, ``<|page|>``, ``<|info|>``
-    sub-sections. The chunk-level metadata (startPage, endPage, url, etc.)
-    is captured in full in the JSONL manifest for the runner to consume;
-    only the human-relevant bits appear in the on-screen block.
-    """
-    title = (
-        getattr(result, "title", None)
-        or getattr(result, "key", None)
-        or f"content {getattr(result, 'id', '?')}"
-    )
-    content_id = getattr(result, "id", "") or ""
-    text = getattr(result, "text", "") or ""
-    start_page = getattr(result, "startPage", 0) or 0
-    end_page = getattr(result, "endPage", 0) or 0
-
-    sections: list[str] = []
-    sections.append(f"<|document|>{title}</|document|>")
-    if start_page and end_page and start_page > 0 and end_page > 0:
-        page_range = (
-            str(start_page) if start_page == end_page else f"{start_page}-{end_page}"
-        )
-        sections.append(f"<|page|>{page_range}</|page|>")
-    if content_id:
-        sections.append(f"<|info|>{content_id}</|info|>")
-    sections.append(text.strip())
-
-    body = "\n".join(sections)
-    return f"<source{source_number}>\n{body}\n</source{source_number}>"
-
-
 def _result_to_chunk_payload(result: Any) -> dict[str, Any]:
     """Convert a ``unique_sdk.Search`` result into a ContentChunk-shaped dict.
 
@@ -169,37 +187,6 @@ def _result_to_chunk_payload(result: Any) -> dict[str, Any]:
     }
 
 
-def _format_results_with_citations(
-    results: list[Any],
-    *,
-    refs_log_path: Path,
-) -> str:
-    """Number, format, and persist each result inside one locked critical section.
-
-    Reads the existing manifest under lock so ``sourceN`` numbering keeps
-    growing across multiple ``unique-cli search`` invocations within the
-    same turn — the runner truncates the manifest at turn start, so the
-    first call in a turn starts at 1.
-    """
-    if not results:
-        return "No results found."
-
-    with _locked_turn_refs_manifest(refs_log_path, lock_filename=_LOCK_FILENAME):
-        existing_entries = _read_turn_refs_manifest(refs_log_path)
-        starting_number = len(existing_entries) + 1
-
-        blocks: list[str] = []
-        for offset, result in enumerate(results):
-            source_number = starting_number + offset
-            blocks.append(_format_source_block(source_number, result))
-            _append_turn_refs_manifest_entry(
-                refs_log_path,
-                _result_to_chunk_payload(result),
-            )
-
-    return f"Found {len(results)} result(s):\n\n" + "\n\n".join(blocks)
-
-
 def cmd_search(
     state: ShellState,
     query: str,
@@ -224,26 +211,16 @@ def cmd_search(
             manifest lives at ``<cwd>/.unique/kb-search-refs.jsonl`` and
             the Swappable Intelligence runner can find it.
     """
-    try:
-        search_params = _search_params(state, folder, metadata, limit)
-    except (ValueError, unique_sdk.UniqueError) as e:
-        return f"{SEARCH_ERROR_PREFIX} {e}"
-    if isinstance(search_params, str):
-        return search_params
-
-    log_path = refs_log_path or workspace_manifest_path(_REFS_LOG_RELATIVE_PATH)
-    refused = _claim_search_call(log_path)
-    if refused:
-        return refused
-
-    results = _fetch_results(state, query, search_params)
-    if isinstance(results, str):
-        return results
-
-    try:
-        return _format_results_with_citations(results, refs_log_path=log_path)
-    except UnsafeRefsLogPathError as exc:
-        return f"{SEARCH_ERROR_PREFIX} {exc}"
+    return _search(
+        state,
+        [query],
+        blocks=Blocks.ONE,
+        budget=_Unbounded(),
+        folder=folder,
+        metadata=metadata,
+        limit=limit,
+        refs_log_path=refs_log_path,
+    ).text
 
 
 def cmd_search_many(
@@ -272,10 +249,68 @@ def cmd_search_many(
     A failed query shows its own error and does not drop the others. The
     output is a ``search:`` error only when every query failed.
     """
+    return _search(
+        state,
+        queries,
+        blocks=Blocks.PER_QUERY,
+        budget=_EstimatedTokens(
+            _positive_int_from_env(
+                MULTI_QUERY_TOKEN_BUDGET_ENV, MULTI_QUERY_TOKEN_BUDGET
+            )
+        ),
+        folder=folder,
+        metadata=metadata,
+        limit=limit,
+        refs_log_path=refs_log_path,
+    ).text
+
+
+def search_knowledge_base(
+    state: ShellState,
+    queries: list[str] | tuple[str, ...],
+    *,
+    max_output_size: int,
+    output_size: Callable[[str], int] = utf8_size,
+    read_rest: Callable[[ShownSource], str] | None = None,
+    folder: str | None = None,
+    metadata: Sequence[tuple[str, str]] | None = None,
+    limit: int = DEFAULT_LIMIT,
+    refs_log_path: Path | None = None,
+) -> SearchResults[ShownSource] | SearchFailure:
+    """``unique-cli search`` for a library caller: its whole text at most ``max_output_size`` by ``output_size``,
+    and only the results it shows numbered and recorded (``docs/cli/search.md`` § From Python)."""
+    if max_output_size < 1:
+        raise ValueError(f"max_output_size must be at least 1, got {max_output_size}")
+    return _search(
+        state,
+        queries,
+        blocks=Blocks.ONE if len(queries) == 1 else Blocks.PER_QUERY,
+        budget=_OutputSize(max_output_size, Measure(output_size), read_rest),
+        folder=folder,
+        metadata=metadata,
+        limit=limit,
+        refs_log_path=refs_log_path,
+    )
+
+
+def _search(
+    state: ShellState,
+    queries: Sequence[str],
+    *,
+    blocks: Blocks,
+    budget: _Budget,
+    folder: str | None,
+    metadata: Sequence[tuple[str, str]] | None,
+    limit: int,
+    refs_log_path: Path | None,
+) -> SearchResults[ShownSource] | SearchFailure:
+    """Check the arguments, claim a call in the rate window, fetch every query, then
+    pick, number, record and render the results."""
+    failure = partial(_failure, budget)
     if not queries:
-        return f"{SEARCH_ERROR_PREFIX} no queries provided."
+        return failure(f"{SEARCH_ERROR_PREFIX} no queries provided.")
     if len(queries) > MAX_SEARCH_QUERIES:
-        return (
+        return failure(
             f"{SEARCH_ERROR_PREFIX} too many queries ({len(queries)}); "
             f"the limit is {MAX_SEARCH_QUERIES} per call. "
             "Split them across several calls."
@@ -284,62 +319,68 @@ def cmd_search_many(
     try:
         search_params = _search_params(state, folder, metadata, limit)
     except (ValueError, unique_sdk.UniqueError) as e:
-        return f"{SEARCH_ERROR_PREFIX} {e}"
+        return failure(f"{SEARCH_ERROR_PREFIX} {e}")
     if isinstance(search_params, str):
-        return search_params
+        return failure(search_params)
 
     log_path = refs_log_path or workspace_manifest_path(_REFS_LOG_RELATIVE_PATH)
     refused = _claim_search_call(log_path)
     if refused:
-        return refused
+        return failure(refused)
 
-    concurrency = _positive_int_from_env(SEARCH_CONCURRENCY_ENV, SEARCH_CONCURRENCY)
-    with ThreadPoolExecutor(max_workers=min(concurrency, len(queries))) as executor:
-        outcomes = list(
-            executor.map(
-                lambda query: _fetch_results(state, query, search_params), queries
-            )
-        )
-
-    failed = sum(isinstance(outcome, str) for outcome in outcomes)
-    if failed == len(queries):
-        return f"{SEARCH_ERROR_PREFIX} all {len(queries)} queries failed.\n\n" + (
-            "\n\n".join(
-                f"{_query_header(position, queries)}\nERROR: {outcome}"
-                for position, outcome in enumerate(outcomes, start=1)
-            )
-        )
-
-    token_budget = _positive_int_from_env(
-        MULTI_QUERY_TOKEN_BUDGET_ENV, MULTI_QUERY_TOKEN_BUDGET
-    )
-    kept, repeats, dropped = _select_within_budget(outcomes, token_budget)
+    outcomes = _fetch_all(state, queries, search_params)
+    failures = [outcome for outcome in outcomes if isinstance(outcome, str)]
+    if len(failures) == len(queries):
+        return failure(_all_failed_text(queries, failures, blocks, _label(budget)))
 
     try:
-        bodies = _format_many_results_with_citations(
-            outcomes, kept, repeats, refs_log_path=log_path
+        return _record_and_render(
+            queries, outcomes, blocks=blocks, budget=budget, refs_log_path=log_path
         )
     except UnsafeRefsLogPathError as exc:
-        return f"{SEARCH_ERROR_PREFIX} {exc}"
+        return failure(f"{SEARCH_ERROR_PREFIX} {exc}")
 
-    summary: list[str] = []
-    if failed:
-        summary.append(f"{failed} of {len(queries)} queries failed.")
-    if dropped:
-        summary.append(
-            f"Output budget of about {token_budget} tokens reached: "
-            f"{dropped} lower-ranked result(s) left out. Use fewer or "
-            "narrower queries, or a lower --limit, to see them."
+
+def _failure(budget: _Budget, text: str) -> SearchFailure:
+    match budget:
+        case _OutputSize(max_size=max_size, measure=measure):
+            return SearchFailure(within(text, max_size=max_size, measure=measure))
+        case _Unbounded() | _EstimatedTokens():
+            return SearchFailure(text)
+
+
+def _label(budget: _Budget) -> Callable[[str], str]:
+    match budget:
+        case _OutputSize():
+            return previewed
+        case _Unbounded() | _EstimatedTokens():
+            return unchanged
+
+
+def _fetch_all(
+    state: ShellState, queries: Sequence[str], search_params: dict[str, Any]
+) -> list[list[Any] | str]:
+    return _FETCH_POOL.each(
+        partial(_fetch_results, state, search_params=search_params),
+        queries,
+        concurrency=_positive_int_from_env(SEARCH_CONCURRENCY_ENV, SEARCH_CONCURRENCY),
+    )
+
+
+def _all_failed_text(
+    queries: Sequence[str],
+    failures: Sequence[str],
+    blocks: Blocks,
+    label: Callable[[str], str],
+) -> str:
+    if blocks is Blocks.ONE:
+        return label(failures[0])
+    return f"{SEARCH_ERROR_PREFIX} all {len(queries)} queries failed.\n\n" + (
+        "\n\n".join(
+            f"{query_header(position, queries, label)}\nERROR: {label(failure)}"
+            for position, failure in enumerate(failures, start=1)
         )
-    blocks = [
-        f"{_query_header(position, queries)}\n{body}"
-        for position, body in enumerate(bodies, start=1)
-    ]
-    return "\n\n".join(["\n".join(summary), *blocks] if summary else blocks)
-
-
-def _query_header(position: int, queries: list[str]) -> str:
-    return f"=== query {position}/{len(queries)} ===\nquery: {queries[position - 1]!r}"
+    )
 
 
 def _claim_search_call(refs_log_path: Path) -> str | None:
@@ -386,114 +427,159 @@ def _estimated_tokens(result: Any) -> int:
     return len(_format_source_block(0, result)) // _CHARS_PER_TOKEN + 1
 
 
-def _select_within_budget(
-    outcomes: list[list[Any] | str],
-    token_budget: int,
-) -> tuple[list[list[Any]], list[list[tuple[int, int]]], int]:
-    """Pick results round-robin by rank until the token budget is spent.
-
-    Returns, per query, the results it shows and the ``(query, position)``
-    of results an earlier query block already shows, plus how many results
-    were left out. Results are deduplicated on ``(id, chunkId)``; a chunk is
-    shown in the first block that selected it.
-    """
-    ranked = [outcome if isinstance(outcome, list) else [] for outcome in outcomes]
-    selected: list[list[tuple[tuple[str, Any], Any]]] = [[] for _ in ranked]
-    first_query: dict[tuple[str, Any], int] = {}
-    spent = 0
-    taken = 0
-    budget_spent = False
-    deepest = max((len(results) for results in ranked), default=0)
-    for rank in range(deepest):
-        for query_index, results in enumerate(ranked):
-            if rank >= len(results):
-                continue
-            result = results[rank]
-            key = (getattr(result, "id", "") or "", getattr(result, "chunkId", None))
-            if key not in first_query:
-                cost = _estimated_tokens(result)
-                if spent + cost > token_budget:
-                    budget_spent = True
-                    break
-                spent += cost
-                first_query[key] = query_index
-            first_query[key] = min(first_query[key], query_index)
-            selected[query_index].append((key, result))
-            taken += 1
-        if budget_spent:
-            break
-
-    kept: list[list[Any]] = [[] for _ in ranked]
-    repeats: list[list[tuple[int, int]]] = [[] for _ in ranked]
-    shown_at: dict[tuple[str, Any], tuple[int, int]] = {}
-    for query_index, occurrences in enumerate(selected):
-        for key, result in occurrences:
-            if key in shown_at:
-                repeats[query_index].append(shown_at[key])
-            elif first_query[key] == query_index:
-                shown_at[key] = (query_index, len(kept[query_index]))
-                kept[query_index].append(result)
-    return kept, repeats, sum(map(len, ranked)) - taken
-
-
-def _format_many_results_with_citations(
-    outcomes: list[list[Any] | str],
-    kept: list[list[Any]],
-    repeats: list[list[tuple[int, int]]],
+def _record_and_render(
+    queries: Sequence[str],
+    outcomes: Sequence[list[Any] | str],
     *,
+    blocks: Blocks,
+    budget: _Budget,
     refs_log_path: Path,
-) -> list[str]:
-    """Number and persist the selected results inside one locked section.
-
-    One lock for the whole call keeps the numbers of one query contiguous
-    even when another ``unique-cli search`` runs at the same time. Without
-    any selected result the manifest is not touched.
-    """
-    first_number = 1
-    if any(kept):
-        with _locked_turn_refs_manifest(refs_log_path, lock_filename=_LOCK_FILENAME):
-            first_number = len(_read_turn_refs_manifest(refs_log_path)) + 1
-            for results in kept:
-                for result in results:
-                    _append_turn_refs_manifest_entry(
-                        refs_log_path, _result_to_chunk_payload(result)
-                    )
-
-    offsets: list[int] = []
-    next_number = first_number
-    for results in kept:
-        offsets.append(next_number)
-        next_number += len(results)
-
-    bodies: list[str] = []
-    for outcome, results, query_repeats, offset in zip(
-        outcomes, kept, repeats, offsets, strict=True
-    ):
-        if isinstance(outcome, str):
-            bodies.append(f"ERROR: {outcome}")
-            continue
-        if not outcome:
-            bodies.append("No results found.")
-            continue
-        parts: list[str] = []
-        if results:
-            parts.append(
-                f"Found {len(results)} result(s):\n\n"
-                + "\n\n".join(
-                    _format_source_block(offset + position, result)
-                    for position, result in enumerate(results)
-                )
+) -> SearchResults[ShownSource]:
+    """Pick, number and record the shown results, then render them; without a shown result the
+    manifest is not touched."""
+    ranked = tuple(
+        tuple(outcome) if isinstance(outcome, list) else () for outcome in outcomes
+    )
+    counts = [len(results) for results in ranked]
+    order = round_robin(
+        [
+            [
+                _chunk_key(result) if blocks is Blocks.PER_QUERY else (index, rank)
+                for rank, result in enumerate(results)
+            ]
+            for index, results in enumerate(ranked)
+        ]
+    )
+    match budget:
+        case _OutputSize():
+            return _fit_and_record(
+                queries,
+                outcomes,
+                ranked,
+                order,
+                blocks=blocks,
+                budget=budget,
+                refs_log_path=refs_log_path,
             )
-        if query_repeats:
-            numbers = ", ".join(
-                f"[source{offsets[owner] + position}]"
-                for owner, position in query_repeats
-            )
-            parts.append(f"Also matched, shown in another block: {numbers}")
-        if not parts:
-            parts.append("Results left out: output budget reached.")
-        bodies.append("\n\n".join(parts))
-    return bodies
+        case _Unbounded():
+            pick = taken(counts, order)
+            note = _no_note
+        case _EstimatedTokens(tokens=tokens):
+            pick = taken(counts, order[: _within_tokens(order, ranked, tokens)])
+            note = partial(_token_note, tokens)
+    shown = _shown(ranked, pick)
+    first_number = _record(refs_log_path, shown) if shown else 1
+    kb_text = KbText(
+        queries, outcomes, blocks=blocks, first_number=first_number, note=note
+    )
+    return kb_text.results(pick, "".join(kb_text.parts(pick)))
+
+
+def _fit_and_record(
+    queries: Sequence[str],
+    outcomes: Sequence[list[Any] | str],
+    ranked: tuple[tuple[Any, ...], ...],
+    order: tuple[Occurrence, ...],
+    *,
+    blocks: Blocks,
+    budget: _OutputSize,
+    refs_log_path: Path,
+) -> SearchResults[ShownSource]:
+    """The pick whose whole text fits ``budget``, numbered, rendered and then recorded under the
+    manifest lock, since a block's size depends on its number."""
+    counts = [len(ranked_results) for ranked_results in ranked]
+
+    def kb_text(first_number: int) -> KbText:
+        return KbText(
+            queries,
+            outcomes,
+            blocks=blocks,
+            first_number=first_number,
+            note=partial(budget_note, several=blocks is Blocks.PER_QUERY),
+            label=_label(budget),
+            read_rest=budget.read_rest,
+        )
+
+    def fits(text: KbText, pick: Pick) -> bool:
+        return budget.measure(text.parts(pick)) <= budget.max_size
+
+    def results(text: KbText, pick: Pick) -> SearchResults[ShownSource]:
+        return text.results(
+            pick,
+            fitted_text(
+                pick,
+                text.parts(pick),
+                max_size=budget.max_size,
+                measure=budget.measure,
+            ),
+        )
+
+    if not order:
+        return results(kb_text(1), taken(counts, ()))
+    with _locked_turn_refs_manifest(refs_log_path, lock_filename=_LOCK_FILENAME):
+        text = kb_text(len(_read_turn_refs_manifest(refs_log_path)) + 1)
+        top = ranked[order[0].query_index][order[0].rank]
+        pick = fitted(
+            order, counts, fits=partial(fits, text), cuttable=_result_text(top)
+        )
+        shown = results(text, pick)
+        _append_turn_refs_manifest_entries(
+            refs_log_path,
+            [_result_to_chunk_payload(result) for result in _shown(ranked, pick)],
+        )
+    return shown
+
+
+def _record(refs_log_path: Path, shown: Sequence[Any]) -> int:
+    """Append the rows of ``shown`` in one write under the manifest lock; the first one's number."""
+    with _locked_turn_refs_manifest(refs_log_path, lock_filename=_LOCK_FILENAME):
+        first_number = len(_read_turn_refs_manifest(refs_log_path)) + 1
+        _append_turn_refs_manifest_entries(
+            refs_log_path, [_result_to_chunk_payload(result) for result in shown]
+        )
+    return first_number
+
+
+def _shown(ranked: tuple[tuple[Any, ...], ...], pick: Pick) -> list[Any]:
+    return [
+        ranked[index][rank] for index, ranks in enumerate(pick.shown) for rank in ranks
+    ]
+
+
+def _chunk_key(result: Any) -> tuple[str, Any]:
+    return (getattr(result, "id", "") or "", getattr(result, "chunkId", None))
+
+
+def _within_tokens(
+    order: Sequence[Occurrence], ranked: tuple[tuple[Any, ...], ...], tokens: int
+) -> int:
+    """How many of ``order`` are taken before a new chunk's estimated tokens pass ``tokens``."""
+    seen: set[Hashable] = set()
+    spent = 0
+    for count, occurrence in enumerate(order):
+        if occurrence.key in seen:
+            continue
+        cost = _estimated_tokens(ranked[occurrence.query_index][occurrence.rank])
+        if spent + cost > tokens:
+            return count
+        spent += cost
+        seen.add(occurrence.key)
+    return len(order)
+
+
+def _no_note(pick: Pick) -> None:
+    return None
+
+
+def _token_note(tokens: int, pick: Pick) -> str | None:
+    left_out = sum(pick.left_out)
+    if not left_out:
+        return None
+    return (
+        f"Output budget of about {tokens} tokens reached: "
+        f"{left_out} lower-ranked result(s) left out. Use fewer or "
+        "narrower queries, or a lower --limit, to see them."
+    )
 
 
 def _fetch_results(
@@ -520,7 +606,7 @@ def _fetch_results(
 def _search_params(
     state: ShellState,
     folder: str | None,
-    metadata: list[tuple[str, str]] | None,
+    metadata: Sequence[tuple[str, str]] | None,
     limit: int,
 ) -> dict[str, Any] | str:
     """Build the request fields shared by every query, or return an error string.
@@ -618,7 +704,7 @@ def cmd_uploaded_search(
     runner writes to ``.unique-uploaded.json`` for each message. See UN-21780.
 
     Results share the same per-turn ``<sourceN>`` manifest as
-    ``unique-cli search`` (``_format_results_with_citations`` appends under the
+    ``unique-cli search`` (``_record_and_render`` appends under the
     same lock), so ``[sourceN]`` citation numbering stays continuous across
     both commands within a turn.
 
@@ -659,7 +745,13 @@ def cmd_uploaded_search(
 
     log_path = refs_log_path or workspace_manifest_path(_REFS_LOG_RELATIVE_PATH)
     try:
-        return _format_results_with_citations(results, refs_log_path=log_path)
+        return _record_and_render(
+            [query],
+            [list(results)],
+            blocks=Blocks.ONE,
+            budget=_Unbounded(),
+            refs_log_path=log_path,
+        ).text
     except UnsafeRefsLogPathError as exc:
         return f"{UPLOADED_SEARCH_ERROR_PREFIX} {exc}"
 

@@ -106,6 +106,7 @@ nav:
     - Elicitation: cli/elicitation.md
     - Agentic Table: cli/agentic_table.md
     - Search Guide: cli/search.md
+    - Web Search Guide: cli/web_search.md
     - Configuration: cli/configuration.md
 
 

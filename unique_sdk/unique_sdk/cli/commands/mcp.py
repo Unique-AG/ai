@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -1009,35 +1010,48 @@ def _annotate_mcp_results_for_citations(
     return annotated
 
 
-def _citation_sources_block(
-    annotated: list[tuple[int, dict[str, Any]]], *, tool_name: str
-) -> str:
+@dataclass(frozen=True)
+class McpCitationSource:
+    """One ``[mcpsourceN]`` line of a Sources block: the number and the label after it."""
+
+    number: int
+    label: str
+
+
+@dataclass(frozen=True)
+class McpCitationSources:
+    """The Sources block ``record_mcp_citations`` returns, and the source each line names."""
+
+    block: str
+    entries: tuple[McpCitationSource, ...]
+
+
+def _citation_sources_block(sources: tuple[McpCitationSource, ...]) -> str:
     """Tell the agent which marker to cite each retrieved item with.
 
     Rendered *before* the tool output (leading block, not a trailing footer):
     the agent harness spills oversized tool results to a file wholesale, and a
     partial or programmatic read of that file only reliably sees the head — a
     trailing marker list would be exactly what such reads miss.
-
-    Each line names the ``tool_name`` alongside the marker so the model has a
-    stronger anchor than a bare integer: ``{title} — {tool_name}`` when the item
-    carries a title, or ``{tool_name}`` for the title-less fallback.
     """
-    if not annotated:
+    if not sources:
         return ""
     lines = [
         "Sources — MANDATORY: every fact you take from this result MUST be "
         "cited inline with its [mcpsourceN] marker from this list, or it "
         "will not be referenced in the answer:",
     ]
-    for source_number, item in annotated:
-        title = item.get("title")
-        if isinstance(title, str) and title.strip():
-            label = f"{title.strip()} — {tool_name}"
-        else:
-            label = tool_name
-        lines.append(f"  [mcpsource{source_number}] {label}")
+    lines.extend(f"  [mcpsource{source.number}] {source.label}" for source in sources)
     return "\n".join(lines)
+
+
+def _citation_label(item: dict[str, Any], *, tool_name: str) -> str:
+    """Name the ``tool_name`` beside the marker, a stronger anchor than a bare integer:
+    ``{title} — {tool_name}``, or ``{tool_name}`` for an item without a title."""
+    title = item.get("title")
+    if isinstance(title, str) and title.strip():
+        return f"{title.strip()} — {tool_name}"
+    return tool_name
 
 
 def _append_mcp_output_manifest(
@@ -1113,6 +1127,27 @@ def record_mcp_citations(
     file lock — this function must stay lock-free to avoid a same-process flock
     self-deadlock.
     """
+    return record_mcp_citation_sources(
+        response,
+        tool_name=tool_name,
+        server_name=server_name,
+        unique_dir=unique_dir,
+        formatted_text=formatted_text,
+        reference_mapping=reference_mapping,
+    ).block
+
+
+def record_mcp_citation_sources(
+    response: Any,
+    *,
+    tool_name: str,
+    server_name: str | None,
+    unique_dir: Path,
+    formatted_text: str,
+    reference_mapping: dict[str, Any] | None = None,
+) -> McpCitationSources:
+    """Write both per-turn MCP manifests under the ``.unique`` directory ``unique_dir``, as ``record_mcp_citations``
+    does by calling this, and return the Sources block with the number and label of each source it lists, in order."""
     _append_mcp_output_manifest(
         tool_name,
         formatted_text,
@@ -1127,7 +1162,11 @@ def record_mcp_citations(
         reference_mapping=reference_mapping,
         fallback_text=formatted_text,
     )
-    return _citation_sources_block(annotated, tool_name=tool_name)
+    sources = tuple(
+        McpCitationSource(number, _citation_label(item, tool_name=tool_name))
+        for number, item in annotated
+    )
+    return McpCitationSources(block=_citation_sources_block(sources), entries=sources)
 
 
 def _read_payload(
