@@ -655,3 +655,78 @@ class TestContentChunkToReference:
 
         assert " : " not in ref.name.replace("Report : 1,2,5,8,9", "", 1)
         assert ref.name == "Report : 1,2,5,8,9"
+
+
+@pytest.mark.ai
+def test_to_sdk_reference_links_only_content_ids():
+    """A content id gets an internal link. A URL-less MCP id does not."""
+    content = ContentChunk(id="cont_123", title="Doc", text="t", order=0)
+    assert content.to_sdk_reference(0)["url"] == "unique://content/cont_123"
+
+    linked = ContentChunk(
+        id="mcp:srv:tool:Mail",
+        title="Mail",
+        text="body",
+        url="https://example.test/mail",
+        order=0,
+    )
+    assert linked.to_sdk_reference(0)["url"] == "https://example.test/mail"
+
+    plain = ContentChunk(id="mcp:srv:tool:Mail", title="Mail", text="body", order=0)
+    assert plain.to_sdk_reference(0)["url"] is None
+
+
+@pytest.mark.ai
+def test_to_sdk_reference_saves_an_unlinked_mcp_record_as_a_connector_card():
+    """Matches node-chat: no link means source ``mcp:<connector>`` and the card."""
+    card = '{"mcp": {"connectorName": "Outlook", "title": "Retro"}}'
+    chunk = ContentChunk(
+        id="mcp:outlook.mcp.test:search_events:call_1:1",
+        title="Retro",
+        text="body",
+        description=card,
+    )
+
+    reference = chunk.to_sdk_reference(0)
+
+    assert reference["source"] == "mcp:Outlook"
+    assert reference["description"] == card
+    assert reference["url"] is None
+
+
+@pytest.mark.ai
+def test_to_sdk_reference_keeps_a_linked_mcp_record_as_a_web_source():
+    """Matches node-chat: a record with a link stays an ingestion reference."""
+    card = '{"mcp": {"connectorName": "Outlook", "title": "Weekly sync"}}'
+    chunk = ContentChunk(
+        id="mcp:outlook.mcp.test:search_events:call_1:0",
+        title="Weekly sync",
+        text="body",
+        url="https://outlook.test/event/1",
+        description=card,
+    )
+
+    reference = chunk.to_sdk_reference(0)
+
+    assert reference["source"] == "node-ingestion-chunks"
+    assert reference["description"] == card
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    ("chunk_id", "source"),
+    [
+        ("mcp:Teams: QA:list_chats:call_1:0", "mcp:Teams: QA"),
+        ("mcp:srv:content_tree:readme", "mcp:srv"),
+        ("cont_123", "node-ingestion-chunks"),
+    ],
+)
+def test_to_sdk_reference_reads_the_server_from_the_id_without_a_card(
+    chunk_id: str, source: str
+):
+    chunk = ContentChunk(id=chunk_id, title="Doc", text="body")
+
+    reference = chunk.to_sdk_reference(0)
+
+    assert reference["source"] == source
+    assert reference["description"] is None

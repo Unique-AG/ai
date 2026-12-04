@@ -708,6 +708,94 @@ def test_reduce_sources_in_tool_message__keeps_at_least_one_chunk_AI(
 
 
 @pytest.mark.ai
+def test_can_reduce_history__returns_true__when_a_tool_has_one_long_chunk_AI(
+    loop_token_reducer: LoopTokenReducer,
+    mock_reference_manager: ReferenceManager,
+) -> None:
+    """A single source over the truncation floor can still be shortened."""
+    from unique_toolkit.agentic.tools.schemas import ToolCallResponse
+
+    long_text = "x" * (MIN_PLAIN_TEXT_CHARS_TO_KEEP * 5)
+    mock_reference_manager.extract_referenceable_chunks(
+        [
+            ToolCallResponse(
+                id="tool_1",
+                name="TestTool",
+                content_chunks=[create_content_chunk("chunk_1", long_text)],
+            )
+        ]
+    )
+
+    assert loop_token_reducer._can_reduce_history([]) is True
+
+
+@pytest.mark.ai
+def test_reduce_sources_in_tool_message__truncates_the_only_chunk_AI(
+    loop_token_reducer: LoopTokenReducer,
+    mock_reference_manager: ReferenceManager,
+) -> None:
+    """The last source of a tool call is truncated, and the reference manager
+    keeps the truncated text that the model sees."""
+    from unique_toolkit.agentic.tools.schemas import ToolCallResponse
+
+    long_text = "x" * (MIN_PLAIN_TEXT_CHARS_TO_KEEP * 10)
+    mock_reference_manager.extract_referenceable_chunks(
+        [
+            ToolCallResponse(
+                id="tool_1",
+                name="TestTool",
+                content_chunks=[create_content_chunk("chunk_1", long_text)],
+            )
+        ]
+    )
+
+    result = loop_token_reducer._reduce_sources_in_tool_message(
+        message=create_tool_message("tool_1", "TestTool", "content"),
+        chunk_offset=0,
+        source_offset=0,
+        overshoot_factor=4.0,
+    )
+
+    [chunk] = result.reduced_chunks
+    assert chunk.text.endswith(PLAIN_TEXT_TRUNCATION_MARKER)
+    assert len(chunk.text) < len(long_text)
+    assert mock_reference_manager.get_chunks_of_tool("tool_1") == [chunk]
+    assert PLAIN_TEXT_TRUNCATION_MARKER.strip() in str(result.message.content)
+
+
+@pytest.mark.ai
+def test_reduce_sources_in_tool_message__keeps_a_table_search_chunk_whole_AI(
+    loop_token_reducer: LoopTokenReducer,
+    mock_reference_manager: ReferenceManager,
+) -> None:
+    """TableSearch keeps its own format, as with plain-text truncation."""
+    from unique_toolkit.agentic.tools.schemas import ToolCallResponse
+
+    long_text = "x" * (MIN_PLAIN_TEXT_CHARS_TO_KEEP * 10)
+    mock_reference_manager.extract_referenceable_chunks(
+        [
+            ToolCallResponse(
+                id="tool_1",
+                name="TableSearch",
+                content_chunks=[create_content_chunk("chunk_1", long_text)],
+            )
+        ]
+    )
+
+    result = loop_token_reducer._reduce_sources_in_tool_message(
+        message=create_tool_message(
+            "tool_1", "TableSearch", {"content": "SELECT * FROM users"}
+        ),
+        chunk_offset=0,
+        source_offset=0,
+        overshoot_factor=4.0,
+    )
+
+    assert [chunk.text for chunk in result.reduced_chunks] == [long_text]
+    assert loop_token_reducer._can_reduce_history([]) is False
+
+
+@pytest.mark.ai
 def test_reduce_sources_in_tool_message__reduces_chunks__with_small_overshoot_factor_AI(
     loop_token_reducer: LoopTokenReducer,
     mock_reference_manager: ReferenceManager,
@@ -861,6 +949,35 @@ def test_create_reduced_standard_sources_message__preserves_readable_unicode_AI(
     assert content_dict[0]["content"] == 'ページ名 "quoted"'
     assert content_dict[1]["source_number"] == 3
     assert content_dict[1]["content"] == "مرحبا 😀"
+
+
+@pytest.mark.ai
+def test_create_reduced_standard_sources_message__keeps_system_reminder_AI(
+    loop_token_reducer: LoopTokenReducer,
+) -> None:
+    """
+    Purpose: Verify a reminder appended after the source JSON survives reduction.
+    Why this matters: Dropping it hides paging hints and warnings from the model.
+    """
+    original_message = create_tool_message(
+        "tool_1", "TestTool", '[{"source_number": 0}]\n\nMore pages: p2'
+    )
+    chunks = [create_content_chunk("chunk_1", "First chunk text")]
+
+    result = loop_token_reducer._create_reduced_standard_sources_message(
+        message=original_message,
+        content_chunks=chunks,
+        source_offset=3,
+    )
+
+    sources = [
+        {
+            "source_number": 3,
+            "content_id": "cont_test123",
+            "content": "First chunk text",
+        }
+    ]
+    assert result.content == json.dumps(sources) + "\n\nMore pages: p2"
 
 
 def test_create_reduced_table_search_message__preserves_sql_content_AI(

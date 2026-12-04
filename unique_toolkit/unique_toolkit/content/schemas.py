@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -18,6 +19,36 @@ model_config = ConfigDict(
     populate_by_name=True,
     arbitrary_types_allowed=True,
 )
+
+
+# The MCP wrapper's ``mcp:<server>:<tool>:<call id>:<index>``. A server name may
+# contain colons.
+_MCP_SOURCE_ID = re.compile(r"^mcp:(.+):[^:]+:[^:]*:\d+$")
+
+
+def _mcp_reference_source(chunk: ContentChunk) -> str | None:
+    """``mcp:<connector>`` for an MCP record, from its card or else its id."""
+    if not chunk.id.startswith("mcp:"):
+        return None
+    connector = _card_connector_name(chunk.description)
+    if not connector:
+        match = _MCP_SOURCE_ID.match(chunk.id)
+        connector = (
+            match.group(1) if match else chunk.id.removeprefix("mcp:").split(":")[0]
+        )
+    return f"mcp:{connector}" if connector else None
+
+
+def _card_connector_name(description: str | None) -> str | None:
+    if not description:
+        return None
+    try:
+        card = json.loads(description)
+    except ValueError:
+        return None
+    mcp = card.get("mcp") if isinstance(card, dict) else None
+    name = mcp.get("connectorName") if isinstance(mcp, dict) else None
+    return name if isinstance(name, str) and name else None
 
 
 class ContentMetadata(BaseModel):
@@ -61,6 +92,14 @@ class ContentChunk(BaseModel):
         default=None,
         description="The title of the chunk. For document chunks this is the title of the document.",
     )
+    description: str | None = Field(
+        default=None,
+        description=(
+            "Saved as the description of the chat reference made from this chunk. "
+            'MCP records carry the ``{"mcp": {connectorName, title, details?, '
+            "mcpServerId?}}`` JSON the chat renders as a connector card."
+        ),
+    )
     start_page: int | None = Field(
         default=None,
         description="The start page of the chunk. For document chunks this is the start page of the document.",
@@ -85,15 +124,20 @@ class ContentChunk(BaseModel):
         self,
         sequence_number: int,
     ) -> unique_sdk.Message.Reference:
-        """Convert ``ContentChunk`` objects to ``unique_sdk.Message.Reference`` TypedDicts."""
+        """Convert ``ContentChunk`` objects to ``unique_sdk.Message.Reference`` TypedDicts.
+
+        Same fields node-chat saves from a search result: an MCP record without
+        a link gets the source ``mcp:<connector>`` so chat draws its connector card."""
+        mcp_source = None if self.url else _mcp_reference_source(self)
 
         return unique_sdk.Message.Reference(
             name=self.title or self.key or self.id or "",
-            url=self.url or f"unique://content/{self.id}",
+            url=self.url
+            or (f"unique://content/{self.id}" if self.id.startswith("cont_") else None),
             sequenceNumber=sequence_number + 1,
             sourceId=(f"{self.id}_{self.chunk_id}" if self.chunk_id else self.id or ""),
-            source="node-ingestion-chunks",
-            description=None,
+            source=mcp_source or "node-ingestion-chunks",
+            description=self.description,
             originalIndex=[sequence_number + 1],
         )
 
