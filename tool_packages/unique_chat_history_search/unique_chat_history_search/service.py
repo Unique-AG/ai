@@ -85,6 +85,10 @@ class ChatHistorySearchTool(Tool[ChatHistorySearchConfig]):
         Like UploadedSearch, this tool must stay reachable in a project chat,
         but unlike a tool choice, a capability is never forced: the model
         still decides when earlier chats are relevant.
+
+        Like the other capability tools (AskUser, the skill tool), it is also
+        kept when the user picks an exclusive tool such as DeepResearch. That
+        is intended: the exclusive tool is still the only forced call.
         """
         return True
 
