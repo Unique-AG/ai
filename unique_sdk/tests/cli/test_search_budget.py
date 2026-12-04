@@ -477,6 +477,11 @@ class CutCase:
     expected_text: str
     expected_left_out: list[int]
     read_rest: Callable[[ShownSource], str] | None = None
+    output_size: Callable[[str], int] = utf8_size
+
+
+def _a_zero_costs_ten(text: str) -> int:
+    return len(text) + 9 * text.count("0")
 
 
 CUT_CASES = {
@@ -491,25 +496,26 @@ CUT_CASES = {
             + _cut_block(
                 1,
                 "cont_r1",
-                "é" * 123,
-                "[354 of this result's 600 bytes not shown: output budget reached.]",
+                "é" * 119,
+                "[The rest of this result's 600 bytes is not shown: output budget reached.]",
             )
             + "\n\n=== query 2/2 ===\nquery: 'margin'\n"
             "Results left out: output budget reached."
         ),
         expected_left_out=[0, 1],
     ),
-    "a cut whose count loses a digit": CutCase(
+    "a measure that charges a digit more than a letter": CutCase(
         ids_by_query={"revenue": ["cont_r1"]},
-        texts={"cont_r1": "x" * 1009},
-        budget=200,
+        texts={"cont_r1": "x" * 1001},
+        budget=226,
+        output_size=_a_zero_costs_ten,
         expected_text=(
             "Found 1 result(s):\n\n"
             + _cut_block(
                 1,
                 "cont_r1",
                 "x" * 10,
-                "[999 of this result's 1009 bytes not shown: output budget reached.]",
+                "[The rest of this result's 1001 bytes is not shown: output budget reached.]",
             )
         ),
         expected_left_out=[0],
@@ -524,8 +530,8 @@ CUT_CASES = {
             + _cut_block(
                 1,
                 "cont_r1",
-                "x" * 64,
-                "[436 of this result's 500 bytes not shown: output budget reached. "
+                "x" * 56,
+                "[The rest of this result's 500 bytes is not shown: output budget reached. "
                 "Read all of it with `unique-cli read cont_r1`.]",
             )
         ),
@@ -540,8 +546,8 @@ CUT_CASES = {
             + _cut_block(
                 1,
                 "cont_c1",
-                "c" * 104,
-                "[496 of this result's 600 bytes not shown: output budget reached.]",
+                "c" * 96,
+                "[The rest of this result's 600 bytes is not shown: output budget reached.]",
             )
             + "\n\n=== query 2/2 ===\nquery: 'b'\n"
             "Also matched, shown in another block: [source1]"
@@ -563,12 +569,13 @@ class TestTopResultCut:
             _state(),
             list(case.ids_by_query),
             max_output_size=case.budget,
+            output_size=case.output_size,
             read_rest=case.read_rest,
         )
 
         assert isinstance(result, SearchResults)
         assert result.text == case.expected_text
-        assert utf8_size(result.text) == case.budget
+        assert case.output_size(result.text) == case.budget
         assert _left_out_per_query(result) == case.expected_left_out
         top = next(iter(case.texts))
         assert [(row["id"], row["text"]) for row in _manifest_rows()] == [

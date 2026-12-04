@@ -213,14 +213,14 @@ def longest_start(text: str, *, fits: Callable[[str], bool]) -> str | None:
 
 
 def cut_text(*, whole: str, shown: str, read_rest: str) -> str:
-    """``shown``, then a line naming the bytes of ``whole`` it leaves out and, when set, how to read them."""
+    """``shown``, then a line naming the size of ``whole`` and, when set, how to read the rest; the line does not
+    depend on how much is shown, so under any measure that adds up over a join a longer cut never measures less."""
     if shown == whole:
         return whole
-    whole_bytes = utf8_size(whole)
     rest = f" {read_rest}" if read_rest else ""
     return (
-        f"{shown}\n[{whole_bytes - utf8_size(shown)} of this result's {whole_bytes} "
-        f"bytes not shown: output budget reached.{rest}]"
+        f"{shown}\n[The rest of this result's {utf8_size(whole)} bytes is not shown: "
+        f"output budget reached.{rest}]"
     )
 
 

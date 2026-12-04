@@ -280,8 +280,8 @@ BUDGET_CASES = {
                 "Found 1 result(s):\n\n"
                 "  1. T a1 [websource1]\n"
                 "     a1\n"
-                f"     {'s' * 40}\n"
-                "     [160 of this result's 200 bytes not shown: output budget reached.]"
+                f"     {'s' * 32}\n"
+                "     [The rest of this result's 200 bytes is not shown: output budget reached.]"
             ),
             queries=(
                 QueryFound(
