@@ -57,6 +57,10 @@ _REMINDER_TRUNCATION_MARKER = "\n[... truncated]"
 # steps, so a short cursor or warning after a bulky field is kept whole.
 _REMINDER_VALUE_LIMITS = (2000, 1000, 500, 200)
 _VALUE_TRUNCATION_MARKER = "[... truncated]"
+# Longest text a result may have for its structuredContent to be added as text:
+# room for a note such as "Found 2 reports.", but not for the records rendered
+# again as Markdown, which would put them in front of the model twice.
+_MAX_NOTE_CHARS = 500
 
 
 class MCPToolWrapper(Tool[MCPToolConfig]):
@@ -535,14 +539,15 @@ class MCPToolWrapper(Tool[MCPToolConfig]):
         The MCP spec asks a server that returns ``structuredContent`` to repeat it
         as a text block, but does not require it. When no text block carries it,
         the copy is added here, so its records reach the model and can be cited.
-        Only while the other text fits the reminder whole: a long document next to
-        a small ``structuredContent`` would otherwise be cut down to the reminder."""
+        Only when the other text is empty or a short note: longer text may already
+        show the records another way, and a long document next to a small
+        ``structuredContent`` would be cut down to the reminder."""
         items = self._content_array(result)
         structured = _structured_content(result)
         if (
             structured is None
             or self._is_error_result(result)
-            or _text_length(items) > _MAX_REMINDER_CHARS
+            or _text_length(items) > _MAX_NOTE_CHARS
             or _has_text_copy(items, structured)
         ):
             return items

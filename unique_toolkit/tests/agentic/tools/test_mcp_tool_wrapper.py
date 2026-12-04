@@ -2531,5 +2531,46 @@ class TestMCPToolWrapperStructuredContent:
         response = await _run_with_result(mcp_tool_wrapper, result, caplog)
 
         assert response.error_message == ""
-        # Too long to fit the reminder, so the text stays as it is, without a copy.
+        # Longer than a note, so the text stays as it is, without a copy.
         assert json.dumps(_STRUCTURED_EMAILS) not in response.content
+
+    @pytest.mark.ai
+    def test_extract_content_items__does_not_add_a_copy_next_to_records_in_markdown_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        records = [
+            {"title": f"Email {i}", "url": f"https://outlook.test/mail/{i}"}
+            for i in range(12)
+        ]
+        markdown = "\n".join(
+            f"- [{r['title']}]({r['url']}): Room {i}" for i, r in enumerate(records)
+        )
+        result = {
+            "content": [{"type": "text", "text": markdown}],
+            "structuredContent": {"results": records},
+        }
+
+        assert mcp_tool_wrapper._extract_content_items(result) == result["content"]
+
+    @pytest.mark.ai
+    @pytest.mark.parametrize(
+        ("note_chars", "adds_copy"),
+        [(500, True), (501, False)],
+        ids=["note", "longer-than-a-note"],
+    )
+    def test_extract_content_items__adds_the_copy_only_next_to_a_short_note_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+        note_chars: int,
+        adds_copy: bool,
+    ) -> None:
+        result = {
+            "content": [{"type": "text", "text": "n" * note_chars}],
+            "structuredContent": _STRUCTURED_EMAILS,
+        }
+
+        items = mcp_tool_wrapper._extract_content_items(result)
+
+        copy = {"type": "text", "text": json.dumps(_STRUCTURED_EMAILS)}
+        assert (copy in items) is adds_copy
