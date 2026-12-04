@@ -92,7 +92,7 @@ _WEB_REFS_LOCK_FILENAME = "web-refs.lock"
 WEB_SEARCH_ERROR_PREFIX = "web-search:"
 WEB_CRAWL_ERROR_PREFIX = "web-crawl:"
 
-_FETCH_POOL = FetchPool(workers=SEARCH_CONCURRENCY, name="unique-web-search")
+_FETCH_POOL = FetchPool(per_call=MAX_SEARCH_QUERIES, name="unique-web-search")
 
 # The server clamps a review form's lifetime to this. One supervised
 # ``elicit wait`` of this length covers every configured review window.

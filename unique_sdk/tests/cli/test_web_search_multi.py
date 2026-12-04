@@ -386,6 +386,41 @@ class TestMultiQueryConcurrency:
         assert not out.startswith(WEB_SEARCH_ERROR_PREFIX)
 
     @patch("unique_sdk.WebSearch.search")
+    def test_a_call_does_not_wait_for_another_calls_fetches(
+        self, mock_search: MagicMock
+    ) -> None:
+        slow = [f"slow{i}" for i in range(MAX_SEARCH_QUERIES)]
+        inner = _search_by_query(
+            {query: [f"https://{query}.example"] for query in [*slow, "fast"]}
+        )
+        holding = threading.Barrier(MAX_SEARCH_QUERIES + 1, timeout=5)
+        release = threading.Event()
+        finished = threading.Event()
+
+        def _slow_until_released(**kwargs: Any) -> _FakeResource:
+            if kwargs["query"] in slow:
+                holding.wait()
+                release.wait(timeout=5)
+            return inner(**kwargs)
+
+        def _fast_call() -> None:
+            cmd_web_search(_state(), "fast")
+            finished.set()
+
+        mock_search.side_effect = _slow_until_released
+        first = threading.Thread(target=cmd_web_search_many, args=(_state(), slow))
+        second = threading.Thread(target=_fast_call)
+        first.start()
+        holding.wait()
+        second.start()
+        not_waiting = finished.wait(timeout=5)
+        release.set()
+        first.join()
+        second.join()
+
+        assert not_waiting
+
+    @patch("unique_sdk.WebSearch.search")
     def test_every_request_carries_the_shared_options(
         self, mock_search: MagicMock
     ) -> None:

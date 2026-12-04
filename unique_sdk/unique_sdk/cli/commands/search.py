@@ -77,7 +77,7 @@ _REFS_LOG_RELATIVE_PATH = Path(".unique") / "kb-search-refs.jsonl"
 _LOCK_FILENAME = "kb-search-refs.lock"
 _CALLS_FILENAME = "kb-search-calls.jsonl"
 
-_FETCH_POOL = FetchPool(workers=MAX_SEARCH_QUERIES, name="unique-search")
+_FETCH_POOL = FetchPool(per_call=MAX_SEARCH_QUERIES, name="unique-search")
 
 
 @dataclass(frozen=True)

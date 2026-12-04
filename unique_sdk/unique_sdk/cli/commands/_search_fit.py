@@ -13,6 +13,9 @@ PREVIEW_CHARS = 200
 """How much of a line a text previews: a web snippet, and in a budgeted text a query, an error or a title."""
 URL_CHARS = 2_048
 """The longest URL a budgeted text shows whole: the sitemaps protocol's limit on a URL."""
+CONCURRENT_SEARCH_CALLS = 32
+"""How many searches one process runs at once with no call's fetches waiting for another's: the most threads Python's
+default executor runs (``asyncio.to_thread``), ``min(32, os.cpu_count() + 4)`` by the ``ThreadPoolExecutor`` docs."""
 LEFT_OUT_BODY = "Results left out: output budget reached."
 ELLIPSIS = "..."
 
@@ -373,10 +376,11 @@ def fitted_text(
 
 
 class FetchPool:
-    """Threads that live on across calls, so each keeps its HTTP session; a forked child starts its own."""
+    """Threads that live on across calls, so each keeps its HTTP session, an idle one reused first: enough for
+    ``CONCURRENT_SEARCH_CALLS`` calls of ``per_call`` fetches at once; a forked child starts its own."""
 
-    def __init__(self, *, workers: int, name: str) -> None:
-        self._workers = workers
+    def __init__(self, *, per_call: int, name: str) -> None:
+        self._workers = per_call * CONCURRENT_SEARCH_CALLS
         self._name = name
         self._executor = self._new_executor()
         os.register_at_fork(after_in_child=self._restart)
