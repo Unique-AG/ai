@@ -72,7 +72,7 @@ def format_search_results(payload: dict[str, Any]) -> str:
                 title=f"{result.get('title', '')}",
                 citation=f"{citation}" if citation else "",
                 url=f"{result.get('url', '')}",
-                snippet=_snippet(result.get("snippet")),
+                snippet=_snippet(result.get("snippet"), PREVIEW_CHARS),
                 content_chars=len(content) if content else 0,
             )
         )
@@ -118,7 +118,10 @@ class WebQuery:
     hits: tuple[WebHit, ...]
 
 
-def parse_web_query(payload: Mapping[str, Any]) -> WebQuery:
+def parse_web_query(
+    payload: Mapping[str, Any], *, snippet_chars: int | None
+) -> WebQuery:
+    """The results of ``payload`` that have a URL, each snippet previewed to ``snippet_chars`` (whole when ``None``)."""
     hits: list[WebHit] = []
     for result in payload.get("results") or []:
         if not isinstance(result, dict):
@@ -132,7 +135,7 @@ def parse_web_query(payload: Mapping[str, Any]) -> WebQuery:
             WebHit(
                 url=url,
                 title=title if isinstance(title, str) else "",
-                snippet=_snippet(result.get("snippet")),
+                snippet=_snippet(result.get("snippet"), snippet_chars),
                 content_chars=len(content) if content else 0,
                 result=result,
             )
@@ -370,5 +373,6 @@ def _hit_parts(
     return parts
 
 
-def _snippet(value: Any) -> str:
-    return preview((value or "").replace("\n", " ").strip(), PREVIEW_CHARS)
+def _snippet(value: Any, chars: int | None) -> str:
+    snippet = (value or "").replace("\n", " ").strip()
+    return snippet if chars is None else preview(snippet, chars)

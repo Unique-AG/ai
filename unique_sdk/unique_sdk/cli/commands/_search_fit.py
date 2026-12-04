@@ -14,6 +14,7 @@ PREVIEW_CHARS = 200
 URL_CHARS = 2_048
 """The longest URL a budgeted text shows whole: the sitemaps protocol's limit on a URL."""
 LEFT_OUT_BODY = "Results left out: output budget reached."
+ELLIPSIS = "..."
 
 _ONE_QUERY_ADVICE = "Search again with a narrower query to see others."
 _SEVERAL_QUERIES_ADVICE = (
@@ -249,7 +250,7 @@ def budget_note(pick: Pick, *, several: bool) -> str | None:
 
 def preview(text: str, chars: int) -> str:
     """``text`` when it has at most ``chars`` characters; else its start and ``...`` in ``chars``."""
-    return text if len(text) <= chars else text[: chars - 3] + "..."
+    return text if len(text) <= chars else text[: chars - len(ELLIPSIS)] + ELLIPSIS
 
 
 def joined(separator: str, pieces: Sequence[Sequence[str]]) -> list[str]:

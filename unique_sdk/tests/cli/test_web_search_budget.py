@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -186,7 +186,7 @@ class BudgetCase:
     expected_rows: list[tuple[int, str]]
     failing: frozenset[str] = frozenset()
     earlier_rows: tuple[tuple[int, str], ...] = ()
-    chat_id: str | None = None
+    options: dict[str, Any] = field(default_factory=dict)
     review: dict[str, str] | None = None
 
 
@@ -293,6 +293,29 @@ BUDGET_CASES = {
         ),
         expected_rows=[(1, "a1")],
     ),
+    "a 2,000-character snippet shown whole": BudgetCase(
+        queries=["revenue"],
+        hits_by_query={"revenue": [_hit("a1", snippet="s" * 2_000)]},
+        options={"snippet_chars": 2_000},
+        max_output_size=2091,
+        expected=SearchResults(
+            text=(
+                "engine: Google    query: 'revenue'\n"
+                "Found 1 result(s):\n\n"
+                "  1. T a1 [websource1]\n"
+                "     a1\n"
+                f"     {'s' * 2_000}"
+            ),
+            queries=(
+                QueryFound(
+                    query="revenue",
+                    shown=(ShownWebSource(number=1, title="T a1", url="a1"),),
+                    left_out=0,
+                ),
+            ),
+        ),
+        expected_rows=[(1, "a1")],
+    ),
     "no result fits": BudgetCase(
         queries=["revenue"],
         hits_by_query={"revenue": [_hit("a1")]},
@@ -340,7 +363,7 @@ BUDGET_CASES = {
     "a pending review": BudgetCase(
         queries=["revenue"],
         hits_by_query={},
-        chat_id="chat-1",
+        options={"chat_id": "chat-1"},
         review={"status": "PENDING", "reviewId": "review-1"},
         max_output_size=10_000,
         expected=WebSearchPending(review_id="review-1", chat_id="chat-1"),
@@ -375,10 +398,24 @@ class TestSearchWeb:
             _state(),
             case.queries,
             max_output_size=case.max_output_size,
-            chat_id=case.chat_id,
+            **case.options,
         )
 
         assert result == case.expected
         if isinstance(result, SearchResults | SearchFailure):
             assert len(result.text.encode("utf-8")) <= case.max_output_size
         assert _manifest_rows() == case.expected_rows
+
+    @pytest.mark.parametrize(
+        "options",
+        [{"max_output_size": 0}, {"max_output_size": 10_000, "snippet_chars": 3}],
+        ids=["a budget below 1", "a snippet length with no room before the ellipsis"],
+    )
+    @patch("unique_sdk.WebSearch.search")
+    def test_an_argument_it_cannot_honour_is_refused(
+        self, mock_search: MagicMock, options: dict[str, int]
+    ) -> None:
+        with pytest.raises(ValueError):
+            search_web(_state(), ["revenue"], **options)
+
+        mock_search.assert_not_called()

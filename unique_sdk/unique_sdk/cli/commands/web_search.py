@@ -39,6 +39,7 @@ from unique_sdk.cli.commands._citation_manifest import (
     _read_turn_refs_manifest,
 )
 from unique_sdk.cli.commands._search_fit import (
+    ELLIPSIS,
     PREVIEW_CHARS,
     FetchPool,
     Measure,
@@ -1045,6 +1046,7 @@ def search_web(
     *,
     max_output_size: int,
     output_size: Callable[[str], int] = utf8_size,
+    snippet_chars: int | None = PREVIEW_CHARS,
     fetch_size: int | None = None,
     include_content: bool = False,
     engine_config_raw: str | None = None,
@@ -1059,6 +1061,10 @@ def search_web(
     ``output_size``, and only the results it shows numbered and recorded (``docs/cli/web_search.md`` § From Python)."""
     if max_output_size < 1:
         raise ValueError(f"max_output_size must be at least 1, got {max_output_size}")
+    if snippet_chars is not None and snippet_chars <= len(ELLIPSIS):
+        raise ValueError(
+            f"snippet_chars must leave room for a character before {ELLIPSIS!r}, got {snippet_chars}"
+        )
     measure = Measure(output_size)
     label = partial(preview, chars=PREVIEW_CHARS)
 
@@ -1094,7 +1100,9 @@ def search_web(
             WebText(
                 plan.queries,
                 [
-                    outcome if isinstance(outcome, str) else parse_web_query(outcome)
+                    outcome
+                    if isinstance(outcome, str)
+                    else parse_web_query(outcome, snippet_chars=snippet_chars)
                     for outcome in outcomes
                 ],
                 known={},
