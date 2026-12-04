@@ -46,6 +46,10 @@ _RESOURCE_TYPE_PATTERN = re.compile(r"[a-z0-9_-]*", re.IGNORECASE)
 # token reducer, which cannot shorten a tool message that has sources.
 _MAX_REMINDER_CHARS = 4000
 _REMINDER_TRUNCATION_MARKER = "\n[... truncated]"
+# Leftover JSON over the limit has its longest strings shortened first, in these
+# steps, so a short cursor or warning after a bulky field is kept whole.
+_REMINDER_VALUE_LIMITS = (2000, 1000, 500, 200)
+_VALUE_TRUNCATION_MARKER = "[... truncated]"
 
 
 class MCPToolWrapper(Tool[MCPToolConfig]):
@@ -617,7 +621,33 @@ def _link_label(item: dict[str, Any]) -> str | None:
     return f"{title}\n{url}" if title and url else None
 
 
+def _dump_within(value: Any, limit: int) -> str:
+    """JSON for ``value``, with its longest strings shortened step by step until
+    it fits ``limit``. Short values such as a page cursor are never cut first."""
+    body = json.dumps(value, ensure_ascii=False, default=str)
+    for max_chars in _REMINDER_VALUE_LIMITS:
+        if len(body) <= limit:
+            break
+        body = json.dumps(
+            _shorten_strings(value, max_chars), ensure_ascii=False, default=str
+        )
+    return body
+
+
+def _shorten_strings(value: Any, max_chars: int) -> Any:
+    if isinstance(value, str):
+        if len(value) <= max_chars:
+            return value
+        return value[:max_chars] + _VALUE_TRUNCATION_MARKER
+    if isinstance(value, dict):
+        return {key: _shorten_strings(item, max_chars) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_shorten_strings(item, max_chars) for item in value]
+    return value
+
+
 def _bounded_reminder(reminder: str | None) -> str | None:
+    """Last resort for a reminder still over the limit, such as long plain text."""
     if reminder is None or len(reminder) <= _MAX_REMINDER_CHARS:
         return reminder
     keep = _MAX_REMINDER_CHARS - len(_REMINDER_TRUNCATION_MARKER)
@@ -663,7 +693,7 @@ def _block_outside_records(
     body = (
         None
         if pruned is _REMOVED or not _has_value(pruned)
-        else json.dumps(pruned, ensure_ascii=False, default=str)
+        else _dump_within(pruned, _MAX_REMINDER_CHARS)
     )
     # Text around the JSON, such as Atlassian's ``[IMPORTANT: ...]`` notice.
     parts = (text[:start].strip(), body, text[end:].strip())

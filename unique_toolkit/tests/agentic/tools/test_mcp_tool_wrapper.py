@@ -2263,9 +2263,55 @@ class TestMCPToolWrapperReminderBound:
 
         assert [c.title for c in chunks] == ["Budget"]
         assert remainder is not None
+        assert len(remainder) <= 4000
+        debug_dump = json.loads(remainder)["debug_dump"]
+        assert debug_dump == "x" * 2000 + "[... truncated]"
+
+    @pytest.mark.ai
+    def test_extract_record_references__keeps_a_cursor_after_a_bulky_field_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        cursor = "https://graph.test/v1.0/messages?$skiptoken=" + "a" * 1200
+        result = _json_text_result(
+            {
+                "results": [{"title": "Budget", "url": "https://wiki.test/budget"}],
+                "debug_dump": "x" * 20_000,
+                "next_page_token": cursor,
+                "syncWarning": "Mailbox sync is 2 hours behind.",
+            }
+        )
+
+        _, _, remainder = mcp_tool_wrapper._extract_record_references(result)
+
+        assert remainder is not None
+        assert len(remainder) <= 4000
+        fields = json.loads(remainder)
+        assert fields["next_page_token"] == cursor
+        assert fields["syncWarning"] == "Mailbox sync is 2 hours behind."
+        assert fields["debug_dump"].endswith("[... truncated]")
+
+    @pytest.mark.ai
+    def test_extract_record_references__cuts_long_plain_text_from_the_end_AI(
+        self,
+        mcp_tool_wrapper: MCPToolWrapper,
+    ) -> None:
+        records = json.dumps(
+            {"results": [{"title": "Budget", "url": "https://wiki.test/budget"}]}
+        )
+        result = {
+            "content": [
+                {"type": "text", "text": records},
+                {"type": "text", "text": "Note. " * 2000},
+            ]
+        }
+
+        _, _, remainder = mcp_tool_wrapper._extract_record_references(result)
+
+        assert remainder is not None
         assert len(remainder) == 4000
+        assert remainder.startswith("Note. Note.")
         assert remainder.endswith("\n[... truncated]")
-        assert remainder.startswith('{"debug_dump": "xxx')
 
     @pytest.mark.ai
     def test_extract_record_references__keeps_a_short_reminder_whole_AI(
