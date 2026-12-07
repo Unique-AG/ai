@@ -459,8 +459,8 @@ class UniqueAIServices(BaseToolConfig):
     )
 
     user_memory_config: UserMemoryConfig = Field(
-        title="Context Memory",
-        description="Configuration for persistent context memory.",
+        title="User Memory",
+        description="Configuration for persistent user memory.",
         default_factory=UserMemoryConfig,
     )
 
