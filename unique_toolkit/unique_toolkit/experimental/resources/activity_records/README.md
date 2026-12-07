@@ -1,26 +1,26 @@
 # Activity Records outbox
 This library records validated Activity Records events in the producer's own
-Postgres database and relays them through a sender the caller supplies. It
-prepares events synchronously, stores them in a background task, and retries
-failed deliveries. Rows are deleted only after the sender returns without raising,
-or when the flag client's remote read says the company is off. A cached off defers
+Postgres database and relays them to activity-records through a transport the
+caller supplies. It prepares events synchronously, stores them in a background
+task, and retries failed deliveries. Rows are deleted only after the transport
+reports them stored, or when the flag client's remote read says the company is off. A cached off defers
 the rows until the cache expires and a remote read answers.
 
 ```text
-enqueue(event) -> ActivityEventOutbox table -> OutboxRelay -> sender
+enqueue(event) -> ActivityEventOutbox table -> OutboxRelay -> transport
 ```
 
 This is a port of the Node `@unique/activity-events-client` as on its master
-branch: PR #33463 (merged) plus the follow-up #34009. It is experimental and
-the interface may change.
+branch: PR #33463 (merged), the follow-up #34009 and the GraphQL transport
+(monorepo commit `8dc74296b2`). It is experimental and the interface may change.
 
 ## Install
 ```sh
 uv add 'unique-toolkit[activity-records]'
 ```
 
-The extra installs asyncpg and prometheus_client. `AmqpPublisher` needs the
-`activity-records-amqp` extra on top (`uv add 'unique-toolkit[activity-records-amqp]'`),
+The extra installs asyncpg and prometheus_client. `GraphqlTransport` needs nothing
+more. The legacy `AmqpPublisher` needs the `activity-records-amqp` extra on top (`uv add 'unique-toolkit[activity-records-amqp]'`),
 which adds aio-pika. Also install `opentelemetry-api`
 (or the `otel` extra) so events get their correlationId from the active trace.
 
@@ -58,49 +58,96 @@ every remote read, and only a remote off deletes rows. An injected flag client i
 used for both, so it must not share a cache that other callers keep warm.
 
 ## Sender
-Delivery is done by a sender the caller supplies (`PublisherLike`):
-`async publish(events: list[dict]) -> None`. Raise a `TimeoutError` subclass on
-timeout. Any other exception means rejected and the row backs off. The caller
-owns the sender's connection. `publishers.amqp_publisher.AmqpPublisher` (RabbitMQ) is the
-production sender until UN-29210 lands the GraphQL one. It reads `AMQP_URL`, or
-`AMQP_HOST` with `AMQP_USERNAME` and `AMQP_PASSWORD` (plus optional `AMQP_PORT`,
-`AMQP_VHOST`, `AMQP_HEARTBEAT_INTERVAL_IN_SECONDS`), and fails at `connect()` if none is
-set. Call `connect()` before `start()` and `close()` after `stop()`.
+The relay hands each company's batch to a transport the caller supplies
+(`TransportLike`): a `request_overhead_bytes` attribute and
+`async send(company_id, events) -> Delivery`. `send` never raises. It answers
+`Delivered()`, `Partial(rejected_event_ids, last_error)` (activity-records refused
+the events with those ids, as sent, and stored the others) or
+`Failed(reason, last_error)`. `last_error` is a code, never a message or a response
+body. A transport that raises anyway counts as `unavailable`, and a send that takes
+longer than 45 seconds counts as `timeout`. The relay keeps every batch
+`request_overhead_bytes` under `ACTIVITY_RECORDS_MAX_BATCH_SIZE_BYTES`.
+
+`publishers.graphql_transport.GraphqlTransport(service_id)` is the production
+transport. It posts each batch as one `submitEvents` mutation to
+`<ACTIVITY_RECORDS_API_URL>/graphql` with the `x-service-id` and `x-company-id`
+headers, and sends the actor type as the GraphQL enum (`User`, `Service`). It does
+not follow redirects, reads at most 1 MiB of an answer, and never logs or stores the
+answer. Like Node's fetch it ignores proxy variables and `.netrc`; it also ignores
+`SSL_CERT_FILE` and `SSL_CERT_DIR` and trusts certifi's CA bundle. It reads two more
+`ActivityRecordsConfig` settings when it is built, and raises there when one is missing
+or invalid:
+
+- `ACTIVITY_RECORDS_API_URL`: http(s) base URL of the activity-records intake.
+  Trailing slashes are stripped and an empty value counts as unset.
+- `ACTIVITY_RECORDS_REQUEST_TIMEOUT_MS`: limit for the whole request, answer
+  included. Default 30000, at most 44999, as in Node.
+
+Only this transport reads and checks them, so a bad value never stops another
+transport.
+
+`service_id` must be in `producerServices` of the activity-records chart. Build the
+transport before `start()` and `await transport.close()` after `stop()`.
+
+How the relay treats each answer, the same as the Node README "Delivery" table:
+
+| Answer | Reason and `last_error` | What the relay does |
+| --- | --- | --- |
+| 2xx, no `errors`, `accepted: true`, `eventCount` equal | none | Deletes the rows |
+| 2xx, `errors` all `BAD_USER_INPUT` or `GRAPHQL_VALIDATION_FAILED`, no `data` | `rejected`, `graphql_bad_user_input` | Sends the rows one by one; refused rows back off |
+| 2xx, `EVENTS_REJECTED` as the only error, with ids that all name sent events | `rejected`, `graphql_events_rejected` | Deletes the rows that are not listed, backs off the listed ones |
+| 2xx, `EVENTS_REJECTED` without ids, or with an id that was not sent | `invalid_response`, `invalid_response` or `event_ids_mismatch` | Backs off the whole batch |
+| 2xx, `FORBIDDEN`, `SERVICE_UNAVAILABLE` or `INTERNAL_SERVER_ERROR` | `unavailable`, `graphql_forbidden`, `graphql_service_unavailable` or `graphql_internal_server_error` | Backs off the whole batch |
+| 2xx, any other `errors` or more than one error, no confirmation, `accepted: false`, another `eventCount`, an answer over 1 MiB, compressed or not JSON | `invalid_response`, `invalid_response`, `not_accepted` or `event_count_mismatch` | Backs off the whole batch |
+| An event without `data` or `data.actor` | `rejected`, `invalid_event` | Sends nothing; the row backs off |
+| 400, 413 | `rejected`, `http_400` or `http_413` | Sends the rows one by one; refused rows back off |
+| Any other status (a redirect or a proxy's 403 too), network error | `unavailable`, `http_<status>` or the httpx error class, such as `ConnectError` | Backs off the whole batch |
+| No answer within the request timeout, or an httpx timeout such as `ConnectTimeout` | `timeout`, `timeout` or the httpx class | Backs off the batch and ends the round; untried rows wait 5 seconds without counting an attempt |
+
+When one of the single-row requests fails for a reason other than `rejected`, that
+row backs off and the rest of the round waits 5 seconds without counting an attempt.
+Retrying is safe, because activity-records skips events it already stores.
+
+`publishers.amqp_publisher.AmqpPublisher` is legacy and is removed in UN-31189:
+activity-records no longer reads its queue. Its `send` answers `Delivered` for a
+confirmed publish, `timeout` for a `TimeoutError` and `rejected` for any other
+error. It reads `AMQP_URL`, or `AMQP_HOST` with `AMQP_USERNAME` and `AMQP_PASSWORD`
+(plus optional `AMQP_PORT`, `AMQP_VHOST`, `AMQP_HEARTBEAT_INTERVAL_IN_SECONDS`), and
+fails at `connect()` if none is set. Call `connect()` before `start()` and `close()`
+after `stop()`. It declares the ingest queue and its dead letter queue before the
+first publish, with the same arguments as the old Node producer and consumer.
 `publishers.logging_publisher.LoggingPublisher` only logs events and deletes the rows
 without delivering them: local testing, never production.
 
-`AmqpPublisher` declares the ingest queue and its dead letter queue before the first
-publish, with the same arguments as the Node producer and consumer (durable; the ingest
-queue dead letters to the default exchange with the DLQ name as routing key). If a queue
-already exists with other arguments, RabbitMQ refuses and `publish` raises
-`ChannelPreconditionFailed`; the relay then keeps backing off every row until the queue
-is fixed. The queues are not bound to a custom `exchange`, so that case still needs its
-own bindings. A wrong broker host or password shows up as publish timeouts, not as a
-startup error.
-
 ## FastAPI
-Create one runtime and start and stop it in the FastAPI lifespan:
+Create the transport and runtime in the FastAPI lifespan, and start and stop them there:
 
 ```python
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from unique_toolkit.experimental.resources.activity_records import ActivityRecordsOutbox
-
-runtime = ActivityRecordsOutbox(publisher=my_sender)
+from unique_toolkit.experimental.resources.activity_records.publishers.graphql_transport import (
+    GraphqlTransport,
+)
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(app: FastAPI):
+    # A closed transport cannot send again, so each start gets a new one.
+    transport = GraphqlTransport(service_id="my-service")
+    runtime = ActivityRecordsOutbox(transport=transport)
+    app.state.activity_records = runtime
     await runtime.start()
     try:
         yield
     finally:
         await runtime.stop()
+        await transport.close()
 
 app = FastAPI(lifespan=lifespan)
 ```
 
-Use `runtime.is_ready()` for the service readiness probe. It answers false until
+Use `app.state.activity_records.is_ready()` for the service readiness probe. It answers false until
 the relay's schema check passes, then stays true, also while the database is down
 (the relay keeps polling and logs the errors). The check re-runs every 10 seconds,
 like Node. An error during the check is logged once per outage as an
@@ -201,8 +248,9 @@ value that is not a number, or a batch size too small for the data size, makes
 `start()` raise before anything is created, like Node's assert at construction.
 
 The relay's timings are fixed, like Node's. It claims up to 100 rows under a 90
-second lease and publishes nothing after half of it. It polls every second when idle
-and waits 5 seconds for a flag answer and 30 seconds for the sender. Rows whose flag
+second lease and starts no send after 35 seconds, so the last one ends and settles
+inside the lease. It polls every second when idle
+and waits 5 seconds for a flag answer and 45 seconds for the transport. Rows whose flag
 cannot be read are deferred by 15 to 30 seconds (30 seconds with 50 to 100 percent
 jitter), and that company is not asked again for 15 seconds. Gauges refresh every 15
 seconds and keep their last value if a refresh fails. The relay claims again at once
@@ -219,10 +267,19 @@ outbox metrics. A service that uses this library includes that chart and sets
 per outbox table. The backoff cap alert is critical. Do not write alerts on these
 metrics by hand in `prometheus.additionalAlerts`, because the chart already renders
 them and a copy fires twice. Add the chart directory to the service's CI path
-filters and sparse checkout. The alert texts mention RabbitMQ today; read it as the
-sender. A `timeout` publish failure means the sender raised a `TimeoutError` or took
-longer than 30 seconds, and `rejected` means any other exception.
-The alert texts need new wording when the GraphQL sender replaces RabbitMQ.
+filters and sparse checkout. The alerts group publish failures by `reason`, as for
+Node services, and their runbooks are in the Node library's README.
+
+To find why rows do not deliver, group them by their `lastError` code:
+
+```sql
+SELECT "lastError", count(*), min("createdAt"), max("attempts") FROM "ActivityEventOutbox" GROUP BY 1;
+```
+
+`unavailable` with `lastError` `graphql_forbidden` almost always means the
+transport's `service_id` is missing from `producerServices` in the activity-records
+chart. Add it there or fix the `service_id`. The rows deliver on their next retry,
+at most 15 minutes later, so do not delete them.
 
 ## Readiness and migration
 Run the migration as a Helm pre-install and pre-upgrade hook so there is no deploy
@@ -246,15 +303,29 @@ The metrics use the toolkit's private registry. The host must serve
 `unique_toolkit.monitoring.get_metrics()` on the `/metrics` path that Prometheus
 scrapes. The three gauges (`pending_rows`, `oldest_pending_age_seconds`, `rows_at_max_backoff`)
 are table-wide, so every worker reports the same value; in multiprocess mode they use
-`livemax` to keep one series. Publish failure reasons are `timeout` and `rejected`. A publish that fails while
-the relay is stopping is neither counted nor backed off, because `stop()` hands the
-rows back. A sender call that takes longer than 30 seconds counts as a timeout. A
-rejected batch is retried row by row, like Node, so a rejecting sender gets one
-call per row.
+`livemax` to keep one series.
+
+`publish_failures_total{reason}` counts the sends that activity-records did not
+confirm. It has the four reasons of the Node client, and each starts at 0:
+
+- `timeout`: no answer within the request timeout or the relay's 45 second limit.
+- `rejected`: activity-records refused events for what they contain
+  (`graphql_bad_user_input`, `graphql_events_rejected`, `http_400`, `http_413`), or
+  an event could not be put into a request (`invalid_event`). A partial answer
+  counts once here.
+- `unavailable`: activity-records could not be reached, failed, or refused this
+  caller (network error, 5xx, any status the table does not name, `FORBIDDEN`), or
+  the transport raised.
+- `invalid_response`: the answer broke the contract: no confirmation, an error code
+  it does not define, or ids that were not sent.
+
+A send that fails while the relay is stopping is neither counted nor backed off,
+because `stop()` hands the rows back. Only a `rejected` batch is retried row by row,
+so a refusing intake gets one request per row.
 
 ## Operations
 The outbox table belongs to the producer's database. There is no TTL or cleanup
-job. A row the sender keeps rejecting retries forever, with a 15 minute cap,
+job. A row activity-records keeps refusing retries forever, with a 15 minute cap,
 and needs manual deletion. Every retry delay is jittered to 50 to 100 percent, so a
 retry at the cap comes after 7.5 to 15 minutes.
 
@@ -284,8 +355,17 @@ retry at the cap comes after 7.5 to 15 minutes.
   stuck DDL statement fails the Helm hook instead of waiting forever. Node has none.
 - `prepare_rows` rejects a company id that sanitization would change and an event of
   another company; Node sanitizes and does not compare.
-- The relay times out a sender call after 30 seconds; Node's publisher has its own 30
-  second confirm timeout.
+- The relay stops waiting for a send after 45 seconds and counts it as `timeout`; Node
+  has no such limit. `GraphqlTransport` always ends its request before that.
+- `GraphqlTransport` raises at construction when `ACTIVITY_RECORDS_API_URL` is missing or empty.
+  Node logs a warning and records nothing, so Python callers check the URL before
+  building the outbox.
+- `LoggingPublisher` does not map exceptions to a `Failed` delivery; if it raised, the
+  relay would count the send as `unavailable`.
+- For a network error or an httpx timeout, `last_error` is the httpx error class, such
+  as `ConnectError` (`unavailable`) or `ConnectTimeout` (`timeout`); Node writes
+  `TypeError:<code>`, such as `TypeError:ECONNREFUSED`. A redirect fails as
+  `unavailable` with `http_<status>`; Node's fetch fails it as a `TypeError`.
 - The relay builds its own flag client when none is injected (see Configuration); Node's
   relay and write path share the host's `isEnabled`.
 - There is no `record_in_transaction`.
@@ -298,4 +378,4 @@ retry at the cap comes after 7.5 to 15 minutes.
   Node does not need this.
 - `ActivityCloudEvent.truncated_fields` and the truncation warning use wire paths like
   Node (`actor.id`, `targetName`).
-- No broker publisher in this package yet.
+- The legacy `AmqpPublisher` stays until UN-31189; Node no longer has a RabbitMQ sender.
