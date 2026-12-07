@@ -9,10 +9,14 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from unique_toolkit.experimental.resources.activity_records.config import (
     FEATURE_FLAG_ENABLE_ACTIVITY_RECORDS_EVENTS_UN_22616,
+)
+from unique_toolkit.experimental.resources.activity_records.json_size import (
+    json_byte_length,
 )
 from unique_toolkit.experimental.resources.activity_records.metrics import (
     PUBLISH_FAILURE_REASONS,
@@ -22,6 +26,9 @@ from unique_toolkit.experimental.resources.activity_records.protocols import (
     Delivery,
     Failed,
     Partial,
+)
+from unique_toolkit.experimental.resources.activity_records.publishers.graphql_transport import (
+    GraphqlTransport,
 )
 from unique_toolkit.experimental.resources.activity_records.relay import (
     OUTBOX_RELAY_TIMINGS,
@@ -402,6 +409,21 @@ async def test_invalid_event_is_published_alone_and_counted(invalid: Row) -> Non
     assert metrics.value("unique_activity_event_outbox_invalid_events_total") == 1
 
 
+async def test_batches_leave_room_for_the_request_overhead() -> None:
+    rows = [row(event_id=str(uuid4())) for _ in range(2)]
+    transport = Transport()
+    transport.request_overhead_bytes = 1
+    relay_instance, _, _, _ = relay(
+        Store(rows),
+        transport=transport,
+        max_batch_size_bytes=json_byte_length([r.payload for r in rows]),
+        max_data_size_bytes=100_000,
+    )
+
+    assert await relay_instance.run_once() == 2
+    assert [len(events) for events in transport.calls] == [1, 1]
+
+
 async def test_timeout_backs_off_current_message_and_defers_untried_messages() -> None:
     first, second = row(event_id=str(uuid4())), row(event_id=str(uuid4()))
     store = Store([first, second])
@@ -538,6 +560,61 @@ async def test_partial_deletes_the_stored_rows_and_backs_off_the_refused_ones() 
         )
         == 2
     )
+
+
+EVENT_IDS = [f"00000000-0000-4000-8000-00000000000{index}" for index in (1, 2, 3)]
+
+
+@pytest.mark.parametrize(
+    ("answer", "kept"),
+    [
+        ({"data": {"submitEvents": {"accepted": True, "eventCount": 3}}}, []),
+        (
+            {
+                "data": None,
+                "errors": [
+                    {
+                        "extensions": {
+                            "code": "EVENTS_REJECTED",
+                            "eventIds": [EVENT_IDS[1]],
+                        }
+                    }
+                ],
+            },
+            [EVENT_IDS[1]],
+        ),
+    ],
+    ids=["delivered", "partial"],
+)
+async def test_the_relay_settles_rows_by_the_intakes_graphql_answer(
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], kept: list[str]
+) -> None:
+    monkeypatch.setenv("ACTIVITY_RECORDS_API_URL", "http://intake.test")
+    requests: list[httpx.Request] = []
+
+    def intake(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=answer)
+
+    store = Store([row(event_id=event_id) for event_id in EVENT_IDS])
+    transport = GraphqlTransport(
+        "node-chat", http_transport=httpx.MockTransport(intake)
+    )
+    try:
+        assert (
+            await OutboxRelay(
+                store,
+                transport,
+                Flags({"c1": FlagEvaluation(value=True, reason="remote")}),
+                Metrics(),
+            ).run_once()
+            == 3
+        )
+    finally:
+        await transport.close()
+
+    assert len(requests) == 1
+    assert [stored.id for stored in store.rows] == kept
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-"""Activity Records settings: size limits and the broker connection."""
+"""Activity Records settings: size limits, the intake API and the broker connection."""
 
 from __future__ import annotations
 
@@ -74,7 +74,8 @@ EVENT_ENVELOPE_RESERVE_BYTES: Final = (
 
 
 class ActivityRecordsConfig(BaseSettings):
-    """Read from ``ACTIVITY_RECORDS_MAX_DATA_SIZE_BYTES`` and ``ACTIVITY_RECORDS_MAX_BATCH_SIZE_BYTES``."""
+    """Read from ``ACTIVITY_RECORDS_MAX_DATA_SIZE_BYTES``, ``ACTIVITY_RECORDS_MAX_BATCH_SIZE_BYTES``,
+    ``ACTIVITY_RECORDS_API_URL`` and ``ACTIVITY_RECORDS_REQUEST_TIMEOUT_MS``."""
 
     model_config = SettingsConfigDict(
         env_prefix="ACTIVITY_RECORDS_", extra="ignore", hide_input_in_errors=True
@@ -84,6 +85,9 @@ class ActivityRecordsConfig(BaseSettings):
         default=DEFAULT_MAX_DATA_SIZE_BYTES, ge=MIN_MAX_DATA_SIZE_BYTES
     )
     max_batch_size_bytes: int = DEFAULT_MAX_BATCH_SIZE_BYTES
+    # Raw: GraphqlTransport checks them, so other transports never fail on them.
+    api_url: str | None = None
+    request_timeout_ms: str | None = None
 
     @model_validator(mode="after")
     def _one_event_fits_a_batch(self) -> Self:

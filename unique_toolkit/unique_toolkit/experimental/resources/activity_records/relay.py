@@ -245,7 +245,7 @@ class OutboxRelay:
                 split_into_batches_under_limit(
                     valid,
                     operator.attrgetter("payload"),
-                    self.max_batch_size_bytes,
+                    self.max_batch_size_bytes - self.transport.request_overhead_bytes,
                     self.max_data_size_bytes,
                 )
             )

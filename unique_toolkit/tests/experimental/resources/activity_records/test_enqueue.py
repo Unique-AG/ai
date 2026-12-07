@@ -918,17 +918,23 @@ async def test_an_insert_that_never_finishes_is_counted_as_a_failure(
     assert "errorName=TimeoutError" in caplog.text
 
 
-async def test_a_malformed_size_setting_fails_start_before_any_resource_exists(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("ACTIVITY_RECORDS_MAX_DATA_SIZE_BYTES", "not-a-number"),
+    ],
+)
+async def test_a_malformed_setting_fails_start_before_any_resource_exists(
+    monkeypatch: pytest.MonkeyPatch, setting: str, value: str
 ) -> None:
     wiring = patch_runtime(monkeypatch, Store())
-    monkeypatch.setenv("ACTIVITY_RECORDS_MAX_DATA_SIZE_BYTES", "not-a-number")
+    monkeypatch.setenv(setting, value)
 
     with pytest.raises(ValueError):
         await new_outbox(Metrics()).start()
 
     assert wiring.relays == []
-    monkeypatch.delenv("ACTIVITY_RECORDS_MAX_DATA_SIZE_BYTES")
+    monkeypatch.delenv(setting)
     await new_outbox(Metrics()).start()
 
 
