@@ -844,3 +844,91 @@ def test_uniqueql_to_dict__passes_through_wire_dict() -> None:
         "value": "y",
         "path": ["a"],
     }
+
+
+# UN-29701: literal numeric-looking strings must stay strings; only values that
+# come from a variable (or its `||` fallback chain) are coerced.
+
+
+def test_literal_numeric_strings_stay_strings(user_metadata, tool_parameters):
+    for literal in ("412031870", "2024"):
+        query = Statement(operator=Operator.EQUALS, value=literal, path=["mainkey"])
+        enriched = query.with_variables(user_metadata, tool_parameters)
+        assert isinstance(enriched, Statement)
+        assert enriched.value == literal
+        assert isinstance(enriched.value, str)
+
+
+def test_literal_numeric_strings_stay_strings_in_nested_rules(
+    user_metadata, tool_parameters
+):
+    query = AndStatement(
+        and_list=[
+            Statement(operator=Operator.EQUALS, value="412031870", path=["mainkey"]),
+            OrStatement(
+                or_list=[
+                    Statement(operator=Operator.CONTAINS, value="2024", path=["year"]),
+                    Statement(
+                        operator=Operator.IN, value=["111", "222"], path=["mainkey"]
+                    ),
+                ]
+            ),
+        ]
+    )
+    enriched = query.with_variables(user_metadata, tool_parameters)
+    assert isinstance(enriched, AndStatement)
+    first = enriched.and_list[0]
+    nested = enriched.and_list[1]
+    assert isinstance(first, Statement)
+    assert isinstance(nested, OrStatement)
+    assert first.value == "412031870" and isinstance(first.value, str)
+    contains, in_stmt = nested.or_list
+    assert isinstance(contains, Statement) and isinstance(in_stmt, Statement)
+    assert contains.value == "2024" and isinstance(contains.value, str)
+    assert in_stmt.value == ["111", "222"]
+
+
+def test_literal_boolean_strings_stay_strings(user_metadata, tool_parameters):
+    query = Statement(operator=Operator.EQUALS, value="true", path=["flag"])
+    enriched = query.with_variables(user_metadata, tool_parameters)
+    assert isinstance(enriched, Statement)
+    assert enriched.value == "true"
+
+
+def test_variable_derived_values_are_still_coerced(user_metadata, tool_parameters):
+    from_user = Statement(
+        operator=Operator.EQUALS, value="<userMetadata.age>", path=["age"]
+    ).with_variables(user_metadata, tool_parameters)
+    from_tool = Statement(
+        operator=Operator.EQUALS, value="<toolParameters.limit>", path=["limit"]
+    ).with_variables(user_metadata, tool_parameters)
+    assert isinstance(from_user, Statement) and isinstance(from_tool, Statement)
+    assert from_user.value == 25 and isinstance(from_user.value, int)
+    assert from_tool.value == 10 and isinstance(from_tool.value, int)
+
+
+def test_variable_fallback_literal_is_coerced(user_metadata, tool_parameters):
+    query = Statement(
+        operator=Operator.EQUALS,
+        value="<toolParameters.numberOfCows>||12",
+        path=["cows"],
+    )
+    enriched = query.with_variables(user_metadata, tool_parameters)
+    assert isinstance(enriched, Statement)
+    assert enriched.value == 12 and isinstance(enriched.value, int)
+
+
+def test_variable_fallback_variable_wins_over_literal(user_metadata, tool_parameters):
+    query = Statement(
+        operator=Operator.EQUALS, value="<userMetadata.age>||12", path=["age"]
+    )
+    enriched = query.with_variables(user_metadata, tool_parameters)
+    assert isinstance(enriched, Statement)
+    assert enriched.value == 25
+
+
+def test_literal_only_fallback_chain_stays_string(user_metadata, tool_parameters):
+    query = Statement(operator=Operator.EQUALS, value="2024||2025", path=["year"])
+    enriched = query.with_variables(user_metadata, tool_parameters)
+    assert isinstance(enriched, Statement)
+    assert enriched.value == "2024" and isinstance(enriched.value, str)
