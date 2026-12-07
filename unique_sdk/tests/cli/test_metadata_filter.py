@@ -593,6 +593,72 @@ class TestSpaceScopedNavigation:
         mf, _ = _make_filter(tree, scope_paths=_SCOPE_PATHS, space_scoped=True)
         assert mf.restricts_file_paths_to_navigable_folders() is restricted
 
+    def test_subfolder_selected_next_to_its_parent_is_listed_once(self) -> None:
+        """Purpose: The scoped root lists a parent folder without its selected subfolder.
+        Why this matters: Both entries open the same tree and repeat it.
+        Setup summary: or(folder A, subfolder of A, one file), space scope.
+        """
+        mf, _ = _make_filter(
+            {
+                "or": [
+                    _folder("scope_a"),
+                    _folder("scope_a_sub"),
+                    _content_in("cont_file"),
+                ]
+            },
+            scope_paths=_SCOPE_PATHS,
+            space_scoped=True,
+        )
+        assert mf.navigable_folder_ids() == ["scope_a"]
+        assert mf.allows_folder_scope("scope_a_sub")
+
+    @pytest.mark.parametrize(
+        ("tree", "restricted"),
+        [
+            (
+                {
+                    "or": [
+                        _folder("scope_a"),
+                        {"and": [_folder("scope_b"), _content_in("cont_x")]},
+                    ]
+                },
+                False,
+            ),
+            ({"and": [_folder("scope_a"), _content_in("cont_x")]}, True),
+        ],
+        ids=["file-bound-to-a-closed-folder", "file-bound-to-an-open-folder"],
+    )
+    def test_file_bound_to_a_folder_follows_whether_that_folder_is_open(
+        self, tree: dict[str, Any], restricted: bool
+    ) -> None:
+        """Purpose: A file admitted through a closed folder stays reachable by path.
+        Why this matters: The path gate denied a file that the filter allows.
+        Setup summary: A file and-bound to a folder that is closed or open.
+        """
+        mf, _ = _make_filter(tree, scope_paths=_SCOPE_PATHS, space_scoped=True)
+        assert mf.restricts_file_paths_to_navigable_folders() is restricted
+
+    @pytest.mark.parametrize(
+        ("tree", "changeable"),
+        [
+            (_FOLDER_AND_FILE, False),
+            ({"and": [_FOLDER_AND_FILE, _content_not_in("cont_question")]}, False),
+            (_SPACE_FOLDERS, True),
+        ],
+        ids=["folder-and-file", "folder-and-file-with-exclusion", "folders-only"],
+    )
+    def test_space_grant_opens_a_folder_but_never_its_delete_or_rename(
+        self, tree: dict[str, Any], changeable: bool
+    ) -> None:
+        """Purpose: Delete and rename keep the conjunctive-spine rule in a space scope.
+        Why this matters: rmdir -r of a space-granted folder reaches excluded files.
+        Setup summary: Space scopes whose folder is opened by either rule.
+        """
+        mf, _ = _make_filter(tree, scope_paths=_SCOPE_PATHS, space_scoped=True)
+        assert mf.allows_folder_scope("scope_a")
+        assert mf.allows_folder_change("scope_a") is changeable
+        assert mf.allows_folder_change("scope_a_sub") is changeable
+
 
 @pytest.mark.ai
 class TestMessageScopedNavigationIsUnchanged:

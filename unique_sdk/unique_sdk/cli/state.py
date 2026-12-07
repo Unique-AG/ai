@@ -116,12 +116,7 @@ def _load_workspace_metadata_filter(data: dict[str, Any]) -> dict[str, Any] | No
 
 
 def _load_space_scoped(data: dict[str, Any]) -> bool:
-    """True when the runner states that the filter is the space's standing scope.
-
-    The runner writes ``spaceScoped`` next to ``metaDataFilter`` when the
-    message adds no scope of its own. A file without the key, as written for a
-    per-message scope or by an older runner, counts as message scope.
-    """
+    """True only for a boolean ``spaceScoped: true``; a missing key counts as message scope."""
     return data.get("spaceScoped") is True
 
 
@@ -470,9 +465,7 @@ class ShellState:
     def navigable_folder_ids(self) -> list[str]:
         """Folder scope ids the per-message filter grants for navigation.
 
-        Narrower than ``metadata_filter_scope()``: excludes folders that are
-        only reachable as an ``or`` alternative to a ``contentId`` allowlist,
-        which are not standalone-browsable. Empty when no filter is set.
+        See ``MetadataFilter.navigable_folder_ids``. Empty when no filter is set.
         """
         if self._metadata_filter is None:
             return []
@@ -488,6 +481,12 @@ class ShellState:
         if self._metadata_filter is None:
             return True
         return self._metadata_filter.allows_folder_scope(scope_id)
+
+    def folder_change_allowed_by_metadata_filter(self, scope_id: str) -> bool:
+        """True if *scope_id* may be deleted or renamed under the filter; True without one."""
+        if self._metadata_filter is None:
+            return True
+        return self._metadata_filter.allows_folder_change(scope_id)
 
     def folder_navigable(self, scope_id: str) -> bool:
         """True if ``ls``/``cd`` may open *scope_id* under the active scope.
@@ -512,11 +511,9 @@ class ShellState:
         return self._metadata_filter.allows_folder_path(folder_path)
 
     def file_paths_restricted_to_navigable_folders(self) -> bool:
-        """True if a file addressed by path must lie in a navigable folder.
+        """See ``MetadataFilter.restricts_file_paths_to_navigable_folders``.
 
-        False when no per-message filter is configured, and when the filter
-        leaves the decision to the per-document check (see
-        ``MetadataFilter.restricts_file_paths_to_navigable_folders``).
+        False without a filter.
         """
         if self._metadata_filter is None:
             return False
