@@ -20,9 +20,8 @@ uv add 'unique-toolkit[activity-records]'
 ```
 
 The extra installs asyncpg and prometheus_client. `GraphqlTransport` needs nothing
-more. The legacy `AmqpPublisher` needs the `activity-records-amqp` extra on top (`uv add 'unique-toolkit[activity-records-amqp]'`),
-which adds aio-pika. Also install `opentelemetry-api`
-(or the `otel` extra) so events get their correlationId from the active trace.
+more. Also install `opentelemetry-api` (or the `otel` extra) so events get their
+correlationId from the active trace.
 
 ## Migration
 Run the idempotent migration before the application starts:
@@ -108,14 +107,6 @@ When one of the single-row requests fails for a reason other than `rejected`, th
 row backs off and the rest of the round waits 5 seconds without counting an attempt.
 Retrying is safe, because activity-records skips events it already stores.
 
-`publishers.amqp_publisher.AmqpPublisher` is legacy and is removed in UN-31189:
-activity-records no longer reads its queue. Its `send` answers `Delivered` for a
-confirmed publish, `timeout` for a `TimeoutError` and `rejected` for any other
-error. It reads `AMQP_URL`, or `AMQP_HOST` with `AMQP_USERNAME` and `AMQP_PASSWORD`
-(plus optional `AMQP_PORT`, `AMQP_VHOST`, `AMQP_HEARTBEAT_INTERVAL_IN_SECONDS`), and
-fails at `connect()` if none is set. Call `connect()` before `start()` and `close()`
-after `stop()`. It declares the ingest queue and its dead letter queue before the
-first publish, with the same arguments as the old Node producer and consumer.
 `publishers.logging_publisher.LoggingPublisher` only logs events and deletes the rows
 without delivering them: local testing, never production.
 
@@ -378,4 +369,3 @@ retry at the cap comes after 7.5 to 15 minutes.
   Node does not need this.
 - `ActivityCloudEvent.truncated_fields` and the truncation warning use wire paths like
   Node (`actor.id`, `targetName`).
-- The legacy `AmqpPublisher` stays until UN-31189; Node no longer has a RabbitMQ sender.

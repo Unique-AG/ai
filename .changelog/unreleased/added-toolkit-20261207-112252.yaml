@@ -10,6 +10,10 @@ body: >-
   Behavior change: `ActivityRecordsOutbox` and `OutboxRelay` take `transport=`
   instead of `publisher=`, and a custom sender implements
   `send(company_id, events)` returning a delivery instead of `publish(events)`.
+
+  Breaking: `AmqpPublisher`, `AmqpSettings` and the `activity-records-amqp` extra
+  are removed, because nothing reads the RabbitMQ queue any more. Callers
+  switch to `GraphqlTransport`.
 time: 2026-12-07T11:22:52.429756+01:00
 custom:
     Audience: developer

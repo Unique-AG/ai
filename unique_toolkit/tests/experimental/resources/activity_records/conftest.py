@@ -107,17 +107,6 @@ def dsn(docker_tests: None) -> Iterator[str]:
         yield url
 
 
-@pytest.fixture(scope="module")
-def rabbitmq(docker_tests: None) -> Iterator[tuple[str, str]]:
-    """The broker URL and its container name, for tests that pause or restart it."""
-    import aio_pika
-
-    with docker_container("rabbitmq:4", 5672) as (container, port):
-        url = f"amqp://guest:guest@127.0.0.1:{port}/%2F"
-        asyncio.run(wait_until(lambda: aio_pika.connect(url), 90))
-        yield url, container
-
-
 class Flags:
     """A flag client that always answers with ``evaluation``."""
 
