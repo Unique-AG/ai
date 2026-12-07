@@ -109,7 +109,7 @@ def _resolve_content_id(
             # call), so an out-of-scope file can't leak existence via the per-id
             # "permission denied" vs "File not found" distinction.
             if (
-                state.navigable_folder_ids()
+                state.file_paths_restricted_to_navigable_folders()
                 and not state.folder_path_allowed_by_metadata_filter(folder_path)
             ):
                 raise ValueError(

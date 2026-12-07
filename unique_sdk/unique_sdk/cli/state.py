@@ -115,6 +115,16 @@ def _load_workspace_metadata_filter(data: dict[str, Any]) -> dict[str, Any] | No
     )
 
 
+def _load_space_scoped(data: dict[str, Any]) -> bool:
+    """True when the runner states that the filter is the space's standing scope.
+
+    The runner writes ``spaceScoped`` next to ``metaDataFilter`` when the
+    message adds no scope of its own. A file without the key, as written for a
+    per-message scope or by an older runner, counts as message scope.
+    """
+    return data.get("spaceScoped") is True
+
+
 def _load_chat_file_content_ids() -> set[str]:
     """Content IDs of files attached to this chat, from ``.unique/chat-files.json``.
 
@@ -169,6 +179,8 @@ class ShellState:
         # call (the property getter never sees an unset attribute).
         self._workspace_metadata_filter: dict[str, Any] | None = None
         self._metadata_filter: MetadataFilter | None = None
+        # Read before the filter is assigned: the setter hands it to the evaluator.
+        self.workspace_space_scoped: bool = _load_space_scoped(_search_config)
         self.workspace_metadata_filter = _load_workspace_metadata_filter(_search_config)
         # The documents the current message selects for ``unique-cli
         # uploaded-search``. Loaded from ``.unique-uploaded.json`` (written by
@@ -223,6 +235,7 @@ class ShellState:
                 value,
                 resolve_scope_path=self._resolve_scope_path,
                 resolve_content_owner_path=self._resolve_content_owner_path,
+                space_scoped=self.workspace_space_scoped,
             )
             if value
             else None
@@ -497,6 +510,17 @@ class ShellState:
         if self._metadata_filter is None:
             return True
         return self._metadata_filter.allows_folder_path(folder_path)
+
+    def file_paths_restricted_to_navigable_folders(self) -> bool:
+        """True if a file addressed by path must lie in a navigable folder.
+
+        False when no per-message filter is configured, and when the filter
+        leaves the decision to the per-document check (see
+        ``MetadataFilter.restricts_file_paths_to_navigable_folders``).
+        """
+        if self._metadata_filter is None:
+            return False
+        return self._metadata_filter.restricts_file_paths_to_navigable_folders()
 
     def metadata_filter_scope(self) -> tuple[list[str], list[str]]:
         """Return ``(folder_paths, content_ids)`` referenced by the filter.

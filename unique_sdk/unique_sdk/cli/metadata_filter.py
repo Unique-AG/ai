@@ -264,6 +264,48 @@ def _content_reachable_without_folder(node: Any, content_id: str) -> bool:
     return False
 
 
+def _folder_fully_in_scope(
+    node: Any, folder_path: str, resolve_scope_path: ScopePathResolver
+) -> bool:
+    """True if every file in the folder at *folder_path* satisfies *node*.
+
+    Decides navigation for a space's standing knowledge scope, where a folder
+    selected next to single files (``or(folderA, contentId in […])``) is in
+    scope as a whole. A positive ``contentId`` leaf names single documents and
+    never a whole folder. A negated one leaves single documents out, which
+    ``ls`` hides per file. A negated folder whose path cannot be resolved and
+    every other leaf fail closed, as in ``MetadataFilter._eval_leaf``.
+    """
+    if not isinstance(node, dict):
+        return False
+    if "and" in node:
+        children = node.get("and") or []
+        return bool(children) and all(
+            _folder_fully_in_scope(c, folder_path, resolve_scope_path) for c in children
+        )
+    if "or" in node:
+        children = node.get("or") or []
+        return bool(children) and any(
+            _folder_fully_in_scope(c, folder_path, resolve_scope_path) for c in children
+        )
+    path = node.get("path")
+    field = path[0] if isinstance(path, list) and path else path
+    negated = _is_negated_operator(node.get("operator"))
+    if field == "contentId":
+        return negated
+    if field != "folderIdPath":
+        return False
+    target_paths: list[str] = []
+    for scope_id in _folder_scope_ids(node):
+        target_path = resolve_scope_path(scope_id)
+        if target_path:
+            target_paths.append(target_path)
+        elif negated:
+            return False
+    inside = _path_is_inside_any(folder_path, target_paths)
+    return not inside if negated else inside
+
+
 class MetadataFilter:
     """A per-message UniqueQL ``metaDataFilter`` tree plus the logic to evaluate it.
 
@@ -281,6 +323,12 @@ class MetadataFilter:
     metadata and is treated as *not satisfied* (fails closed). This guarantees
     the local gate is never broader than the intended scope; the search server
     still enforces the full filter for KB search. See UN-21780.
+
+    ``space_scoped`` says the tree is the space's standing knowledge scope and
+    the message adds no scope of its own. Only then does a folder that is in
+    scope as a whole also open for navigation (see
+    ``_folder_fully_in_scope``). A tree that carries a per-message scope, such
+    as an Agentic Table column's, keeps the conjunctive-spine rule alone.
     """
 
     def __init__(
@@ -289,10 +337,12 @@ class MetadataFilter:
         *,
         resolve_scope_path: ScopePathResolver,
         resolve_content_owner_path: ContentOwnerPathResolver,
+        space_scoped: bool = False,
     ) -> None:
         self._tree = tree
         self._resolve_scope_path = resolve_scope_path
         self._resolve_content_owner_path = resolve_content_owner_path
+        self._space_scoped = space_scoped
         # Per-content verdict cache: an OR/contentId check is cheap, but a
         # folderIdPath leaf resolves the document's owning folder, so memoise
         # the final verdict per content id for the filter's lifetime.
@@ -399,9 +449,60 @@ class MetadataFilter:
         excluded = set(_collect_excluded_folder_ids(self._tree))
         return [
             scope_id
-            for scope_id in _collect_navigable_folder_ids(self._tree)
+            for scope_id in self._granted_folder_ids()
             if scope_id not in excluded
         ]
+
+    def _granted_folder_ids(self) -> list[str]:
+        granted = _collect_navigable_folder_ids(self._tree)
+        if not self._space_scoped:
+            return granted
+        return [*granted, *self._folder_ids_fully_in_scope(already_granted=granted)]
+
+    def _folder_ids_fully_in_scope(self, *, already_granted: list[str]) -> list[str]:
+        """Folders the tree names that are in scope as a whole.
+
+        Skips a folder below an already granted one: it is open through that
+        grant, and listing it again would repeat it at the scoped root. Skips
+        a folder below an exclusion too, which navigation keeps closed.
+        """
+        excluded_paths = self._resolved_exclusion_paths()
+        if excluded_paths is None:
+            return []
+        granted_paths = [
+            path
+            for path in (self._resolve_scope_path(sid) for sid in already_granted)
+            if path
+        ]
+        named_folder_ids, _ = _collect_filter_targets(self._tree)
+        fully_in_scope: list[str] = []
+        for scope_id in named_folder_ids:
+            if scope_id in already_granted:
+                continue
+            path = self._resolve_scope_path(scope_id)
+            if not path or _path_is_inside_any(path, granted_paths + excluded_paths):
+                continue
+            if _folder_fully_in_scope(self._tree, path, self._resolve_scope_path):
+                fully_in_scope.append(scope_id)
+        return fully_in_scope
+
+    def restricts_file_paths_to_navigable_folders(self) -> bool:
+        """True if a file addressed by path must lie in a navigable folder.
+
+        False without navigable folders: the documents may then live anywhere
+        and the per-document check decides. In a space's standing scope that
+        also holds when a selected single file is reachable on its own, since
+        it may live outside the selected folders.
+        """
+        if not self.navigable_folder_ids():
+            return False
+        if not self._space_scoped:
+            return True
+        _, content_ids = _collect_filter_targets(self._tree)
+        return not any(
+            _content_reachable_without_folder(self._tree, content_id)
+            for content_id in content_ids
+        )
 
     def _navigable_folder_paths(self) -> list[str]:
         return [
