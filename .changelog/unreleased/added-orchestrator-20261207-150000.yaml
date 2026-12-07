@@ -1,10 +1,10 @@
 component: Orchestrator
 kind: Added
 body: >-
-  In a project chat, UniqueAI is told which files were uploaded to the project
-  and that it can search them with Internal Search. They are not treated as
-  files uploaded to the chat, so the uploaded-file search is not started for
-  them.
+  In a project chat, UniqueAI is told about the project's context: the
+  knowledge base it can search with Internal Search, and the files uploaded to
+  the project. Project uploads are not treated as files uploaded to the chat,
+  so the uploaded-file search is not started for them.
 time: 2026-12-07T15:00:00.000000+01:00
 custom:
     Audience: user

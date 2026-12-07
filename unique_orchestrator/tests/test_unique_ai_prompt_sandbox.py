@@ -194,11 +194,12 @@ class TestPromptTemplatesAreSandboxed:
         unique_ai._config.agent.prompt_config.user_message_prompt_template = (
             "Q: {{ query }}"
         )
+        unique_ai._event.payload.project_id = None
 
         assert await unique_ai._render_user_prompt() == "Q: query"
 
     @pytest.mark.asyncio
-    async def test_user_prompt_lists_project_uploads(
+    async def test_user_prompt_adds_the_project_context(
         self, unique_ai: "UniqueAI"
     ) -> None:
         from unique_toolkit.app.schemas import UploadedFileInfo
@@ -206,24 +207,50 @@ class TestPromptTemplatesAreSandboxed:
         unique_ai._config.agent.prompt_config.user_message_prompt_template = (
             "Q: {{ query }}"
         )
+        unique_ai._event.payload.project_id = "custom_space_project"
         unique_ai._event.payload.additional_parameters.project_uploads = [
             UploadedFileInfo(id="cont_brief", title="brief.pdf")
         ]
 
         assert await unique_ai._render_user_prompt() == (
             "Q: query\n\n"
-            "Files uploaded to this project:\n"
-            "- brief.pdf (cont_brief)\n"
-            "Search their content with the InternalSearch tool."
+            "This project's context:\n"
+            "- Knowledge base: the space's and project's knowledge base. "
+            "Search it with the InternalSearch tool; its files cannot be listed.\n"
+            "- Files uploaded to this project (also searchable with InternalSearch):\n"
+            "  - brief.pdf (cont_brief)"
         )
 
     @pytest.mark.asyncio
-    async def test_user_prompt_without_additional_parameters(
+    async def test_user_prompt_has_no_project_context_outside_a_project(
+        self, unique_ai: "UniqueAI"
+    ) -> None:
+        from unique_toolkit.app.schemas import UploadedFileInfo
+
+        unique_ai._config.agent.prompt_config.user_message_prompt_template = (
+            "Q: {{ query }}"
+        )
+        unique_ai._event.payload.project_id = None
+        unique_ai._event.payload.additional_parameters.project_uploads = [
+            UploadedFileInfo(id="cont_brief", title="brief.pdf")
+        ]
+
+        assert await unique_ai._render_user_prompt() == "Q: query"
+
+    @pytest.mark.asyncio
+    async def test_user_prompt_in_a_project_without_additional_parameters(
         self, unique_ai: "UniqueAI"
     ) -> None:
         unique_ai._config.agent.prompt_config.user_message_prompt_template = (
             "Q: {{ query }}"
         )
+        unique_ai._event.payload.project_id = "custom_space_project"
         unique_ai._event.payload.additional_parameters = None
 
-        assert await unique_ai._render_user_prompt() == "Q: query"
+        assert await unique_ai._render_user_prompt() == (
+            "Q: query\n\n"
+            "This project's context:\n"
+            "- Knowledge base: the space's and project's knowledge base. "
+            "Search it with the InternalSearch tool; its files cannot be listed.\n"
+            "- No files were uploaded to this project."
+        )

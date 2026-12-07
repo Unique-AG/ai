@@ -73,7 +73,7 @@ from unique_orchestrator._builders.inject_tool_reminders import (
 from unique_orchestrator._builders.skill_setup import preload_invoked_skills
 from unique_orchestrator.config import UniqueAIConfig
 from unique_orchestrator.project_memory import render_project_memory
-from unique_orchestrator.project_uploads import render_project_uploads
+from unique_orchestrator.project_uploads import render_project_context
 from unique_orchestrator.settings import env_settings
 from unique_orchestrator.utils import resolve_other_options
 
@@ -847,17 +847,19 @@ class UniqueAI:
             sub_agent_referencing_instructions=sub_agent_referencing_instructions,
             user_metadata=user_metadata,
         )
-        project_uploads_block = self._render_project_uploads()
-        if project_uploads_block:
-            user_msg = f"{user_msg.rstrip()}\n\n{project_uploads_block}"
+        project_context_block = self._render_project_context()
+        if project_context_block:
+            user_msg = f"{user_msg.rstrip()}\n\n{project_context_block}"
         return user_msg
 
-    def _render_project_uploads(self) -> str | None:
-        additional_parameters = self._event.payload.additional_parameters
-        if additional_parameters is None:
+    def _render_project_context(self) -> str | None:
+        if not self._event.payload.project_id:
             return None
-        return render_project_uploads(
-            list(additional_parameters.project_uploads),
+        additional_parameters = self._event.payload.additional_parameters
+        return render_project_context(
+            list(additional_parameters.project_uploads)
+            if additional_parameters is not None
+            else [],
             internal_search_available=(
                 self._tool_manager.get_tool_by_name(InternalSearchTool.name) is not None
             ),
