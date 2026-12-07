@@ -309,9 +309,16 @@ async def test_no_answer_within_the_request_timeout_is_a_timeout(
     assert await send(handler) == Failed("timeout", "timeout")
 
 
-async def test_an_event_without_an_actor_is_rejected_without_a_request() -> None:
+@pytest.mark.parametrize(
+    "data",
+    [{"companyId": "company-1"}, {**EVENTS[0]["data"], "targetName": "\ud800"}],
+    ids=["no-actor", "lone-surrogate"],
+)
+async def test_an_event_that_cannot_be_encoded_is_rejected_without_a_request(
+    data: dict[str, Any],
+) -> None:
     calls: list[httpx.Request] = []
-    event = {**EVENTS[0], "data": {"companyId": "company-1"}}
+    event = {**EVENTS[0], "data": data}
 
     assert await send(calls.append, [event]) == Failed("rejected", "invalid_event")
     assert calls == []

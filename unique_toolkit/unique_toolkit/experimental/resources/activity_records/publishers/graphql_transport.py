@@ -130,8 +130,8 @@ class GraphqlTransport:
                     "variables": {"events": [_to_graphql_event(e) for e in events]},
                 }
             )
-        except (AttributeError, KeyError, TypeError):
-            # An event without data or data.actor can never be put into a request.
+        except (AttributeError, KeyError, TypeError, UnicodeError):
+            # An event without data or data.actor, or with a lone surrogate, can never be sent.
             return Failed("rejected", "invalid_event")
 
         try:
