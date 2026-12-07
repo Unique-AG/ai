@@ -16,7 +16,7 @@ def render_project_uploads(
     """The project uploads block for the user prompt, or ``None`` without uploads."""
     if not project_uploads:
         return None
-    lines = ["Files uploaded to this project (not to this chat):"]
+    lines = ["Files uploaded to this project:"]
     lines.extend(f"- {file.title or file.id} ({file.id})" for file in project_uploads)
     if internal_search_available:
         lines.append(f"Search their content with the {InternalSearchTool.name} tool.")

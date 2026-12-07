@@ -23,7 +23,7 @@ class TestRenderProjectUploads:
             [_BRIEF, _UNTITLED], internal_search_available=True
         )
         assert block == (
-            "Files uploaded to this project (not to this chat):\n"
+            "Files uploaded to this project:\n"
             "- brief.pdf (cont_brief)\n"
             "- cont_untitled (cont_untitled)\n"
             "Search their content with the InternalSearch tool."
@@ -31,10 +31,7 @@ class TestRenderProjectUploads:
 
     def test_omits_the_search_hint_without_internal_search(self) -> None:
         block = render_project_uploads([_BRIEF], internal_search_available=False)
-        assert block == (
-            "Files uploaded to this project (not to this chat):\n"
-            "- brief.pdf (cont_brief)"
-        )
+        assert block == ("Files uploaded to this project:\n- brief.pdf (cont_brief)")
 
 
 @pytest.mark.ai

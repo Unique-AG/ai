@@ -212,7 +212,7 @@ class TestPromptTemplatesAreSandboxed:
 
         assert await unique_ai._render_user_prompt() == (
             "Q: query\n\n"
-            "Files uploaded to this project (not to this chat):\n"
+            "Files uploaded to this project:\n"
             "- brief.pdf (cont_brief)\n"
             "Search their content with the InternalSearch tool."
         )
