@@ -217,7 +217,7 @@ class TestPromptTemplatesAreSandboxed:
             "This project's context:\n"
             "- Knowledge base: the space's and project's knowledge base. "
             "Search it with the InternalSearch tool; its files cannot be listed.\n"
-            "- Files uploaded to this project (also searchable with InternalSearch):\n"
+            "- Files uploaded to this project (in addition to the Knowledge base; also searchable with InternalSearch):\n"
             "  - brief.pdf (cont_brief)"
         )
 

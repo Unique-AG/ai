@@ -27,7 +27,7 @@ class TestRenderProjectContext:
         assert block == (
             "This project's context:\n"
             f"{_KNOWLEDGE_BASE_LINE}\n"
-            "- Files uploaded to this project (also searchable with InternalSearch):\n"
+            "- Files uploaded to this project (in addition to the Knowledge base; also searchable with InternalSearch):\n"
             "  - brief.pdf (cont_brief)\n"
             "  - cont_untitled (cont_untitled)"
         )

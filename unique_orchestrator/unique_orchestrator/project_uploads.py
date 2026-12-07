@@ -30,7 +30,10 @@ def render_project_context(
         return "\n".join(lines)
     heading = "- Files uploaded to this project"
     if internal_search_available:
-        heading += f" (also searchable with {InternalSearchTool.name})"
+        heading += (
+            " (in addition to the Knowledge base; "
+            f"also searchable with {InternalSearchTool.name})"
+        )
     lines.append(f"{heading}:")
     lines.extend(f"  - {file.title or file.id} ({file.id})" for file in project_uploads)
     return "\n".join(lines)
