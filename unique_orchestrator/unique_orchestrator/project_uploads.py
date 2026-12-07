@@ -7,33 +7,51 @@ from collections.abc import Sequence
 from unique_internal_search.service import InternalSearchTool
 from unique_toolkit.app.schemas import UploadedFileInfo
 
+MAX_LISTED_PROJECT_UPLOADS = 50
+
 
 def render_project_context(
-    project_uploads: Sequence[UploadedFileInfo],
+    project_uploads: Sequence[UploadedFileInfo] | None,
     *,
-    internal_search_available: bool,
-) -> str:
+    searchable: bool,
+) -> str | None:
     """The project context block for the user prompt of a project chat.
 
     Names the knowledge base next to the uploads, so the model does not take
-    the uploads for everything it can reach.
+    the uploads for everything it can reach. ``searchable`` is whether search
+    reaches the knowledge base and the project uploads this turn; it does not
+    in chat-only mode. ``None`` uploads means the sender did not report them,
+    so the block makes no claim about them.
     """
     lines = ["This project's context:"]
-    if internal_search_available:
+    if searchable:
         lines.append(
             "- Knowledge base: the space's and project's knowledge base. "
             f"Search it with the {InternalSearchTool.name} tool; "
             "its files cannot be listed."
         )
+    if project_uploads is not None:
+        lines.extend(_render_uploads(project_uploads, searchable=searchable))
+    if len(lines) == 1:
+        return None
+    return "\n".join(lines)
+
+
+def _render_uploads(
+    project_uploads: Sequence[UploadedFileInfo], *, searchable: bool
+) -> list[str]:
     if not project_uploads:
-        lines.append("- No files were uploaded to this project.")
-        return "\n".join(lines)
+        return ["- No files were uploaded to this project."]
     heading = "- Files uploaded to this project"
-    if internal_search_available:
+    if searchable:
         heading += (
             " (in addition to the Knowledge base; "
             f"also searchable with {InternalSearchTool.name})"
         )
-    lines.append(f"{heading}:")
-    lines.extend(f"  - {file.title or file.id} ({file.id})" for file in project_uploads)
-    return "\n".join(lines)
+    listed = project_uploads[:MAX_LISTED_PROJECT_UPLOADS]
+    lines = [f"{heading}:"]
+    lines.extend(f"  - {file.title or file.id} ({file.id})" for file in listed)
+    hidden = len(project_uploads) - len(listed)
+    if hidden > 0:
+        lines.append(f"  - and {hidden} more")
+    return lines

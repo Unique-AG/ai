@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from jinja2.exceptions import SecurityError
@@ -211,13 +211,36 @@ class TestPromptTemplatesAreSandboxed:
         unique_ai._event.payload.additional_parameters.project_uploads = [
             UploadedFileInfo(id="cont_brief", title="brief.pdf")
         ]
+        _register_internal_search(unique_ai, chat_only=False)
 
         assert await unique_ai._render_user_prompt() == (
             "Q: query\n\n"
             "This project's context:\n"
-            "- Knowledge base: the space's and project's knowledge base. "
-            "Search it with the InternalSearch tool; its files cannot be listed.\n"
-            "- Files uploaded to this project (in addition to the Knowledge base; also searchable with InternalSearch):\n"
+            f"{_KNOWLEDGE_BASE_LINE}\n"
+            "- Files uploaded to this project (in addition to the Knowledge base; "
+            "also searchable with InternalSearch):\n"
+            "  - brief.pdf (cont_brief)"
+        )
+
+    @pytest.mark.asyncio
+    async def test_user_prompt_claims_no_search_when_search_is_chat_only(
+        self, unique_ai: "UniqueAI"
+    ) -> None:
+        from unique_toolkit.app.schemas import UploadedFileInfo
+
+        unique_ai._config.agent.prompt_config.user_message_prompt_template = (
+            "Q: {{ query }}"
+        )
+        unique_ai._event.payload.project_id = "custom_space_project"
+        unique_ai._event.payload.additional_parameters.project_uploads = [
+            UploadedFileInfo(id="cont_brief", title="brief.pdf")
+        ]
+        _register_internal_search(unique_ai, chat_only=True)
+
+        assert await unique_ai._render_user_prompt() == (
+            "Q: query\n\n"
+            "This project's context:\n"
+            "- Files uploaded to this project:\n"
             "  - brief.pdf (cont_brief)"
         )
 
@@ -234,11 +257,12 @@ class TestPromptTemplatesAreSandboxed:
         unique_ai._event.payload.additional_parameters.project_uploads = [
             UploadedFileInfo(id="cont_brief", title="brief.pdf")
         ]
+        _register_internal_search(unique_ai, chat_only=False)
 
         assert await unique_ai._render_user_prompt() == "Q: query"
 
     @pytest.mark.asyncio
-    async def test_user_prompt_in_a_project_without_additional_parameters(
+    async def test_user_prompt_makes_no_upload_claim_without_additional_parameters(
         self, unique_ai: "UniqueAI"
     ) -> None:
         unique_ai._config.agent.prompt_config.user_message_prompt_template = (
@@ -246,11 +270,22 @@ class TestPromptTemplatesAreSandboxed:
         )
         unique_ai._event.payload.project_id = "custom_space_project"
         unique_ai._event.payload.additional_parameters = None
+        _register_internal_search(unique_ai, chat_only=False)
 
         assert await unique_ai._render_user_prompt() == (
-            "Q: query\n\n"
-            "This project's context:\n"
-            "- Knowledge base: the space's and project's knowledge base. "
-            "Search it with the InternalSearch tool; its files cannot be listed.\n"
-            "- No files were uploaded to this project."
+            f"Q: query\n\nThis project's context:\n{_KNOWLEDGE_BASE_LINE}"
         )
+
+
+_KNOWLEDGE_BASE_LINE = (
+    "- Knowledge base: the space's and project's knowledge base. "
+    "Search it with the InternalSearch tool; its files cannot be listed."
+)
+
+
+def _register_internal_search(unique_ai: "UniqueAI", *, chat_only: bool) -> None:
+    from unique_internal_search.service import InternalSearchTool
+
+    tool = MagicMock(spec=InternalSearchTool)
+    tool.is_chat_only = AsyncMock(return_value=chat_only)
+    unique_ai._tool_manager.get_tool_by_name.return_value = tool

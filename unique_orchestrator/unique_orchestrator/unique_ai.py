@@ -847,23 +847,40 @@ class UniqueAI:
             sub_agent_referencing_instructions=sub_agent_referencing_instructions,
             user_metadata=user_metadata,
         )
-        project_context_block = self._render_project_context()
+        project_context_block = await self._render_project_context()
         if project_context_block:
             user_msg = f"{user_msg.rstrip()}\n\n{project_context_block}"
         return user_msg
 
-    def _render_project_context(self) -> str | None:
+    async def _render_project_context(self) -> str | None:
         if not self._event.payload.project_id:
             return None
         additional_parameters = self._event.payload.additional_parameters
+        # getattr: an older unique-toolkit build has no project_uploads field.
+        project_uploads = getattr(additional_parameters, "project_uploads", None)
         return render_project_context(
-            list(additional_parameters.project_uploads)
-            if additional_parameters is not None
-            else [],
-            internal_search_available=(
-                self._tool_manager.get_tool_by_name(InternalSearchTool.name) is not None
-            ),
+            project_uploads,
+            searchable=await self._project_context_searchable(),
         )
+
+    async def _project_context_searchable(self) -> bool:
+        """Whether InternalSearch reaches the knowledge base and project uploads.
+
+        In chat-only mode, including a selection of chat files, it searches
+        only the chat's own files.
+        """
+        tool = self._tool_manager.get_tool_by_name(InternalSearchTool.name)
+        if not isinstance(tool, InternalSearchTool):
+            return False
+        try:
+            return not await tool.is_chat_only()
+        except Exception:
+            self._logger.warning(
+                "Could not tell whether internal search is chat-only; "
+                "leaving search out of the project context.",
+                exc_info=True,
+            )
+            return False
 
     async def _render_system_prompt(self) -> str:
         # TODO: Collect tool information here and adapt to system prompt

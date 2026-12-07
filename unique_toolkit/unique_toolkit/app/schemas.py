@@ -253,11 +253,12 @@ class ChatEventAdditionalParameters(BaseModel):
     user_space_instructions: str
     uploaded_files: list[UploadedFileInfo] = Field(default_factory=list)
     selected_uploaded_files: list[UploadedFileInfo] = Field(default_factory=list)
-    project_uploads: list[UploadedFileInfo] = Field(
-        default_factory=list,
+    project_uploads: list[UploadedFileInfo] | None = Field(
+        default=None,
         description=(
             "Files uploaded to the chat's project. They are searched with the "
-            "knowledge base, never as chat uploads."
+            "knowledge base, never as chat uploads. None when the sender did "
+            "not report them, which is not the same as an empty project."
         ),
     )
 
