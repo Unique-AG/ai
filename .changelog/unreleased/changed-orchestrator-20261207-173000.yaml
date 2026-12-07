@@ -1,0 +1,10 @@
+component: Orchestrator
+kind: Changed
+body: >-
+  The user memory setting in an assistant's advanced settings is titled User Memory,
+  matching the Settings tab and the admin toggle. The description now reads
+  "Configuration for persistent user memory."
+time: 2026-12-07T17:30:00.000000+01:00
+custom:
+    Audience: admin
+    Ticket: UN-31272
