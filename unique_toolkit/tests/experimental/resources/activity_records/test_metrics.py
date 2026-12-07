@@ -31,7 +31,7 @@ def test_publish_failure_reasons_are_zero_initialised_and_use_the_toolkit_regist
     registry = CollectorRegistry()
     get_or_create_activity_event_outbox_metrics(registry=registry)
 
-    for reason in ("timeout", "rejected"):
+    for reason in ("timeout", "rejected", "unavailable", "invalid_response"):
         assert (
             registry.get_sample_value(
                 "unique_activity_event_outbox_publish_failures_total",

@@ -202,7 +202,7 @@ def new_outbox(
     metrics: Metrics, flag_client: FlagClient | None = None
 ) -> ActivityRecordsOutbox:
     outbox = ActivityRecordsOutbox(
-        publisher=AsyncMock(),
+        transport=AsyncMock(),
         flag_client=flag_client
         or FlagClient(FlagEvaluation(value=True, reason="remote")),
         metrics=metrics.metrics,
@@ -658,7 +658,7 @@ async def test_start_twice_on_one_outbox_is_a_no_op(
 
 
 async def test_stop_without_start_is_a_no_op() -> None:
-    await ActivityRecordsOutbox(publisher=AsyncMock()).stop()
+    await ActivityRecordsOutbox(transport=AsyncMock()).stop()
 
 
 async def test_stop_after_a_failed_start_is_a_no_op(
@@ -823,7 +823,7 @@ async def test_lifecycle_warns_for_missing_optional_dependencies(
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(prepare_module, "otel_trace", None)
-    runtime = ActivityRecordsOutbox(publisher=AsyncMock())
+    runtime = ActivityRecordsOutbox(transport=AsyncMock())
 
     with caplog.at_level(logging.WARNING, logger=enqueue_module.logger.name):
         with pytest.raises(ValueError):
@@ -857,7 +857,7 @@ async def test_runtime_drains_inserts_before_closing_the_pool(
     await stopping
 
     assert wiring.calls == ["relay.start", "relay.stop", "insert", "pool.close"]
-    assert outbox.publisher.mock_calls == []  # type: ignore[attr-defined]
+    assert outbox.transport.mock_calls == []  # type: ignore[attr-defined]
 
 
 async def test_start_failure_closes_the_pool_and_releases_the_outbox(
@@ -943,7 +943,7 @@ async def test_the_relay_gets_its_own_flag_client_and_reuses_it_across_restarts(
     monkeypatch.setenv("FEATURE_FLAG_SERVICE_ID", "service")
     monkeypatch.setattr(FeatureFlagClient, "_instance", None)
     wiring = patch_runtime(monkeypatch, Store())
-    outbox = ActivityRecordsOutbox(publisher=AsyncMock(), metrics=Metrics().metrics)
+    outbox = ActivityRecordsOutbox(transport=AsyncMock(), metrics=Metrics().metrics)
     _started.append(outbox)
 
     for _ in range(2):
@@ -1003,7 +1003,7 @@ async def test_missing_flag_settings_fail_start_with_a_clear_error(
     monkeypatch.delenv("FEATURE_FLAG_SERVICE_ID", raising=False)
     monkeypatch.setattr(FeatureFlagClient, "_instance", None)
     wiring = patch_runtime(monkeypatch, Store())
-    outbox = ActivityRecordsOutbox(publisher=AsyncMock(), metrics=Metrics().metrics)
+    outbox = ActivityRecordsOutbox(transport=AsyncMock(), metrics=Metrics().metrics)
     _started.append(outbox)
 
     with pytest.raises(ValueError, match="CONFIGURATION_BACKEND_URL"):

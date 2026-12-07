@@ -12,7 +12,15 @@ from uuid import uuid4
 
 from unique_toolkit.experimental.resources.activity_records.config import AmqpSettings
 from unique_toolkit.experimental.resources.activity_records.json_size import json_bytes
-from unique_toolkit.experimental.resources.activity_records.prepare import WireEvent
+from unique_toolkit.experimental.resources.activity_records.prepare import (
+    WireEvent,
+    to_last_error,
+)
+from unique_toolkit.experimental.resources.activity_records.protocols import (
+    Delivered,
+    Delivery,
+    Failed,
+)
 
 try:
     import aio_pika  # pyright: ignore[reportMissingImports]
@@ -63,9 +71,10 @@ async def _declare_ingest_queues(channel: RobustChannel) -> None:
 
 
 class AmqpPublisher:
-    """Publishes each batch to the ingest queue as one persistent message. It declares the
-    ingest queue and its dead letter queue before the first publish. The caller owns it:
-    ``connect()`` before the outbox starts, ``close()`` after it stops."""
+    """Legacy (removed in UN-31189): publishes to the ingest queue, which nothing reads.
+    The caller owns it: ``connect()`` before the outbox starts, ``close()`` after it stops."""
+
+    request_overhead_bytes = 0
 
     def __init__(self, exchange: str = "") -> None:
         self._exchange_name = exchange
@@ -108,6 +117,15 @@ class AmqpPublisher:
         self._channel = None
         if connection is not None:
             await connection.close()
+
+    async def send(self, _company_id: str, events: Sequence[WireEvent]) -> Delivery:
+        try:
+            await self.publish(events)
+        except TimeoutError as error:
+            return Failed("timeout", to_last_error(error))
+        except Exception as error:
+            return Failed("rejected", to_last_error(error))
+        return Delivered()
 
     async def publish(self, events: Sequence[WireEvent]) -> None:
         """Raises ``RuntimeError`` before ``connect()``, aio-pika's ``PublishError`` for an

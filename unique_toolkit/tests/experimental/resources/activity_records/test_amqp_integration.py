@@ -77,7 +77,7 @@ async def test_enqueued_event_reaches_the_queue_and_the_row_is_deleted(
         await publisher.connect()
         cleanup.push_async_callback(publisher.close)
         outbox = ActivityRecordsOutbox(
-            publisher=publisher,
+            transport=publisher,
             flag_client=Flags(FlagEvaluation(value=True, reason="remote")),
             metrics=get_or_create_activity_event_outbox_metrics(
                 registry=CollectorRegistry()

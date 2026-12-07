@@ -22,6 +22,11 @@ aio_pika = pytest.importorskip(
 from unique_toolkit.experimental.resources.activity_records.config import (  # noqa: E402
     AmqpSettings,
 )
+from unique_toolkit.experimental.resources.activity_records.protocols import (  # noqa: E402
+    Delivered,
+    Delivery,
+    Failed,
+)
 from unique_toolkit.experimental.resources.activity_records.publishers.amqp_publisher import (  # noqa: E402
     CONTENT_TYPE,
     DEAD_LETTER_QUEUE,
@@ -181,6 +186,26 @@ async def test_first_publish_declares_the_dlq_then_the_ingest_queue() -> None:
         ),
     ]
     assert channel.default_exchange.publish.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("error", "delivery"),
+    [
+        (None, Delivered()),
+        (TimeoutError("secret"), Failed("timeout", "TimeoutError")),
+        (RuntimeError("secret"), Failed("rejected", "RuntimeError")),
+    ],
+    ids=["confirmed", "timeout", "rejected"],
+)
+async def test_send_answers_the_publish_outcome_as_a_delivery(
+    error: BaseException | None, delivery: Delivery
+) -> None:
+    channel = _fake_channel()
+    channel.default_exchange.publish.side_effect = error
+
+    sent = await _connected_publisher(channel).send("company", [{"id": "event"}])
+
+    assert sent == delivery
 
 
 async def test_failed_declaration_closes_the_channel_and_the_next_publish_retries() -> (

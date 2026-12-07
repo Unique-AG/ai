@@ -10,6 +10,7 @@ import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import uuid4
 
@@ -25,8 +26,12 @@ from unique_toolkit.experimental.resources.activity_records.prepare import (
     to_last_error,
 )
 from unique_toolkit.experimental.resources.activity_records.protocols import (
+    Delivered,
+    Delivery,
+    Failed,
     FlagClientLike,
-    PublisherLike,
+    Partial,
+    TransportLike,
 )
 from unique_toolkit.experimental.resources.activity_records.schemas import (
     ActivityCloudEvent,
@@ -35,7 +40,6 @@ from unique_toolkit.experimental.resources.activity_records.schemas import (
 if TYPE_CHECKING:
     from unique_toolkit.experimental.resources.activity_records.metrics import (
         ActivityEventOutboxMetrics,
-        PublishFailureReason,
     )
     from unique_toolkit.experimental.resources.activity_records.store import OutboxStore
     from unique_toolkit.experimental.resources.feature_flags.schemas import (
@@ -52,7 +56,8 @@ class RelayTimings:
     idle_poll_seconds: float = 1.0
     claim_limit: int = 100
     lease_seconds: int = 90
-    publish_timeout_seconds: float = 30.0
+    publish_timeout_seconds: float = 45.0
+    settle_margin_seconds: float = 10.0
     flag_check_timeout_seconds: float = 5.0
     flag_unknown_defer_seconds: int = 30
     untried_defer_seconds: int = 5
@@ -72,12 +77,6 @@ FlagDecision = Literal["on", "off", "unknown"]
 class _Claim:
     token: str
     ids: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class _Failure:
-    reason: PublishFailureReason
-    last_error: str
 
 
 def _group_by_company(rows: Sequence[OutboxRow]) -> list[tuple[str, list[OutboxRow]]]:
@@ -116,12 +115,12 @@ def count_events(
 
 
 class OutboxRelay:
-    """Claims outbox rows, publishes them, and settles them with fenced writes."""
+    """Claims outbox rows, sends them, and settles them with fenced writes."""
 
     def __init__(
         self,
         store: OutboxStore,
-        publisher: PublisherLike,
+        transport: TransportLike,
         flag_client: FlagClientLike,
         metrics: ActivityEventOutboxMetrics,
         *,
@@ -129,7 +128,7 @@ class OutboxRelay:
         max_data_size_bytes: int = DEFAULT_MAX_DATA_SIZE_BYTES,
     ) -> None:
         self.store = store
-        self.publisher = publisher
+        self.transport = transport
         self.flag_client = flag_client
         self.metrics = metrics
         self.max_batch_size_bytes = max_batch_size_bytes
@@ -338,7 +337,13 @@ class OutboxRelay:
     async def run_once(self) -> int:
         """Run one claim round and return rows delivered, discarded, or backed off."""
         claim_token = str(uuid4())
-        deadline = time.monotonic() + OUTBOX_RELAY_TIMINGS.lease_seconds / 2
+        # The last send starts early enough to end, and settle, inside the lease.
+        deadline = (
+            time.monotonic()
+            + OUTBOX_RELAY_TIMINGS.lease_seconds
+            - OUTBOX_RELAY_TIMINGS.publish_timeout_seconds
+            - OUTBOX_RELAY_TIMINGS.settle_margin_seconds
+        )
         rows = await self.store.claim(
             claim_token,
             OUTBOX_RELAY_TIMINGS.claim_limit,
@@ -399,68 +404,76 @@ class OutboxRelay:
         for index, message in enumerate(messages):
             if not self._may_publish(deadline):
                 return settled
-            failure = await self._publish(message)
-            if failure is None:
-                settled += await self._settle_delivered(claim_token, message)
-                continue
-            if self._stopped:
+            delivery = await self._send(message)
+            if isinstance(delivery, Failed) and self._stopped:
                 return settled
-
-            if failure.reason == "timeout":
-                settled += await self._back_off(
-                    claim_token, message, failure.last_error
-                )
-                await self._defer_untried(
-                    claim_token,
-                    [row for rest in messages[index + 1 :] for row in rest],
-                )
-                return settled
-
-            if len(message) == 1:
-                settled += await self._back_off(
-                    claim_token, message, failure.last_error
-                )
-                continue
-
-            for row_index, row in enumerate(message):
-                if not self._may_publish(deadline):
-                    return settled
-                single_failure = await self._publish([row])
-                if single_failure is None:
-                    settled += await self._settle_delivered(claim_token, [row])
-                    continue
-                if self._stopped:
-                    return settled
-                if single_failure.reason == "timeout":
-                    settled += await self._back_off(
-                        claim_token, [row], single_failure.last_error
-                    )
+            match delivery:
+                case Delivered() | Partial():
+                    settled += await self._settle(claim_token, message, delivery)
+                case Failed(reason="timeout", last_error=last_error):
+                    settled += await self._back_off(claim_token, message, last_error)
                     await self._defer_untried(
-                        claim_token,
-                        [
-                            *message[row_index + 1 :],
-                            *[item for rest in messages[index + 1 :] for item in rest],
-                        ],
+                        claim_token, [*chain.from_iterable(messages[index + 1 :])]
                     )
                     return settled
-                settled += await self._back_off(
-                    claim_token, [row], single_failure.last_error
-                )
+                # Only a refusal can be about one row; any other failure repeats for every row.
+                case Failed(reason="rejected") if len(message) > 1:
+                    for row_index, row in enumerate(message):
+                        if not self._may_publish(deadline):
+                            return settled
+                        single = await self._send([row])
+                        if not isinstance(single, Failed):
+                            settled += await self._settle(claim_token, [row], single)
+                            continue
+                        if self._stopped:
+                            return settled
+                        settled += await self._back_off(
+                            claim_token, [row], single.last_error
+                        )
+                        if single.reason != "rejected":
+                            await self._defer_untried(
+                                claim_token,
+                                [
+                                    *message[row_index + 1 :],
+                                    *chain.from_iterable(messages[index + 1 :]),
+                                ],
+                            )
+                            return settled
+                case Failed(last_error=last_error):
+                    settled += await self._back_off(claim_token, message, last_error)
         return settled
 
-    async def _publish(self, rows: Sequence[OutboxRow]) -> _Failure | None:
+    async def _send(self, rows: Sequence[OutboxRow]) -> Delivery:
         try:
-            await asyncio.wait_for(
-                self.publisher.publish([row.payload for row in rows]),
+            delivery = await asyncio.wait_for(
+                self.transport.send(rows[0].company_id, [row.payload for row in rows]),
                 OUTBOX_RELAY_TIMINGS.publish_timeout_seconds,
             )
+        except TimeoutError:
+            delivery = Failed("timeout", "timeout")
         except Exception as error:
-            reason = "timeout" if isinstance(error, TimeoutError) else "rejected"
-            # After stop() the shutdown cut the publish off, and stop() hands its rows back.
-            if not self._stopped:
-                self.metrics.publish_failures.labels(reason=reason).inc()
-            return _Failure(reason, to_last_error(error))
-        return None
+            # A transport must not raise; one that does still backs its rows off.
+            delivery = Failed("unavailable", to_last_error(error))
+        # After stop() the shutdown cut the send off, and stop() hands its rows back.
+        if not self._stopped and not isinstance(delivery, Delivered):
+            reason = delivery.reason if isinstance(delivery, Failed) else "rejected"
+            self.metrics.publish_failures.labels(reason=reason).inc()
+        return delivery
+
+    async def _settle(
+        self, claim_token: str, rows: Sequence[OutboxRow], delivery: Delivered | Partial
+    ) -> int:
+        match delivery:
+            case Delivered():
+                return await self._settle_delivered(claim_token, rows)
+            case Partial(rejected_event_ids=rejected, last_error=last_error):
+                # The intake names events by their id as sent, not by the row id.
+                refused = [row for row in rows if row.payload.get("id") in rejected]
+                stored = [row for row in rows if row.payload.get("id") not in rejected]
+                settled = (
+                    await self._settle_delivered(claim_token, stored) if stored else 0
+                )
+                return settled + await self._back_off(claim_token, refused, last_error)
 
     async def _settle_delivered(
         self, claim_token: str, rows: Sequence[OutboxRow]
