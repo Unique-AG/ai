@@ -253,6 +253,13 @@ class ChatEventAdditionalParameters(BaseModel):
     user_space_instructions: str
     uploaded_files: list[UploadedFileInfo] = Field(default_factory=list)
     selected_uploaded_files: list[UploadedFileInfo] = Field(default_factory=list)
+    project_uploads: list[UploadedFileInfo] = Field(
+        default_factory=list,
+        description=(
+            "Files uploaded to the chat's project. They are searched with the "
+            "knowledge base, never as chat uploads."
+        ),
+    )
 
     @property
     def uploaded_file_ids(self) -> list[str]:

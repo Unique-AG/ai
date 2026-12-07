@@ -5,6 +5,7 @@ from logging import Logger
 from typing import Any, cast, overload
 
 from typing_extensions import deprecated
+from unique_internal_search.service import InternalSearchTool
 from unique_skill_tool.service import SkillTool
 from unique_toolkit._common.utils.jinja.sandbox import sandboxed_template
 from unique_toolkit.agentic.chat_title import ChatTitleGenerator
@@ -72,6 +73,7 @@ from unique_orchestrator._builders.inject_tool_reminders import (
 from unique_orchestrator._builders.skill_setup import preload_invoked_skills
 from unique_orchestrator.config import UniqueAIConfig
 from unique_orchestrator.project_memory import render_project_memory
+from unique_orchestrator.project_uploads import render_project_uploads
 from unique_orchestrator.settings import env_settings
 from unique_orchestrator.utils import resolve_other_options
 
@@ -845,7 +847,21 @@ class UniqueAI:
             sub_agent_referencing_instructions=sub_agent_referencing_instructions,
             user_metadata=user_metadata,
         )
+        project_uploads_block = self._render_project_uploads()
+        if project_uploads_block:
+            user_msg = f"{user_msg.rstrip()}\n\n{project_uploads_block}"
         return user_msg
+
+    def _render_project_uploads(self) -> str | None:
+        additional_parameters = self._event.payload.additional_parameters
+        if additional_parameters is None:
+            return None
+        return render_project_uploads(
+            list(additional_parameters.project_uploads),
+            internal_search_available=(
+                self._tool_manager.get_tool_by_name(InternalSearchTool.name) is not None
+            ),
+        )
 
     async def _render_system_prompt(self) -> str:
         # TODO: Collect tool information here and adapt to system prompt

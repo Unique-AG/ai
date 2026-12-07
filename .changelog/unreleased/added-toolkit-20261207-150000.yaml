@@ -1,0 +1,10 @@
+component: Toolkit
+kind: Added
+body: >-
+  `ChatEventAdditionalParameters` has a `project_uploads` list: the files
+  uploaded to the chat's project. They are separate from `uploaded_files` and
+  `selected_uploaded_files`, which hold only the chat's own uploads.
+time: 2026-12-07T15:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-30950

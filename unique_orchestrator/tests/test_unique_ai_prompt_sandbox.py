@@ -196,3 +196,34 @@ class TestPromptTemplatesAreSandboxed:
         )
 
         assert await unique_ai._render_user_prompt() == "Q: query"
+
+    @pytest.mark.asyncio
+    async def test_user_prompt_lists_project_uploads(
+        self, unique_ai: "UniqueAI"
+    ) -> None:
+        from unique_toolkit.app.schemas import UploadedFileInfo
+
+        unique_ai._config.agent.prompt_config.user_message_prompt_template = (
+            "Q: {{ query }}"
+        )
+        unique_ai._event.payload.additional_parameters.project_uploads = [
+            UploadedFileInfo(id="cont_brief", title="brief.pdf")
+        ]
+
+        assert await unique_ai._render_user_prompt() == (
+            "Q: query\n\n"
+            "Files uploaded to this project (not to this chat):\n"
+            "- brief.pdf (cont_brief)\n"
+            "Search their content with the InternalSearch tool."
+        )
+
+    @pytest.mark.asyncio
+    async def test_user_prompt_without_additional_parameters(
+        self, unique_ai: "UniqueAI"
+    ) -> None:
+        unique_ai._config.agent.prompt_config.user_message_prompt_template = (
+            "Q: {{ query }}"
+        )
+        unique_ai._event.payload.additional_parameters = None
+
+        assert await unique_ai._render_user_prompt() == "Q: query"
