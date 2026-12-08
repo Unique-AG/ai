@@ -19,7 +19,7 @@ _CONTEXT_MEMORY_ENTRY_TEXT = "Context memory"
 _REVIEW_MEMORY_ENTRY_TEXT = "Review your context memory"
 
 # Typed MessageLog detail entry recognised by the chat frontend, which renders
-# it as a badge that opens Settings → Context Memory. Frontends that don't know
+# it as a badge that opens Settings → User memory. Frontends that don't know
 # the type parse it as "Unknown" and render nothing, so emitting it is always
 # safe regardless of deploy order.
 USER_MEMORY_EVENT_TYPE: Literal["UserMemory"] = "UserMemory"
