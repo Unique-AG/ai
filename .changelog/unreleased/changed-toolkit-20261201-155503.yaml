@@ -1,6 +1,6 @@
 component: Toolkit
 kind: Changed
-body: '`AgenticTableService.wait_for_run` now also waits for row reruns: it treats the sheet as busy while its state is `PROCESSING` or `processingRows` is not empty, so calling it after `rerun_row` no longer raises `AgenticTableRunNotStartedError` when the backend leaves the sheet `IDLE` during the rerun. Pass `row_order` to wait only for that row and ignore other callers' row reruns on the same sheet. `MagicTableSheet` has a new `processing_rows` field, empty when the backend does not send it.'
+body: '`AgenticTableService.wait_for_run` now also waits for row reruns: it treats the sheet as busy while its state is `PROCESSING` or `processingRows` is not empty, so calling it after `rerun_row` no longer raises `AgenticTableRunNotStartedError` when the backend leaves the sheet `IDLE` during the rerun. Pass `row_order` to wait only for that row and ignore other callers'' row reruns on the same sheet. `MagicTableSheet` has a new `processing_rows` field, empty when the backend does not send it.'
 time: 2026-12-01T21:55:02.000000+01:00
 custom:
     Audience: developer
