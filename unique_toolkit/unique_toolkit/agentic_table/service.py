@@ -779,7 +779,7 @@ class AgenticTableService:
         is delta-based and will not re-answer a row that already exists.
 
         Asynchronous, like the whole-sheet run: this triggers it and returns.
-        Follow with ``wait_for_run`` to block until the rerun finishes.
+        Follow with ``wait_for_run(row_order=row_order)`` to block until it finishes.
 
         Args:
             row_order: Row position in the sheet's own numbering, where row 0 is
@@ -1036,11 +1036,13 @@ class AgenticTableService:
         start_timeout: float = 120.0,
         completion_timeout: float = 3600.0,
         poll_interval: float = 5.0,
+        row_order: int | None = None,
     ) -> AgenticTableSheetState:
         """Wait for an agent run to start and complete, by polling the sheet.
 
         Busy means state PROCESSING or a non-empty ``processingRows`` (a row
-        rerun leaves the state IDLE).
+        rerun leaves the state IDLE). With ``row_order``, only that row in
+        ``processingRows`` counts, so other callers' row reruns are ignored.
 
         Two-phase poll:
         1. Wait until the sheet is busy (the agent picked up the trigger).
@@ -1052,13 +1054,15 @@ class AgenticTableService:
 
         Because the API exposes only the current state, a run that starts and
         finishes between two polls cannot be observed. Keep ``poll_interval``
-        shorter than the expected minimum run duration. The check is
-        sheet-wide, so it also reacts to other callers' runs on the sheet.
+        shorter than the expected minimum run duration. Without ``row_order``
+        the check is sheet-wide, so it also reacts to other callers' runs.
 
         Args:
             start_timeout: Max seconds to wait for the run to start (phase 1).
             completion_timeout: Max seconds to wait for the run to finish (phase 2).
             poll_interval: Seconds between polls.
+            row_order: The row a ``rerun_row`` call reran; pass it to wait for
+                that row only.
 
         Returns:
             AgenticTableSheetState: The sheet state once it is no longer busy
@@ -1070,7 +1074,7 @@ class AgenticTableService:
         """
         deadline = time.monotonic() + start_timeout
         while True:
-            state, busy = await self._read_run_status()
+            state, busy = await self._read_run_status(row_order)
             if busy:
                 break
             if time.monotonic() >= deadline:
@@ -1089,12 +1093,14 @@ class AgenticTableService:
                     f"Sheet {self.table_id} still busy after {completion_timeout}s."
                 )
             await asyncio.sleep(poll_interval)
-            state, busy = await self._read_run_status()
+            state, busy = await self._read_run_status(row_order)
 
         self.logger.debug("Sheet %s run finished (state=%s)", self.table_id, state)
         return state
 
-    async def _read_run_status(self) -> tuple[AgenticTableSheetState, bool]:
+    async def _read_run_status(
+        self, row_order: int | None
+    ) -> tuple[AgenticTableSheetState, bool]:
         sheet = await AgenticTable.get_sheet_data(
             user_id=self._user_id,
             company_id=self._company_id,
@@ -1102,9 +1108,13 @@ class AgenticTableService:
             includeCells=False,
         )
         state = sheet["state"]
-        busy = state == AgenticTableSheetState.PROCESSING or bool(
-            sheet.get("processingRows")
+        processing_rows = sheet.get("processingRows") or []
+        rows_busy = (
+            bool(processing_rows)
+            if row_order is None
+            else any(row["rowOrder"] == row_order for row in processing_rows)
         )
+        busy = state == AgenticTableSheetState.PROCESSING or rows_busy
         return state, busy
 
     async def wait_for_artifacts(

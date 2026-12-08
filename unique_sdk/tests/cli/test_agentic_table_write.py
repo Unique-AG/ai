@@ -539,6 +539,62 @@ def test_cmd_rerun_row_wait_row_rerun_while_sheet_stays_idle() -> None:
     assert mock_get.await_args.kwargs["includeCells"] is False
 
 
+def test_cmd_rerun_row_wait_ignores_another_rows_rerun() -> None:
+    """Another row's live rerun must not count as ours starting or still running."""
+    reads = [
+        _sheet_read(AgenticTableSheetState.IDLE, processing_rows=[9]),
+        _sheet_read(AgenticTableSheetState.IDLE, processing_rows=[9, 4]),
+        _sheet_read(AgenticTableSheetState.IDLE, processing_rows=[9]),
+    ]
+    with (
+        _patch("rerun_row", return_value=_OK),
+        _patch("get_sheet_data", side_effect=reads) as mock_get,
+        _no_sleep(),
+    ):
+        out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=60.0)
+
+    assert "Row 4 rerun finished" in out
+    assert not is_error_output(out)
+    assert mock_get.await_count == 3
+
+
+def test_cmd_rerun_row_wait_does_not_finish_on_another_row_ending() -> None:
+    reads = [
+        _sheet_read(AgenticTableSheetState.IDLE, processing_rows=[9]),
+        _sheet_read(AgenticTableSheetState.IDLE),
+        _sheet_read(AgenticTableSheetState.IDLE, processing_rows=[4]),
+        _sheet_read(AgenticTableSheetState.IDLE),
+    ]
+    with (
+        _patch("rerun_row", return_value=_OK),
+        _patch("get_sheet_data", side_effect=reads) as mock_get,
+        _no_sleep(),
+    ):
+        out = cmd_rerun_row(_state(), "mt_1", 4, wait=True, timeout=60.0)
+
+    assert "Row 4 rerun finished" in out
+    assert mock_get.await_count == 4
+
+
+def test_cmd_import_wait_still_counts_any_row() -> None:
+    """An import has no single row, so any processing row keeps the wait going."""
+    reads = [
+        _sheet_read(AgenticTableSheetState.IDLE),
+        _sheet_read(AgenticTableSheetState.IDLE, processing_rows=[9]),
+        _sheet_read(AgenticTableSheetState.IDLE),
+    ]
+    with (
+        _patch("add_metadata", return_value=_OK),
+        _patch("get_sheet_data", side_effect=reads),
+        _no_sleep(),
+    ):
+        out = cmd_import(
+            _state(), "mt_1", question_texts=["q?"], wait=True, timeout=60.0
+        )
+
+    assert "Run finished" in out
+
+
 def test_cmd_rerun_row_wait_backend_without_processing_rows() -> None:
     """An older backend omits processingRows; the wait falls back to the state alone."""
     reads = [

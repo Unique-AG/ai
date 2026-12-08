@@ -565,9 +565,9 @@ def cmd_rerun_row(
     Unlike ``import``, a rerun always triggers a run, so there is no benign
     "nothing started" case: with ``wait``, not observing one is an error.
 
-    The wait watches the whole sheet (state and ``processingRows``), which on a
-    shared sheet cannot be attributed to this row's rerun specifically: a run
-    someone else started looks the same. A per-run signal would fix that
+    The wait follows this row in ``processingRows`` (or a ``PROCESSING``
+    sheet), so other rows' reruns do not count. A whole-sheet run someone else
+    started still looks the same; only a per-run signal would fix that
     (UN-23683).
     """
 
@@ -586,7 +586,11 @@ def cmd_rerun_row(
             return format_agentic_table_action_result(result, action="rerun")
 
         started, final_state, timed_out = await _wait_for_run(
-            state, table_id, timeout=timeout, start_timeout=start_timeout
+            state,
+            table_id,
+            timeout=timeout,
+            start_timeout=start_timeout,
+            row_order=row_order,
         )
         if timed_out:
             return (
@@ -795,6 +799,7 @@ async def _wait_for_run(
     timeout: float,
     start_timeout: float = _RUN_START_TIMEOUT_SECONDS,
     interval: float = _POLL_INTERVAL_SECONDS,
+    row_order: int | None = None,
 ) -> tuple[bool, AgenticTableSheetState | None, bool]:
     """Poll the sheet through a triggered run.
 
@@ -802,7 +807,7 @@ async def _wait_for_run(
     the sheet to become busy (bounded by the shorter of ``start_timeout`` and
     ``timeout``), then wait for it to stop being busy. Busy means state
     ``PROCESSING`` or a non-empty ``processingRows`` (a row rerun leaves the
-    state ``IDLE``).
+    state ``IDLE``); with ``row_order``, only that row in ``processingRows``.
 
     The first phase is inherently lossy: a run that finishes between two polls
     is indistinguishable from one that never began. Polling densely at the
@@ -824,10 +829,13 @@ async def _wait_for_run(
             )
         )
         current = sheet["state"]
-        busy = current == AgenticTableSheetState.PROCESSING or bool(
-            sheet.get("processingRows")
+        processing_rows = sheet.get("processingRows") or []
+        rows_busy = (
+            bool(processing_rows)
+            if row_order is None
+            else any(row["rowOrder"] == row_order for row in processing_rows)
         )
-        return current, busy
+        return current, current == AgenticTableSheetState.PROCESSING or rows_busy
 
     began_at = time.monotonic()
     overall_deadline = began_at + timeout

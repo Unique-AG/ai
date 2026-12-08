@@ -342,6 +342,59 @@ class TestWaitForRun:
                 )
 
 
+class TestWaitForRunOnOneRow:
+    async def test_ignores_another_row_and_returns_when_ours_ends(self, service):
+        sheets = [
+            _sheet(AgenticTableSheetState.IDLE, [9]),  # someone else's rerun
+            _sheet(AgenticTableSheetState.IDLE, [9, 4]),  # ours started
+            _sheet(AgenticTableSheetState.IDLE, [9]),  # ours ended, theirs goes on
+        ]
+        with _patch("get_sheet_data", side_effect=sheets) as mock:
+            final = await service.wait_for_run(
+                start_timeout=10, completion_timeout=10, poll_interval=0, row_order=4
+            )
+        assert final == AgenticTableSheetState.IDLE
+        assert mock.await_count == 3
+
+    async def test_does_not_finish_when_another_row_ends_before_ours_starts(
+        self, service
+    ):
+        sheets = [
+            _sheet(AgenticTableSheetState.IDLE, [9]),
+            _sheet(AgenticTableSheetState.IDLE, []),
+            _sheet(AgenticTableSheetState.IDLE, [4]),
+            _sheet(AgenticTableSheetState.IDLE, []),
+        ]
+        with _patch("get_sheet_data", side_effect=sheets) as mock:
+            final = await service.wait_for_run(
+                start_timeout=10, completion_timeout=10, poll_interval=0, row_order=4
+            )
+        assert final == AgenticTableSheetState.IDLE
+        assert mock.await_count == 4
+
+    async def test_raises_when_only_other_rows_run(self, service):
+        with _patch(
+            "get_sheet_data", return_value=_sheet(AgenticTableSheetState.IDLE, [9])
+        ):
+            with pytest.raises(AgenticTableRunNotStartedError):
+                await service.wait_for_run(
+                    start_timeout=0, completion_timeout=10, poll_interval=0, row_order=4
+                )
+
+    async def test_falls_back_to_state_on_a_backend_without_processing_rows(
+        self, service
+    ):
+        sheets = [
+            _sheet(AgenticTableSheetState.PROCESSING),
+            _sheet(AgenticTableSheetState.IDLE),
+        ]
+        with _patch("get_sheet_data", side_effect=sheets):
+            final = await service.wait_for_run(
+                start_timeout=10, completion_timeout=10, poll_interval=0, row_order=4
+            )
+        assert final == AgenticTableSheetState.IDLE
+
+
 class TestWaitForArtifacts:
     @staticmethod
     def _artifact(
