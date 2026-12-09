@@ -53,6 +53,16 @@ def _api_encode(data):
             yield (key, value)
 
 
+def _encode_json_value(value: Any) -> Any:
+    if isinstance(value, datetime.datetime):
+        return value.astimezone(datetime.timezone.utc).isoformat()
+    if isinstance(value, Mapping):
+        return {key: _encode_json_value(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_encode_json_value(item) for item in value]
+    return value
+
+
 def _build_api_url(url, query):
     scheme, netloc, path, base_query, fragment = urlsplit(url)
 
@@ -330,7 +340,7 @@ class APIRequestor(object):
                 abs_url = _build_api_url(abs_url, encoded_params)
             post_data = None
         elif method == "post" or method == "patch" or method == "put":
-            post_data = params
+            post_data = _encode_json_value(params)
         else:
             raise _error.APIConnectionError(
                 "Unrecognized HTTP method %r.  This may indicate a bug in the "

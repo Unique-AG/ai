@@ -47,7 +47,7 @@ class Message(APIResource["Message"]):
         originalText: NotRequired[str | None]
         references: NotRequired[list["Message.Reference"] | None]
         debugInfo: NotRequired[dict[str, Any] | None]
-        completedAt: NotRequired[datetime | None]
+        completedAt: NotRequired[datetime | str | None]
         correlation: NotRequired["Message.Correlation | None"]
         segmentKind: NotRequired[Literal["PROCESS", "PREFACE", "ANSWER"] | None]
         responseTurnId: NotRequired[str | None]
@@ -60,9 +60,9 @@ class Message(APIResource["Message"]):
         references: NotRequired[list["Message.Reference"] | None]
         gptRequest: NotRequired[dict[str, Any] | None]
         debugInfo: NotRequired[dict[str, Any] | None]
-        startedStreamingAt: NotRequired[datetime | None]
-        stoppedStreamingAt: NotRequired[datetime | None]
-        completedAt: NotRequired[datetime | None]
+        startedStreamingAt: NotRequired[datetime | str | None]
+        stoppedStreamingAt: NotRequired[datetime | str | None]
+        completedAt: NotRequired[datetime | str | None]
         segmentKind: NotRequired[
             Literal["PROCESS", "PREFACE", "ELICITATION", "ANSWER"] | None
         ]

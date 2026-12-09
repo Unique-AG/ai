@@ -83,7 +83,7 @@ Manage chat messages and integrate with the Unique AI chat system. Includes supp
     - `originalText` (str, optional) - The text as the user wrote it, when `text` differs
     - `references` (List[Reference], optional) - List of source references. See [`Message.Reference`](#messagereference) for structure.
     - `debugInfo` (Dict[str, Any], optional) - Debug information dictionary
-    - `completedAt` (datetime, optional) - Completion timestamp
+    - `completedAt` (datetime | str, optional) - Completion timestamp. A `datetime` is sent as an ISO 8601 string in UTC; a naive one is read as local time. A string is sent unchanged
     - `correlation` ([`Correlation`](#messagecorrelation), optional) - Correlation data to link this message to a parent message in another chat. In a harness subagent chat, `parentChatId` must be the chat holding the launch step, otherwise the call fails with 400
     - `segmentKind` (Literal["PROCESS", "PREFACE", "ANSWER"], optional) - Segment kind of an `ASSISTANT` message
     - `responseTurnId` (str, optional) - Turn the `ASSISTANT` segment belongs to
@@ -143,7 +143,7 @@ Manage chat messages and integrate with the Unique AI chat system. Includes supp
     - `references` (List[Reference], optional) - List of source references. See [`Message.Reference`](#messagereference) for structure.
     - `gptRequest` (Dict[str, Any], optional) - GPT request data
     - `debugInfo` (Dict[str, Any], optional) - Debug information dictionary
-    - `completedAt` (datetime, optional) - Completion timestamp
+    - `completedAt` (datetime | str, optional) - Completion timestamp. A `datetime` is sent as an ISO 8601 string in UTC; a naive one is read as local time. A string is sent unchanged
 
     **Returns:**
 
@@ -179,9 +179,11 @@ Manage chat messages and integrate with the Unique AI chat system. Includes supp
     - `text` (str, optional) - Updated message text
     - `references` (List[Reference], optional) - List of source references. See [`Message.Reference`](#messagereference) for structure.
     - `debugInfo` (Dict[str, Any], optional) - Debug information dictionary
-    - `completedAt` (datetime, optional) - Completion timestamp
-    - `startedStreamingAt` (datetime, optional) - When streaming started
-    - `stoppedStreamingAt` (datetime, optional) - When streaming stopped
+    - `completedAt` (datetime | str, optional) - Completion timestamp
+    - `startedStreamingAt` (datetime | str, optional) - When streaming started
+    - `stoppedStreamingAt` (datetime | str, optional) - When streaming stopped
+
+    A `datetime` is sent as an ISO 8601 string in UTC; a naive one is read as local time. A string is sent unchanged.
 
     **Returns:**
 

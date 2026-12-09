@@ -339,25 +339,13 @@ def _cleanup_visibility_context(
                 if is_accepted
                 else COLLAPSED_MESSAGE_TEXT_OTHER
             )
-            # The public API expects ISO-8601 for ``completedAt`` in PATCH
-            # bodies; serializing a raw ``datetime`` via ``json.dumps`` would
-            # either raise or encode it in a way the backend rejects. Emit
-            # the canonical millisecond-precision UTC Z form. The
-            # ``ModifyParams`` TypedDict annotates this as ``datetime``, so
-            # we cast to appease the type checker — the wire format is the
-            # source of truth here.
-            completed_at_iso = (
-                datetime.now(tz=timezone.utc)
-                .isoformat(timespec="milliseconds")
-                .replace("+00:00", "Z")
-            )
             unique_sdk.Message.modify(
                 user_id=state.config.user_id,
                 company_id=state.config.company_id,
                 id=placeholder_message_id,
                 chatId=chat_id,
                 text=collapse_text,
-                completedAt=cast(Any, completed_at_iso),
+                completedAt=datetime.now(tz=timezone.utc),
             )
     except unique_sdk.APIError:
         pass
