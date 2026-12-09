@@ -244,6 +244,51 @@ class TestWorkspaceScopes:
             s = ShellState(_config())
             assert s.workspace_metadata_filter is None, f"failed for: {bad}"
 
+    @pytest.mark.ai
+    @pytest.mark.parametrize(
+        ("config", "expected"),
+        [
+            ({"spaceScoped": True}, True),
+            ({"spaceScoped": False}, False),
+            ({"spaceScoped": "true"}, False),
+            ({}, False),
+        ],
+        ids=["stated", "denied", "not-a-boolean", "absent"],
+    )
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_space_scope_opens_a_folder_selected_next_to_a_file(  # type: ignore[no-untyped-def]
+        self,
+        mock_path,
+        config: dict[str, object],
+        expected: bool,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Purpose: Only a stated space scope opens such a folder for ls and cd.
+        Why this matters: A file without the key must browse exactly as before.
+        Setup summary: Picker shape or(folder, one file) with each key value.
+        """
+        monkeypatch.chdir(tmp_path)
+        mock_path.side_effect = _folder_path_side_effect({"scope_a": "/KB/A"})
+        rule = {
+            "or": [
+                {
+                    "path": ["folderIdPath"],
+                    "operator": "contains",
+                    "value": "uniquepathid://scope_a",
+                },
+                {"path": ["contentId"], "operator": "in", "value": ["cont_file"]},
+            ]
+        }
+        (tmp_path / ".unique-search.json").write_text(
+            json.dumps({"metaDataFilter": rule, **config})
+        )
+        s = ShellState(_config())
+        assert s.workspace_space_scoped is expected
+        assert s.navigable_folder_ids() == (["scope_a"] if expected else [])
+        assert s.folder_allowed_by_metadata_filter("scope_a") is expected
+        assert not s.file_paths_restricted_to_navigable_folders()
+
     def test_invalid_json_returns_empty(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

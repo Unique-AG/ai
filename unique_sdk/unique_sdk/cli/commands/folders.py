@@ -38,7 +38,7 @@ def _metadata_filter_denies_folder(state: ShellState, scope_id: str | None) -> b
         return False
     if not scope_id:
         return True
-    return not state.folder_allowed_by_metadata_filter(scope_id)
+    return not state.folder_change_allowed_by_metadata_filter(scope_id)
 
 
 def _existing_folder_id(state: ShellState, folder_path: str) -> str | None:
@@ -153,17 +153,21 @@ def cmd_rmdir(state: ShellState, target: str, recursive: bool = False) -> str:
         and not state.is_folder_target_within_workspace(target)
     ):
         return "rmdir: permission denied (outside workspace scope)"
-    if _metadata_filter_denies_folder(state, _resolve_folder_scope_id(state, target)):
+    scope_id = _resolve_folder_scope_id(state, target)
+    if _metadata_filter_denies_folder(state, scope_id):
         return (
             "rmdir: permission denied: target is outside your task scope "
             f"({state.scope_denial_hint()})."
         )
     try:
-        if target.startswith("scope_"):
+        if target.startswith("scope_") or (
+            # Delete the folder the gate checked, not whatever the path resolves to later.
+            state.workspace_metadata_filter is not None and scope_id
+        ):
             unique_sdk.Folder.delete(
                 user_id=state.config.user_id,
                 company_id=state.config.company_id,
-                scopeId=target,
+                scopeId=scope_id or target,
                 recursive=recursive,
             )
             return f"Deleted folder: {target}"
@@ -191,17 +195,21 @@ def cmd_mvdir(state: ShellState, old_name: str, new_name: str) -> str:
         and not state.is_folder_target_within_workspace(old_name)
     ):
         return "mvdir: permission denied (outside workspace scope)"
-    if _metadata_filter_denies_folder(state, _resolve_folder_scope_id(state, old_name)):
+    scope_id = _resolve_folder_scope_id(state, old_name)
+    if _metadata_filter_denies_folder(state, scope_id):
         return (
             "mvdir: permission denied: target is outside your task scope "
             f"({state.scope_denial_hint()})."
         )
     try:
-        if old_name.startswith("scope_"):
+        if old_name.startswith("scope_") or (
+            # Rename the folder the gate checked, not whatever the path resolves to later.
+            state.workspace_metadata_filter is not None and scope_id
+        ):
             result = unique_sdk.Folder.update(
                 user_id=state.config.user_id,
                 company_id=state.config.company_id,
-                scopeId=old_name,
+                scopeId=scope_id or old_name,
                 name=new_name,
             )
         else:
