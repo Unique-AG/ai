@@ -451,8 +451,8 @@ async def test_recent_lists_chats_as_metadata_only_sources(
 @pytest.mark.parametrize(
     "source",
     [
-        excerpt_source(_chunk(), url_template="/chat/{chat_id}"),
-        listing_source(_summary(), position=0, url_template="/chat/{chat_id}"),
+        excerpt_source(_chunk()),
+        listing_source(_summary(), position=0),
     ],
     ids=["excerpt", "listing"],
 )
@@ -511,9 +511,7 @@ async def test_citations_become_one_chat_reference_with_the_chat_link(
         ProjectChatChunkPage(chunks=[_chunk(index=0), _chunk(index=1)]),
     )
 
-    response = await _tool(chat_url_template="https://app.example/chat/{chat_id}").run(
-        _call(mode="search", query="CEO")
-    )
+    response = await _tool().run(_call(mode="search", query="CEO"))
     chunks = response.content_chunks or []
     message = add_references_to_message(
         message=_assistant_message("Jensen Huang leads NVIDIA [1][2]."),
@@ -523,16 +521,34 @@ async def test_citations_become_one_chat_reference_with_the_chat_link(
     references = message.references or []
     assert len(references) == 1
     assert references[0].name == "Current CEO of NVIDIA"
-    assert references[0].url == f"https://app.example/chat/{NVIDIA_CHAT}"
+    assert references[0].url == f"unique://chat/{NVIDIA_CHAT}"
     assert not references[0].source_id.startswith("cont_")
 
 
-async def test_default_chat_link_is_relative(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_every_mode_links_the_chat_with_the_unique_chat_scheme(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _patch(monkeypatch, "search_async", ProjectChatChunkPage(chunks=[_chunk()]))
+    _patch(
+        monkeypatch,
+        "list_recent_async",
+        ProjectChatSummaryPage(chats=[_summary()]),
+    )
 
-    response = await _tool().run(_call(mode="search", query="CEO"))
+    searched = await _tool().run(_call(mode="search", query="CEO"))
+    listed = await _tool().run(_call(mode="recent"))
 
-    assert (response.content_chunks or [])[0].url == f"/chat/{NVIDIA_CHAT}"
+    urls = [
+        chunk.url
+        for chunk in (searched.content_chunks or []) + (listed.content_chunks or [])
+    ]
+    assert urls == [f"unique://chat/{NVIDIA_CHAT}", f"unique://chat/{NVIDIA_CHAT}"]
+
+
+def test_content_chunk_reference_keeps_the_chat_link() -> None:
+    reference = excerpt_source(_chunk()).to_reference(sequence_number=1)
+
+    assert reference.url == f"unique://chat/{NVIDIA_CHAT}"
 
 
 async def test_sources_beyond_the_token_budget_are_left_out(
@@ -604,10 +620,7 @@ def test_dates_with_an_offset_are_shown_in_utc() -> None:
         }
     )
 
-    assert (
-        "2026-11-24 14:17 UTC"
-        in excerpt_source(chunk, url_template="/chat/{chat_id}").text
-    )
+    assert "2026-11-24 14:17 UTC" in excerpt_source(chunk).text
 
 
 # ── Steps panel ───────────────────────────────────────────────────────────────
@@ -643,7 +656,7 @@ async def test_a_call_shows_its_query_and_the_chats_found_as_a_step(
     assert (event.type, event.text) == ("InternalSearch", '"CEO" (from 2026-11-01)')
     [reference] = last.kwargs["references"]
     assert reference.name == "Current CEO of NVIDIA"
-    assert reference.url == f"/chat/{NVIDIA_CHAT}"
+    assert reference.url == f"unique://chat/{NVIDIA_CHAT}"
     assert reference.source_id == NVIDIA_CHAT
 
 
@@ -671,9 +684,7 @@ def test_step_line_says_what_each_mode_looked_for(
     Why this matters: users read the Steps panel to see how an answer was found.
     Setup summary: Build a result with one excerpt; render the step line.
     """
-    result = ChatHistorySearchResult(
-        sources=[excerpt_source(_chunk(), url_template="/chat/{chat_id}")]
-    )
+    result = ChatHistorySearchResult(sources=[excerpt_source(_chunk())])
 
     event = step_event(arguments, result)
 
@@ -716,7 +727,7 @@ def test_chips_show_the_chat_title(title: str | None, chip: str) -> None:
     title would cut it short.
     Setup summary: Build an excerpt source per title; check the chip name.
     """
-    source = excerpt_source(_chunk(title=title), url_template="/chat/{chat_id}")
+    source = excerpt_source(_chunk(title=title))
 
     [reference] = step_references([source])
 
