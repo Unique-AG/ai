@@ -2061,6 +2061,57 @@ class TestFiles:
         assert "permission denied" in result
         mock_update.assert_not_called()
 
+    @pytest.mark.ai
+    @patch("unique_sdk.Folder.update")
+    @patch("unique_sdk.Folder.delete")
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_space_granted_folder_cannot_be_deleted_or_renamed(
+        self, mock_path: MagicMock, mock_delete: MagicMock, mock_update: MagicMock
+    ) -> None:
+        """Purpose: A folder opened only by the space scope stays closed to rmdir and mvdir.
+        Why this matters: rmdir -r would also delete files the scope leaves out.
+        Setup summary: Space scope or(folder, one file); delete and rename the folder.
+        """
+        mock_path.side_effect = _folder_path_side_effect({"scope_a": "/KB/A"})
+        state = _state("/", None)
+        state.workspace_space_scoped = True
+        state.workspace_metadata_filter = {
+            "or": [
+                {"path": ["folderIdPath"], "operator": "contains", "value": "scope_a"},
+                {"path": ["contentId"], "operator": "in", "value": ["cont_file"]},
+            ]
+        }
+        assert state.folder_allowed_by_metadata_filter("scope_a")
+        assert "permission denied" in cmd_rmdir(state, "scope_a", recursive=True)
+        assert "permission denied" in cmd_mvdir(state, "scope_a", "Renamed")
+        mock_delete.assert_not_called()
+        mock_update.assert_not_called()
+
+    @pytest.mark.ai
+    @patch("unique_sdk.Folder.delete")
+    @patch("unique_sdk.Folder.get_info")
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_rmdir_by_path_deletes_the_folder_the_filter_checked(
+        self, mock_path: MagicMock, mock_info: MagicMock, mock_delete: MagicMock
+    ) -> None:
+        """Purpose: A path target is deleted by the scope id the filter gate checked.
+        Why this matters: A second path lookup could bind to another folder.
+        Setup summary: Folder filter; rmdir by absolute path.
+        """
+        mock_path.side_effect = _folder_path_side_effect({"scope_a": "/KB/A"})
+        mock_info.return_value = {"id": "scope_a", "name": "A"}
+        state = _state("/", None)
+        state.workspace_metadata_filter = {
+            "path": ["folderIdPath"],
+            "operator": "contains",
+            "value": "scope_a",
+        }
+        result = cmd_rmdir(state, "/KB/A", recursive=True)
+        assert "permission denied" not in result
+        mock_delete.assert_called_once()
+        assert mock_delete.call_args.kwargs["scopeId"] == "scope_a"
+        assert "folderPath" not in mock_delete.call_args.kwargs
+
     @patch("unique_sdk.Folder.delete")
     @patch("unique_sdk.Folder.get_folder_path")
     def test_rmdir_in_filter_not_blocked_by_static_scope(

@@ -35,6 +35,9 @@ _SCOPE_ID_RE = re.compile(r"scope_[a-z0-9_]+", re.IGNORECASE)
 _NEGATED_OPERATORS = frozenset({"notequals", "notin", "notcontains", "notoverlaps"})
 
 ScopePathResolver = Callable[[str], "str | None"]
+
+# Stands for any file the filter does not name; no real content id can equal it.
+_UNNAMED_CONTENT_ID = "cont_\x00unnamed"
 ContentOwnerPathResolver = Callable[[str], "str | None"]
 
 
@@ -264,6 +267,92 @@ def _content_reachable_without_folder(node: Any, content_id: str) -> bool:
     return False
 
 
+def _folder_fully_in_scope(
+    node: Any, folder_path: str, resolve_scope_path: ScopePathResolver
+) -> bool:
+    """True if every file in the folder at *folder_path* satisfies *node*.
+
+    A positive ``contentId`` leaf never grants a folder. Unresolved exclusions
+    and other leaves fail closed.
+    """
+    if not isinstance(node, dict):
+        return False
+    if "and" in node:
+        children = node.get("and") or []
+        return bool(children) and all(
+            _folder_fully_in_scope(c, folder_path, resolve_scope_path) for c in children
+        )
+    if "or" in node:
+        children = node.get("or") or []
+        return bool(children) and any(
+            _folder_fully_in_scope(c, folder_path, resolve_scope_path) for c in children
+        )
+    path = node.get("path")
+    field = path[0] if isinstance(path, list) and path else path
+    negated = _is_negated_operator(node.get("operator"))
+    if field == "contentId":
+        return negated
+    if field != "folderIdPath":
+        return False
+    target_paths: list[str] = []
+    for scope_id in _folder_scope_ids(node):
+        target_path = resolve_scope_path(scope_id)
+        if target_path:
+            target_paths.append(target_path)
+        elif negated:
+            return False
+    inside = _path_is_inside_any(folder_path, target_paths)
+    return not inside if negated else inside
+
+
+def _content_may_live_outside(
+    node: Any,
+    content_id: str,
+    navigable_paths: list[str],
+    resolve_scope_path: ScopePathResolver,
+) -> bool:
+    """True if *content_id* can satisfy *node* while it lies outside *navigable_paths*.
+
+    A positive folder leaf counts only when it names a folder outside the navigable ones.
+    """
+    if not isinstance(node, dict):
+        return False
+    if "and" in node:
+        children = node.get("and") or []
+        return bool(children) and all(
+            _content_may_live_outside(
+                c, content_id, navigable_paths, resolve_scope_path
+            )
+            for c in children
+        )
+    if "or" in node:
+        children = node.get("or") or []
+        return bool(children) and any(
+            _content_may_live_outside(
+                c, content_id, navigable_paths, resolve_scope_path
+            )
+            for c in children
+        )
+    path = node.get("path")
+    field = path[0] if isinstance(path, list) and path else path
+    negated = _is_negated_operator(node.get("operator"))
+    if field == "contentId":
+        value = node.get("value")
+        matched = (
+            content_id in value if isinstance(value, list) else content_id == value
+        )
+        return not matched if negated else matched
+    if field != "folderIdPath":
+        return False
+    if negated:
+        return True
+    for scope_id in _folder_scope_ids(node):
+        target_path = resolve_scope_path(scope_id)
+        if not target_path or not _path_is_inside_any(target_path, navigable_paths):
+            return True
+    return False
+
+
 class MetadataFilter:
     """A per-message UniqueQL ``metaDataFilter`` tree plus the logic to evaluate it.
 
@@ -281,6 +370,9 @@ class MetadataFilter:
     metadata and is treated as *not satisfied* (fails closed). This guarantees
     the local gate is never broader than the intended scope; the search server
     still enforces the full filter for KB search. See UN-21780.
+
+    With ``space_scoped``, a named folder that is in scope as a whole also opens for
+    navigation. Folder delete and rename keep the conjunctive-spine rule.
     """
 
     def __init__(
@@ -289,10 +381,12 @@ class MetadataFilter:
         *,
         resolve_scope_path: ScopePathResolver,
         resolve_content_owner_path: ContentOwnerPathResolver,
+        space_scoped: bool = False,
     ) -> None:
         self._tree = tree
         self._resolve_scope_path = resolve_scope_path
         self._resolve_content_owner_path = resolve_content_owner_path
+        self._space_scoped = space_scoped
         # Per-content verdict cache: an OR/contentId check is cheap, but a
         # folderIdPath leaf resolves the document's owning folder, so memoise
         # the final verdict per content id for the filter's lifetime.
@@ -392,16 +486,72 @@ class MetadataFilter:
     def navigable_folder_ids(self) -> list[str]:
         """Folder scope ids the filter grants for navigation (ls/cd into).
 
-        Excludes folders only reachable as an ``or`` alternative to a
-        ``contentId`` allowlist, which are not standalone-browsable. Also
-        drops a grant named by any exclusion in the tree.
+        Folders on the conjunctive spine; with ``space_scoped`` also named folders in
+        scope as a whole. Drops a grant named by any exclusion in the tree.
         """
+        return self._without_excluded(self._granted_folder_ids())
+
+    def _spine_folder_ids(self) -> list[str]:
+        """Folders the conjunctive-spine rule grants, without the space-scope additions."""
+        return self._without_excluded(_collect_navigable_folder_ids(self._tree))
+
+    def _without_excluded(self, folder_ids: list[str]) -> list[str]:
         excluded = set(_collect_excluded_folder_ids(self._tree))
+        return [scope_id for scope_id in folder_ids if scope_id not in excluded]
+
+    def _granted_folder_ids(self) -> list[str]:
+        granted = _collect_navigable_folder_ids(self._tree)
+        if not self._space_scoped:
+            return granted
+        return [*granted, *self._folder_ids_fully_in_scope(already_granted=granted)]
+
+    def _folder_ids_fully_in_scope(self, *, already_granted: list[str]) -> list[str]:
+        """Named folders in scope as a whole: outermost only, none below a grant or exclusion."""
+        excluded_paths = self._resolved_exclusion_paths()
+        if excluded_paths is None:
+            return []
+        granted_paths = [
+            path
+            for path in (self._resolve_scope_path(sid) for sid in already_granted)
+            if path
+        ]
+        named_folder_ids, _ = _collect_filter_targets(self._tree)
+        fully_in_scope: dict[str, str] = {}
+        for scope_id in named_folder_ids:
+            if scope_id in already_granted:
+                continue
+            path = self._resolve_scope_path(scope_id)
+            if not path or _path_is_inside_any(path, granted_paths + excluded_paths):
+                continue
+            if _folder_fully_in_scope(self._tree, path, self._resolve_scope_path):
+                fully_in_scope[scope_id] = path
         return [
             scope_id
-            for scope_id in _collect_navigable_folder_ids(self._tree)
-            if scope_id not in excluded
+            for scope_id, path in fully_in_scope.items()
+            if not any(
+                other != path and _path_is_inside_any(path, [other])
+                for other in fully_in_scope.values()
+            )
         ]
+
+    def restricts_file_paths_to_navigable_folders(self) -> bool:
+        """True if a file addressed by path must lie in a navigable folder.
+
+        With ``space_scoped``, False when a file, named or not, may live outside
+        them; the per-document check then decides.
+        """
+        if not self.navigable_folder_ids():
+            return False
+        if not self._space_scoped:
+            return True
+        navigable_paths = self._navigable_folder_paths()
+        _, content_ids = _collect_filter_targets(self._tree)
+        return not any(
+            _content_may_live_outside(
+                self._tree, content_id, navigable_paths, self._resolve_scope_path
+            )
+            for content_id in [*content_ids, _UNNAMED_CONTENT_ID]
+        )
 
     def _navigable_folder_paths(self) -> list[str]:
         return [
@@ -427,12 +577,26 @@ class MetadataFilter:
 
     def allows_folder_scope(self, scope_id: str) -> bool:
         """True if *scope_id* is in a navigable scope and not under an exclusion."""
+        return self._folder_inside(scope_id, self._navigable_folder_paths())
+
+    def allows_folder_change(self, scope_id: str) -> bool:
+        """True if *scope_id* may be deleted or renamed: inside a conjunctive-spine grant.
+
+        A space-scope grant does not count: its subtree can hold excluded files.
+        """
+        spine_paths = [
+            p
+            for p in (self._resolve_scope_path(sid) for sid in self._spine_folder_ids())
+            if p
+        ]
+        return self._folder_inside(scope_id, spine_paths)
+
+    def _folder_inside(self, scope_id: str, folder_paths: list[str]) -> bool:
         if scope_id in self._excluded_scope_ids():
             return False
         excluded_paths = self._resolved_exclusion_paths()
         if excluded_paths is None:
             return False
-        folder_paths = self._navigable_folder_paths()
         if not folder_paths:
             return False
         target_path = self._resolve_scope_path(scope_id)
@@ -482,7 +646,7 @@ class MetadataFilter:
         free_content_ids, folder_restricted_content_ids)``.
 
         * ``navigable_folder_paths`` — folders ``ls``/``cd`` can actually enter
-          (the conjunctive spine; see :meth:`navigable_folder_ids`), so a hint
+          (see :meth:`navigable_folder_ids`), so a hint
           never names a folder the agent would be denied. :meth:`scope` by
           contrast collects every positive ``folderIdPath`` leaf, including one
           reachable only as an ``or`` alternative to a ``contentId`` allowlist
