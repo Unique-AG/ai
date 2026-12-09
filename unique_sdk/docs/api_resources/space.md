@@ -644,10 +644,26 @@ Spaces are conversational assistants with configured tools, scope rules, and mod
 
     - `title` (str, required) - Chat title
     - `assistantId` (str, required) - Assistant (space) ID to attach the chat to
+    - `source` (Literal["USER", "SCHEDULED_TASK", "BENCHMARK", "AGENT", "HARNESS_SUBAGENT"], optional) - Who created the chat. Omitted means `USER`
+    - `sourceId` (str, optional) - Parent id for `source`
+    - `visible` (bool, optional) - Whether the chat shows in the user's chat list. Omitted means `True`
 
     **Returns:**
 
     Returns a [`ChatResult`](#chatresult) object.
+
+    **Harness subagent chat:** with `source="HARNESS_SUBAGENT"`, `sourceId` must be the message log id of the run's launch step, written before this call. The chat is always hidden (`visible` is ignored), and a repeat request for the same launch step returns the same chat, so a retry is safe. Errors: `InvalidRequestError` with `http_status` 404 when the launch step is not found (or not written yet), 400 when `sourceId` is missing; `APIError` with `http_status` 409 when the run's chat was deleted. Write the run's messages with [`Message.create`](message.md) and a `correlation` whose `parentChatId` is the chat holding the launch step.
+
+    ```python
+    run_chat = unique_sdk.Space.create_chat(
+        user_id=user_id,
+        company_id=company_id,
+        title="Claude Code: fix the tests",
+        assistantId=assistant_id,
+        source="HARNESS_SUBAGENT",
+        sourceId=launch_message_log_id,
+    )
+    ```
 
     **Example:**
 
@@ -1266,6 +1282,9 @@ Spaces are conversational assistants with configured tools, scope rules, and mod
     - `title` (str | None) - Chat title
     - `createdAt` (str) - Creation timestamp (ISO 8601)
     - `object` (Literal["chat"]) - Object type discriminator
+    - `source` (str, optional) - Who created the chat
+    - `sourceId` (str | None, optional) - Parent id for `source`
+    - `visible` (bool, optional) - Whether the chat shows in the user's chat list
 
     **Returned by:** `Space.create_chat()`, `Space.create_chat_async()`, `Space.update_chat()`, `Space.update_chat_async()`
 

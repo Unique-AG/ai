@@ -26,6 +26,10 @@ class Space(APIResource["Space"]):
         "SWAPPABLE_INTELLIGENCE",
     ]
 
+    ChatSource: TypeAlias = Literal[
+        "USER", "SCHEDULED_TASK", "BENCHMARK", "AGENT", "HARNESS_SUBAGENT"
+    ]
+
     class ModuleParams(TypedDict):
         name: str
         description: NotRequired[str | None]
@@ -262,8 +266,26 @@ class Space(APIResource["Space"]):
         chat_id: str
 
     class CreateChatParams(RequestOptions):
+        """
+        Parameters for creating a chat.
+
+        Attributes:
+            title: Chat title.
+            assistantId: Space the chat belongs to.
+            source: Who created the chat. Omitted means ``USER``. With
+                ``HARNESS_SUBAGENT``, ``sourceId`` must be the message log id
+                of the launch step, the chat is always hidden, and a repeat
+                request for the same launch step returns the same chat.
+            sourceId: Parent id for ``source``.
+            visible: Whether the chat shows in the user's chat list. Omitted
+                means true. Ignored for ``HARNESS_SUBAGENT``.
+        """
+
         title: str
         assistantId: str
+        source: NotRequired["Space.ChatSource"]
+        sourceId: NotRequired[str]
+        visible: NotRequired[bool]
 
     class UpdateChatParams(RequestOptions):
         """
@@ -283,6 +305,9 @@ class Space(APIResource["Space"]):
         id: str
         title: str | None
         createdAt: str
+        source: NotRequired["Space.ChatSource"]
+        sourceId: NotRequired[str | None]
+        visible: NotRequired[bool]
 
     class GetAllMessagesResponse(TypedDict):
         """

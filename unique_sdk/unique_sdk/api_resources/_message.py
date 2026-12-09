@@ -42,15 +42,14 @@ class Message(APIResource["Message"]):
     class CreateParams(RequestOptions):
         chatId: str
         assistantId: str
-        role: Literal["ASSISTANT"]
+        role: Literal["ASSISTANT", "USER"]
         text: NotRequired[str | None]
-        references: list["Message.Reference"] | None
-        debugInfo: dict[str, Any] | None
-        completedAt: datetime | None
+        originalText: NotRequired[str | None]
+        references: NotRequired[list["Message.Reference"] | None]
+        debugInfo: NotRequired[dict[str, Any] | None]
+        completedAt: NotRequired[datetime | None]
         correlation: NotRequired["Message.Correlation | None"]
-        segmentKind: NotRequired[
-            Literal["PROCESS", "PREFACE", "ELICITATION", "ANSWER"] | None
-        ]
+        segmentKind: NotRequired[Literal["PROCESS", "PREFACE", "ANSWER"] | None]
         responseTurnId: NotRequired[str | None]
         segmentIndex: NotRequired[int | None]
 

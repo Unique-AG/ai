@@ -71,16 +71,23 @@ Manage chat messages and integrate with the Unique AI chat system. Includes supp
 
     Create a new message in a chat.
 
+    !!! warning
+        `Message.create` is not idempotent. Like every SDK call it is retried after a 5xx response, so a request that reached the server before the error can create the message twice.
+
     **Parameters:**
 
     - `chatId` (str, required) - Chat ID to create message in
     - `assistantId` (str, required) - Assistant ID associated with the message
-    - `role` (Literal["ASSISTANT"], required) - Message role (must be "ASSISTANT")
+    - `role` (Literal["ASSISTANT", "USER"], required) - Message role. A `USER` message is stored without running the assistant
     - `text` (str, optional) - Message text content
+    - `originalText` (str, optional) - The text as the user wrote it, when `text` differs
     - `references` (List[Reference], optional) - List of source references. See [`Message.Reference`](#messagereference) for structure.
     - `debugInfo` (Dict[str, Any], optional) - Debug information dictionary
     - `completedAt` (datetime, optional) - Completion timestamp
-    - `correlation` ([`Correlation`](#messagecorrelation), optional) - Correlation data to link this message to a parent message in another chat
+    - `correlation` ([`Correlation`](#messagecorrelation), optional) - Correlation data to link this message to a parent message in another chat. In a harness subagent chat, `parentChatId` must be the chat holding the launch step, otherwise the call fails with 400
+    - `segmentKind` (Literal["PROCESS", "PREFACE", "ANSWER"], optional) - Segment kind of an `ASSISTANT` message
+    - `responseTurnId` (str, optional) - Turn the `ASSISTANT` segment belongs to
+    - `segmentIndex` (int, optional) - Position of the `ASSISTANT` segment in its turn
 
     **Returns:**
 

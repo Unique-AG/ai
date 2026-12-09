@@ -1,0 +1,16 @@
+component: SDK
+kind: Added
+body: >-
+  `Space.create_chat` and `Space.create_chat_async` take optional `source`,
+  `sourceId` and `visible`, and the result carries them. With
+  `source="HARNESS_SUBAGENT"` and the launch step's message log id as
+  `sourceId`, they create a harness subagent run's hidden chat; a repeat request
+  for the same launch step returns the same chat. `Message.create` accepts
+  `role="USER"` and `originalText`, so a run's prompt and its segments can be
+  written into that chat with a `correlation` to the parent turn.
+  `references`, `debugInfo` and `completedAt` are now optional on
+  `Message.create`.
+time: 2026-12-09T14:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31414
