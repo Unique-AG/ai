@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0.dev18/cli/web_search/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0/cli/web_search/">
       
       
         <link rel="prev" href="../search/">
@@ -2234,6 +2234,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="From Python">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#crawling-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Crawling pages
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -2326,6 +2343,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="From Python">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#crawling-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Crawling pages
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -2356,7 +2390,7 @@
 <h1 id="web-search-guide">Web Search Guide<a class="headerlink" href="#web-search-guide" title="Permanent link">&para;</a></h1>
 <p><code>unique-cli web-search search</code> queries the configured search engine through the public API and prints, for each result, its title, its <code>[websourceN]</code> citation, its URL and its snippet (the first 200 characters). Every result with a URL gets a row in the turn's web manifest, <code>.unique/web-refs.jsonl</code>; a URL keeps its number for the whole turn. See <code>unique-cli web-search search --help</code> for the options and for query review.</p>
 <h2 id="crawl-errors-in-the-manifest">Crawl Errors in the Manifest<a class="headerlink" href="#crawl-errors-in-the-manifest" title="Permanent link">&para;</a></h2>
-<p>With <code>--include-content</code>, a page the crawler could not fetch comes back in-band as its content: <code>Error: &lt;message&gt;</code>, or <code>URL: &lt;url&gt;</code> followed by <code>Error: &lt;message&gt;</code>. The manifest row of such a result holds the message under <code>error</code> and no <code>content</code>, so a correctly cited result is never checked against an error text. Any content of that shape counts: after an optional first line starting <code>URL:</code>, the content's first text starts with <code>Error:</code>. A real page whose text starts that way is recorded as an error too. The printed result is unchanged.</p>
+<p>With <code>--include-content</code>, a page the crawler could not fetch comes back in-band as its content: <code>Error: &lt;message&gt;</code>, or <code>URL: &lt;url&gt;</code> followed by <code>Error: &lt;message&gt;</code>. The manifest row of such a result holds the message under <code>error</code> and no <code>content</code>, so a correctly cited result is never checked against an error text. Only content of exactly that shape counts: after an optional first line starting <code>URL:</code>, the rest is one line starting <code>Error:</code>. A page whose text starts with <code>Error:</code> and goes on is page text. The printed result is unchanged.</p>
 <h2 id="from-python">From Python<a class="headerlink" href="#from-python" title="Permanent link">&para;</a></h2>
 <p>A library caller that can pass on only so much text calls <code>search_web</code> instead of <code>cmd_web_search</code>. The SDK picks the results that fit, numbers them, writes their manifest rows and renders the text, and returns what it shows as typed values:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">unique_sdk.cli.commands.web_search</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -2421,7 +2455,7 @@
 </tr>
 <tr>
 <td>The search cannot run</td>
-<td><code>SearchFailure</code> with the text <code>unique-cli web-search search</code> prints: no queries or too many, an invalid engine, crawler or config file, a review the user declined or let expire, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written.</td>
+<td><code>SearchFailure</code> with the text <code>unique-cli web-search search</code> prints: no queries or too many, an invalid engine, crawler or config file, a review the user declined or let expire, every query failed, or an unsafe manifest path or a failed manifest write. No manifest row is written, unless a failed write could not be cut back (below).</td>
 </tr>
 <tr>
 <td><code>max_output_size &lt; 1</code>, or <code>snippet_chars</code> of 3 or less (no room for a character before <code>...</code>)</td>
@@ -2431,7 +2465,7 @@
 </table>
 <p>When the review answers at once with approved queries, which may differ from those asked, the text starts with <code>These are the user-approved queries.</code></p>
 <p>The whole text, a <code>SearchFailure</code>'s included, never measures more than <code>max_output_size</code>. Echoed queries, engine names, errors and titles longer than 200 characters are previewed (their start and <code>...</code>). A lone surrogate in a result, which JSON can carry but no Unicode encoding can, is shown, measured and recorded as U+FFFD. A URL longer than 2,048 characters, the sitemaps protocol's limit, is previewed in the text; <code>ShownWebSource.url</code> and the manifest row keep it whole. A text that still does not fit keeps its leading whole paragraphs that fit, else its leading whole lines, else its leading characters.</p>
-<p>Each shown result gets one manifest row, and a URL two queries show gets a row in each. The rows are appended in one write under the manifest lock; a failed write leaves the manifest as it was. A URL already in the manifest keeps its number; a new URL is numbered on from the highest number there, in text order, so the numbers stay contiguous. A later call, a crawl, or a concurrent <code>unique-cli web-search</code> continues the numbering.</p>
+<p>Each shown result gets one manifest row, and a URL two queries show gets a row in each. The rows are appended in one write under the manifest lock; a failed write is cut back to where it started. When even that fails, rows of that write may remain, and the failure text says the manifest may need repair (within <code>max_output_size</code>, like every failure text). A URL already in the manifest keeps its number; a new URL is numbered on from the highest number there, in text order, so the numbers stay contiguous. A later call, a crawl, or a concurrent <code>unique-cli web-search</code> continues the numbering.</p>
 <p><code>SearchResults</code> holds:</p>
 <ul>
 <li><code>text</code>: what to pass on.</li>
@@ -2439,6 +2473,34 @@
 <li><code>sources</code>: each shown <code>ShownWebSource(number, title, url)</code> once, in text order; <code>number</code> is the <code>N</code> of <code>[websourceN]</code> and the number on the source's manifest rows.</li>
 <li><code>left_out</code>: how many results the budget left out, over all queries.</li>
 </ul>
+<h3 id="crawling-pages">Crawling pages<a class="headerlink" href="#crawling-pages" title="Permanent link">&para;</a></h3>
+<p>A library caller that shows only some of the pages it crawls calls <code>crawl_web</code> instead of <code>cmd_web_crawl</code>. The caller decides what to show; the SDK numbers the pages and writes manifest rows only for the pages the caller says it shows:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">unique_sdk.cli.commands.web_search</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">CrawledPage</span><span class="p">,</span>
+    <span class="n">SearchFailure</span><span class="p">,</span>
+    <span class="n">ShownPages</span><span class="p">,</span>
+    <span class="n">crawl_web</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unique_sdk.cli.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_config</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unique_sdk.cli.state</span><span class="w"> </span><span class="kn">import</span> <span class="n">ShellState</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">show</span><span class="p">(</span><span class="n">pages</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">CrawledPage</span><span class="p">,</span> <span class="o">...</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ShownPages</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="n">kept</span> <span class="o">=</span> <span class="n">pages</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
+    <span class="n">text</span> <span class="o">=</span> <span class="s2">&quot;</span><span class="se">\n\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[websource</span><span class="si">{</span><span class="n">page</span><span class="o">.</span><span class="n">number</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="n">page</span><span class="o">.</span><span class="n">url</span><span class="si">}</span><span class="se">\n</span><span class="si">{</span><span class="n">page</span><span class="o">.</span><span class="n">content</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="n">page</span><span class="o">.</span><span class="n">error</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ShownPages</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="n">text</span><span class="p">,</span> <span class="n">urls</span><span class="o">=</span><span class="nb">frozenset</span><span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">url</span> <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">))</span>
+
+
+<span class="n">crawled</span> <span class="o">=</span> <span class="n">crawl_web</span><span class="p">(</span><span class="n">ShellState</span><span class="p">(</span><span class="n">load_config</span><span class="p">()),</span> <span class="n">urls</span><span class="p">,</span> <span class="n">show</span><span class="o">=</span><span class="n">show</span><span class="p">,</span> <span class="n">chat_id</span><span class="o">=</span><span class="n">chat_id</span><span class="p">)</span>
+<span class="k">match</span> <span class="n">crawled</span><span class="p">:</span>
+    <span class="k">case</span> <span class="n">SearchFailure</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">text</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;crawl failed:&quot;</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
+    <span class="k">case</span> <span class="n">text</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+</code></pre></div>
+<p><code>show</code> gets one <code>CrawledPage(url, number, title, content, error)</code> per crawled URL, the first result for it, in crawl order. <code>number</code> is the <code>N</code> of <code>[websourceN]</code>: the number the URL already has this turn, from a search or an earlier crawl, else the next free one; a URL crawled twice in one call has one number. A page whose fetch failed has <code>content=None</code> and the failure in <code>error</code>, by the rule in <a href="#crawl-errors-in-the-manifest">Crawl Errors in the Manifest</a>. <code>show</code> returns <code>ShownPages(value, urls)</code>: <code>crawl_web</code> returns <code>value</code>, and each page whose URL is in <code>urls</code> gets the manifest row <code>unique-cli web-search crawl</code> writes for it, a URL a search already recorded included. A page not shown gets no row. If its URL was recorded before, it keeps that number. If its number is new, the number is unrecorded: the next number is one above the highest recorded number, so it is given out again when it is above every recorded number, and otherwise stays a gap.</p>
+<p><code>show</code> runs under the manifest lock, after the crawl request and before the rows are written, so a concurrent search or crawl in the same turn numbers after the pages it shows. It must return without waiting on other work: every search and crawl of the turn waits for that lock, so it should not search or crawl itself, nor wait for a task that does. Its numbers hold only once <code>crawl_web</code> returns <code>value</code>: <code>show</code> builds the value and must not publish or store the numbers itself, since a failed write gives them out again.</p>
+<p>The other arguments are those of <code>unique-cli web-search crawl</code>: <code>parallel</code>, <code>crawler_config_raw</code> as a JSON string, <code>config_path</code> (with the same fallbacks), <code>chat_id</code>, <code>message_id</code>, and <code>refs_log_path</code> for the manifest. When the crawl cannot run, <code>crawl_web</code> returns <code>SearchFailure</code> with the text <code>unique-cli web-search crawl</code> prints (no URLs, <code>parallel</code> below 1, an invalid crawler or config file, a failed request, or an unsafe manifest path), does not call <code>show</code>, and writes no row. A manifest write that fails after <code>show</code> also returns <code>SearchFailure</code> with that text; the write is cut back to where it started. When even that fails, rows of that write may remain, and the text says the manifest may need repair. A lone surrogate in a page is passed to <code>show</code> and recorded as U+FFFD.</p>
 
 
 

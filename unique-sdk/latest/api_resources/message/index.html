@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0.dev18/api_resources/message/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0/api_resources/message/">
       
       
         <link rel="prev" href="../llm_models/">
@@ -2565,6 +2565,8 @@
 <ul>
 <li><code>chatId</code> (str, required) - Chat ID to retrieve messages from</li>
 <li><code>excludeGptRequest</code> (bool, optional) - When <code>True</code>, <code>gptRequest</code> is not loaded and is returned as <code>None</code> on every message. It holds each message's full prompt history and can be very large on long chats. Defaults to <code>False</code>; platforms without support ignore it.</li>
+<li><code>projection</code> (<code>"slim"</code>, optional) - When <code>"slim"</code>, each message carries only <code>id</code>, <code>chatId</code>, <code>role</code>, <code>text</code>, <code>segmentKind</code> and <code>createdAt</code>. References, debug info and computed fields are neither loaded nor returned. Platforms without support ignore it and return full messages.</li>
+<li><code>take</code> (int, optional) - Returns only the chat's newest <code>take</code> messages (1 to 1000), still oldest first. Platforms without support ignore it and return every message.</li>
 </ul>
 <p><strong>Returns:</strong></p>
 <p>Returns a <a href="#listobject"><code>ListObject</code></a> containing <a href="#message"><code>Message</code></a> objects.</p>
@@ -2574,6 +2576,15 @@
     <span class="n">company_id</span><span class="o">=</span><span class="n">company_id</span><span class="p">,</span>
     <span class="n">chatId</span><span class="o">=</span><span class="n">chat_id</span><span class="p">,</span>
     <span class="n">excludeGptRequest</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># The newest 100 messages, with only the fields a history check needs</span>
+<span class="n">recent</span> <span class="o">=</span> <span class="n">unique_sdk</span><span class="o">.</span><span class="n">Message</span><span class="o">.</span><span class="n">list</span><span class="p">(</span>
+    <span class="n">user_id</span><span class="o">=</span><span class="n">user_id</span><span class="p">,</span>
+    <span class="n">company_id</span><span class="o">=</span><span class="n">company_id</span><span class="p">,</span>
+    <span class="n">chatId</span><span class="o">=</span><span class="n">chat_id</span><span class="p">,</span>
+    <span class="n">projection</span><span class="o">=</span><span class="s2">&quot;slim&quot;</span><span class="p">,</span>
+    <span class="n">take</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 </details>

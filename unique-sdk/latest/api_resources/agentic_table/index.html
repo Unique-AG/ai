@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0.dev18/api_resources/agentic_table/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0/api_resources/agentic_table/">
       
       
         <link rel="prev" href="../">
@@ -964,6 +964,17 @@
     <span class="md-ellipsis">
       
         AgenticTableSheet
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#agentictableprocessingrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AgenticTableProcessingRow
       
     </span>
   </a>
@@ -2800,6 +2811,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#agentictableprocessingrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AgenticTableProcessingRow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#agentictablesheetstate" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3022,6 +3044,7 @@
 <details class="example">
 <summary><code>unique_sdk.AgenticTable.get_sheet_state</code> - Get sheet state</summary>
 <p>Get the current processing state of a sheet.</p>
+<p>This returns <code>state</code> only. A row rerun can leave <code>state</code> as <code>IDLE</code> while it runs, and only <code>processingRows</code> shows it; use <code>get_sheet_data(includeCells=False)</code> to read both.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>tableId</code> (str, required) - Table/sheet ID</li>
@@ -3538,8 +3561,20 @@
 <li><code>magicTableRowCount</code> (int, optional) - Total row count when requested with <code>includeRowCount=true</code></li>
 <li><code>magicTableCells</code> (List[AgenticTableCell], optional) - Cells when <code>includeCells=true</code></li>
 <li><code>magicTableSheetMetadata</code> (List[<a href="#magictablemetadataentry"><code>MagicTableMetadataEntry</code></a>], optional) - When <code>includeSheetMetadata=true</code></li>
+<li><code>processingRows</code> (List[<a href="#agentictableprocessingrow"><code>AgenticTableProcessingRow</code></a>], optional) - Rows that live row reruns are processing. A row rerun can leave <code>state</code> as <code>IDLE</code> while this list is not empty, so treat the sheet as busy while <code>state</code> is <code>PROCESSING</code> or this list is not empty. Omitted by older backends.</li>
 </ul>
 <p><strong>Returned by:</strong> <code>AgenticTable.get_sheet_data()</code></p>
+</details>
+<h4 id="agentictableprocessingrow">AgenticTableProcessingRow<a class="headerlink" href="#agentictableprocessingrow" title="Permanent link">&para;</a></h4>
+<details class="note">
+<summary>The <code>AgenticTableProcessingRow</code> object is a row a live row rerun is processing</summary>
+<p><strong>Fields:</strong></p>
+<ul>
+<li><code>rowOrder</code> (int) - The row's current row order</li>
+<li><code>runId</code> (str) - The run that holds the row</li>
+<li><code>action</code> (str) - The worker action that claimed the row, e.g. <code>RerunRow</code></li>
+</ul>
+<p><strong>Returned by:</strong> <code>processingRows</code> on <a href="#agentictablesheet"><code>AgenticTableSheet</code></a></p>
 </details>
 <h4 id="agentictablesheetstate">AgenticTableSheetState<a class="headerlink" href="#agentictablesheetstate" title="Permanent link">&para;</a></h4>
 <details class="note">
@@ -3547,7 +3582,7 @@
 <p><strong>Values:</strong></p>
 <ul>
 <li><code>PROCESSING</code> - Sheet is currently being processed</li>
-<li><code>IDLE</code> - Sheet is idle/ready</li>
+<li><code>IDLE</code> - No whole-sheet run is going. A row rerun can still be running: check <code>processingRows</code> on <a href="#agentictablesheet"><code>AgenticTableSheet</code></a></li>
 <li><code>STOPPED_BY_USER</code> - Processing stopped by user</li>
 </ul>
 <p><strong>Returned by:</strong> <code>AgenticTable.get_sheet_state()</code></p>

@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-toolkit/2026.50.0.dev9/modules/agentic_table/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-toolkit/2026.50.0/modules/agentic_table/">
       
       
         <link rel="prev" href="../data_extraction/">
@@ -5025,7 +5025,26 @@
 <span class="normal">1195</span>
 <span class="normal">1196</span>
 <span class="normal">1197</span>
-<span class="normal">1198</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">AgenticTableService</span><span class="p">:</span>
+<span class="normal">1198</span>
+<span class="normal">1199</span>
+<span class="normal">1200</span>
+<span class="normal">1201</span>
+<span class="normal">1202</span>
+<span class="normal">1203</span>
+<span class="normal">1204</span>
+<span class="normal">1205</span>
+<span class="normal">1206</span>
+<span class="normal">1207</span>
+<span class="normal">1208</span>
+<span class="normal">1209</span>
+<span class="normal">1210</span>
+<span class="normal">1211</span>
+<span class="normal">1212</span>
+<span class="normal">1213</span>
+<span class="normal">1214</span>
+<span class="normal">1215</span>
+<span class="normal">1216</span>
+<span class="normal">1217</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">AgenticTableService</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Provides methods to interact with the Agentic Table.</span>
 
@@ -5683,7 +5702,7 @@
 <span class="sd">        is delta-based and will not re-answer a row that already exists.</span>
 
 <span class="sd">        Asynchronous, like the whole-sheet run: this triggers it and returns.</span>
-<span class="sd">        Follow with ``wait_for_run`` to block until the sheet leaves PROCESSING.</span>
+<span class="sd">        Follow with ``wait_for_run(row_order=row_order)`` to block until it finishes.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            row_order: Row position in the sheet&#39;s own numbering, where row 0 is</span>
@@ -5940,46 +5959,50 @@
         <span class="n">start_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span><span class="p">,</span>
         <span class="n">completion_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span><span class="p">,</span>
         <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span><span class="p">,</span>
+        <span class="n">row_order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AgenticTableSheetState</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Wait for an agent run to start and complete, by polling the sheet state.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Wait for an agent run to start and complete, by polling the sheet.</span>
+
+<span class="sd">        Busy means state PROCESSING or a non-empty ``processingRows`` (a row</span>
+<span class="sd">        rerun leaves the state IDLE). With ``row_order``, only that row in</span>
+<span class="sd">        ``processingRows`` counts, so other callers&#39; row reruns are ignored.</span>
 
 <span class="sd">        Two-phase poll:</span>
-<span class="sd">        1. Wait until the sheet enters PROCESSING (the agent picked up the trigger).</span>
+<span class="sd">        1. Wait until the sheet is busy (the agent picked up the trigger).</span>
 <span class="sd">           Terminal state left over from an earlier run is not treated as a new</span>
-<span class="sd">           run. If PROCESSING is never observed within ``start_timeout``, raise</span>
+<span class="sd">           run. If the sheet is never busy within ``start_timeout``, raise</span>
 <span class="sd">           ``AgenticTableRunNotStartedError`` — most likely the trigger did not</span>
 <span class="sd">           start a run (e.g. no new questions were imported).</span>
-<span class="sd">        2. Wait until the sheet returns to IDLE or STOPPED_BY_USER (the run</span>
-<span class="sd">           finished), up to ``completion_timeout``.</span>
+<span class="sd">        2. Wait until the sheet is no longer busy, up to ``completion_timeout``.</span>
 
-<span class="sd">        Because the API exposes only the current state, a complete</span>
-<span class="sd">        PROCESSING-to-IDLE transition between two polls cannot be observed.</span>
-<span class="sd">        Keep ``poll_interval`` shorter than the expected minimum run duration.</span>
+<span class="sd">        Because the API exposes only the current state, a run that starts and</span>
+<span class="sd">        finishes between two polls cannot be observed. Keep ``poll_interval``</span>
+<span class="sd">        shorter than the expected minimum run duration. Without ``row_order``</span>
+<span class="sd">        the check is sheet-wide, so it also reacts to other callers&#39; runs.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            start_timeout: Max seconds to wait for the run to start (phase 1).</span>
 <span class="sd">            completion_timeout: Max seconds to wait for the run to finish (phase 2).</span>
-<span class="sd">            poll_interval: Seconds between state polls.</span>
+<span class="sd">            poll_interval: Seconds between polls.</span>
+<span class="sd">            row_order: The row a ``rerun_row`` call reran; pass it to wait for</span>
+<span class="sd">                that row only.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            AgenticTableSheetState: The terminal state (IDLE or STOPPED_BY_USER).</span>
+<span class="sd">            AgenticTableSheetState: The sheet state once it is no longer busy</span>
+<span class="sd">            (IDLE or STOPPED_BY_USER).</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            AgenticTableRunNotStartedError: The sheet never entered PROCESSING in phase 1.</span>
+<span class="sd">            AgenticTableRunNotStartedError: The sheet never became busy in phase 1.</span>
 <span class="sd">            AgenticTableRunTimeoutError: The run did not finish within ``completion_timeout``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">deadline</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">+</span> <span class="n">start_timeout</span>
         <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
-            <span class="n">state</span> <span class="o">=</span> <span class="k">await</span> <span class="n">AgenticTable</span><span class="o">.</span><span class="n">get_sheet_state</span><span class="p">(</span>
-                <span class="n">user_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_user_id</span><span class="p">,</span>
-                <span class="n">company_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_company_id</span><span class="p">,</span>
-                <span class="n">tableId</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span>
-            <span class="p">)</span>
-            <span class="k">if</span> <span class="n">state</span> <span class="o">==</span> <span class="n">AgenticTableSheetState</span><span class="o">.</span><span class="n">PROCESSING</span><span class="p">:</span>
+            <span class="n">state</span><span class="p">,</span> <span class="n">busy</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_run_status</span><span class="p">(</span><span class="n">row_order</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">busy</span><span class="p">:</span>
                 <span class="k">break</span>
             <span class="k">if</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">deadline</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">AgenticTableRunNotStartedError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> never entered PROCESSING within </span><span class="si">{</span><span class="n">start_timeout</span><span class="si">}</span><span class="s2">s. &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> never started a run within </span><span class="si">{</span><span class="n">start_timeout</span><span class="si">}</span><span class="s2">s. &quot;</span>
                     <span class="s2">&quot;Did the trigger start a run (e.g. were new questions imported)?&quot;</span>
                 <span class="p">)</span>
             <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">poll_interval</span><span class="p">)</span>
@@ -5987,20 +6010,35 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Sheet </span><span class="si">%s</span><span class="s2"> run started (state=</span><span class="si">%s</span><span class="s2">)&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span> <span class="n">state</span><span class="p">)</span>
 
         <span class="n">deadline</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">+</span> <span class="n">completion_timeout</span>
-        <span class="k">while</span> <span class="n">state</span> <span class="o">==</span> <span class="n">AgenticTableSheetState</span><span class="o">.</span><span class="n">PROCESSING</span><span class="p">:</span>
+        <span class="k">while</span> <span class="n">busy</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">deadline</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">AgenticTableRunTimeoutError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> still PROCESSING after </span><span class="si">{</span><span class="n">completion_timeout</span><span class="si">}</span><span class="s2">s.&quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> still busy after </span><span class="si">{</span><span class="n">completion_timeout</span><span class="si">}</span><span class="s2">s.&quot;</span>
                 <span class="p">)</span>
             <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">poll_interval</span><span class="p">)</span>
-            <span class="n">state</span> <span class="o">=</span> <span class="k">await</span> <span class="n">AgenticTable</span><span class="o">.</span><span class="n">get_sheet_state</span><span class="p">(</span>
-                <span class="n">user_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_user_id</span><span class="p">,</span>
-                <span class="n">company_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_company_id</span><span class="p">,</span>
-                <span class="n">tableId</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span>
-            <span class="p">)</span>
+            <span class="n">state</span><span class="p">,</span> <span class="n">busy</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_run_status</span><span class="p">(</span><span class="n">row_order</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Sheet </span><span class="si">%s</span><span class="s2"> run finished (state=</span><span class="si">%s</span><span class="s2">)&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span> <span class="n">state</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">state</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_read_run_status</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">row_order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">AgenticTableSheetState</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+        <span class="n">sheet</span> <span class="o">=</span> <span class="k">await</span> <span class="n">AgenticTable</span><span class="o">.</span><span class="n">get_sheet_data</span><span class="p">(</span>
+            <span class="n">user_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_user_id</span><span class="p">,</span>
+            <span class="n">company_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_company_id</span><span class="p">,</span>
+            <span class="n">tableId</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span>
+            <span class="n">includeCells</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">state</span> <span class="o">=</span> <span class="n">sheet</span><span class="p">[</span><span class="s2">&quot;state&quot;</span><span class="p">]</span>
+        <span class="n">processing_rows</span> <span class="o">=</span> <span class="n">sheet</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;processingRows&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+        <span class="n">rows_busy</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="nb">bool</span><span class="p">(</span><span class="n">processing_rows</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">row_order</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="nb">any</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">&quot;rowOrder&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">row_order</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">processing_rows</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">busy</span> <span class="o">=</span> <span class="n">state</span> <span class="o">==</span> <span class="n">AgenticTableSheetState</span><span class="o">.</span><span class="n">PROCESSING</span> <span class="ow">or</span> <span class="n">rows_busy</span>
+        <span class="k">return</span> <span class="n">state</span><span class="p">,</span> <span class="n">busy</span>
 
     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wait_for_artifacts</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
@@ -8208,7 +8246,7 @@ sheet is PROCESSING.</p>
 <p>The only way to re-answer part of a sheet: <code>import_questions_and_sources</code>
 is delta-based and will not re-answer a row that already exists.</p>
 <p>Asynchronous, like the whole-sheet run: this triggers it and returns.
-Follow with <code>wait_for_run</code> to block until the sheet leaves PROCESSING.</p>
+Follow with <code>wait_for_run(row_order=row_order)</code> to block until it finishes.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8302,7 +8340,7 @@ locked or final row and a sheet that is already PROCESSING.</p>
 <span class="sd">    is delta-based and will not re-answer a row that already exists.</span>
 
 <span class="sd">    Asynchronous, like the whole-sheet run: this triggers it and returns.</span>
-<span class="sd">    Follow with ``wait_for_run`` to block until the sheet leaves PROCESSING.</span>
+<span class="sd">    Follow with ``wait_for_run(row_order=row_order)`` to block until it finishes.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        row_order: Row position in the sheet&#39;s own numbering, where row 0 is</span>
@@ -10172,26 +10210,7 @@ keep the wait from mistaking leftovers for the new export:</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>unique_toolkit/unique_toolkit/agentic_table/service.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1101</span>
-<span class="normal">1102</span>
-<span class="normal">1103</span>
-<span class="normal">1104</span>
-<span class="normal">1105</span>
-<span class="normal">1106</span>
-<span class="normal">1107</span>
-<span class="normal">1108</span>
-<span class="normal">1109</span>
-<span class="normal">1110</span>
-<span class="normal">1111</span>
-<span class="normal">1112</span>
-<span class="normal">1113</span>
-<span class="normal">1114</span>
-<span class="normal">1115</span>
-<span class="normal">1116</span>
-<span class="normal">1117</span>
-<span class="normal">1118</span>
-<span class="normal">1119</span>
-<span class="normal">1120</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1120</span>
 <span class="normal">1121</span>
 <span class="normal">1122</span>
 <span class="normal">1123</span>
@@ -10269,7 +10288,26 @@ keep the wait from mistaking leftovers for the new export:</p>
 <span class="normal">1195</span>
 <span class="normal">1196</span>
 <span class="normal">1197</span>
-<span class="normal">1198</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wait_for_artifacts</span><span class="p">(</span>
+<span class="normal">1198</span>
+<span class="normal">1199</span>
+<span class="normal">1200</span>
+<span class="normal">1201</span>
+<span class="normal">1202</span>
+<span class="normal">1203</span>
+<span class="normal">1204</span>
+<span class="normal">1205</span>
+<span class="normal">1206</span>
+<span class="normal">1207</span>
+<span class="normal">1208</span>
+<span class="normal">1209</span>
+<span class="normal">1210</span>
+<span class="normal">1211</span>
+<span class="normal">1212</span>
+<span class="normal">1213</span>
+<span class="normal">1214</span>
+<span class="normal">1215</span>
+<span class="normal">1216</span>
+<span class="normal">1217</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wait_for_artifacts</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">artifact_types</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">MagicTableArtifactType</span><span class="p">],</span>
     <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">600.0</span><span class="p">,</span>
@@ -10377,7 +10415,7 @@ keep the wait from mistaking leftovers for the new export:</p>
 
 
 <h3 id="unique_toolkit.agentic_table.service.AgenticTableService.wait_for_run" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">wait_for_run</span><span class="p">(</span><span class="n">start_timeout</span><span class="o">=</span><span class="mf">120.0</span><span class="p">,</span> <span class="n">completion_timeout</span><span class="o">=</span><span class="mf">3600.0</span><span class="p">,</span> <span class="n">poll_interval</span><span class="o">=</span><span class="mf">5.0</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">wait_for_run</span><span class="p">(</span><span class="n">start_timeout</span><span class="o">=</span><span class="mf">120.0</span><span class="p">,</span> <span class="n">completion_timeout</span><span class="o">=</span><span class="mf">3600.0</span><span class="p">,</span> <span class="n">poll_interval</span><span class="o">=</span><span class="mf">5.0</span><span class="p">,</span> <span class="n">row_order</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -10388,18 +10426,21 @@ keep the wait from mistaking leftovers for the new export:</p>
 
     <div class="doc doc-contents ">
 
-        <p>Wait for an agent run to start and complete, by polling the sheet state.</p>
+        <p>Wait for an agent run to start and complete, by polling the sheet.</p>
+<p>Busy means state PROCESSING or a non-empty <code>processingRows</code> (a row
+rerun leaves the state IDLE). With <code>row_order</code>, only that row in
+<code>processingRows</code> counts, so other callers' row reruns are ignored.</p>
 <p>Two-phase poll:
-1. Wait until the sheet enters PROCESSING (the agent picked up the trigger).
+1. Wait until the sheet is busy (the agent picked up the trigger).
    Terminal state left over from an earlier run is not treated as a new
-   run. If PROCESSING is never observed within <code>start_timeout</code>, raise
+   run. If the sheet is never busy within <code>start_timeout</code>, raise
    <code>AgenticTableRunNotStartedError</code> — most likely the trigger did not
    start a run (e.g. no new questions were imported).
-2. Wait until the sheet returns to IDLE or STOPPED_BY_USER (the run
-   finished), up to <code>completion_timeout</code>.</p>
-<p>Because the API exposes only the current state, a complete
-PROCESSING-to-IDLE transition between two polls cannot be observed.
-Keep <code>poll_interval</code> shorter than the expected minimum run duration.</p>
+2. Wait until the sheet is no longer busy, up to <code>completion_timeout</code>.</p>
+<p>Because the API exposes only the current state, a run that starts and
+finishes between two polls cannot be observed. Keep <code>poll_interval</code>
+shorter than the expected minimum run duration. Without <code>row_order</code>
+the check is sheet-wide, so it also reacts to other callers' runs.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -10454,11 +10495,28 @@ Keep <code>poll_interval</code> shorter than the expected minimum run duration.<
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Seconds between state polls.</p>
+                <p>Seconds between polls.</p>
               </div>
             </td>
             <td>
                   <code>5.0</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>row_order</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The row a <code>rerun_row</code> call reran; pass it to wait for
+that row only.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
             </td>
           </tr>
       </tbody>
@@ -10480,7 +10538,17 @@ Keep <code>poll_interval</code> shorter than the expected minimum run duration.<
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The terminal state (IDLE or STOPPED_BY_USER).</p>
+                <p>The sheet state once it is no longer busy</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+<td></td>            <td>
+                  <code><span title="unique_sdk.AgenticTableSheetState">AgenticTableSheetState</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>(IDLE or STOPPED_BY_USER).</p>
               </div>
             </td>
           </tr>
@@ -10503,7 +10571,7 @@ Keep <code>poll_interval</code> shorter than the expected minimum run duration.<
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The sheet never entered PROCESSING in phase 1.</p>
+                <p>The sheet never became busy in phase 1.</p>
               </div>
             </td>
           </tr>
@@ -10593,46 +10661,50 @@ Keep <code>poll_interval</code> shorter than the expected minimum run duration.<
     <span class="n">start_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span><span class="p">,</span>
     <span class="n">completion_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span><span class="p">,</span>
     <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span><span class="p">,</span>
+    <span class="n">row_order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AgenticTableSheetState</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Wait for an agent run to start and complete, by polling the sheet state.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Wait for an agent run to start and complete, by polling the sheet.</span>
+
+<span class="sd">    Busy means state PROCESSING or a non-empty ``processingRows`` (a row</span>
+<span class="sd">    rerun leaves the state IDLE). With ``row_order``, only that row in</span>
+<span class="sd">    ``processingRows`` counts, so other callers&#39; row reruns are ignored.</span>
 
 <span class="sd">    Two-phase poll:</span>
-<span class="sd">    1. Wait until the sheet enters PROCESSING (the agent picked up the trigger).</span>
+<span class="sd">    1. Wait until the sheet is busy (the agent picked up the trigger).</span>
 <span class="sd">       Terminal state left over from an earlier run is not treated as a new</span>
-<span class="sd">       run. If PROCESSING is never observed within ``start_timeout``, raise</span>
+<span class="sd">       run. If the sheet is never busy within ``start_timeout``, raise</span>
 <span class="sd">       ``AgenticTableRunNotStartedError`` — most likely the trigger did not</span>
 <span class="sd">       start a run (e.g. no new questions were imported).</span>
-<span class="sd">    2. Wait until the sheet returns to IDLE or STOPPED_BY_USER (the run</span>
-<span class="sd">       finished), up to ``completion_timeout``.</span>
+<span class="sd">    2. Wait until the sheet is no longer busy, up to ``completion_timeout``.</span>
 
-<span class="sd">    Because the API exposes only the current state, a complete</span>
-<span class="sd">    PROCESSING-to-IDLE transition between two polls cannot be observed.</span>
-<span class="sd">    Keep ``poll_interval`` shorter than the expected minimum run duration.</span>
+<span class="sd">    Because the API exposes only the current state, a run that starts and</span>
+<span class="sd">    finishes between two polls cannot be observed. Keep ``poll_interval``</span>
+<span class="sd">    shorter than the expected minimum run duration. Without ``row_order``</span>
+<span class="sd">    the check is sheet-wide, so it also reacts to other callers&#39; runs.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        start_timeout: Max seconds to wait for the run to start (phase 1).</span>
 <span class="sd">        completion_timeout: Max seconds to wait for the run to finish (phase 2).</span>
-<span class="sd">        poll_interval: Seconds between state polls.</span>
+<span class="sd">        poll_interval: Seconds between polls.</span>
+<span class="sd">        row_order: The row a ``rerun_row`` call reran; pass it to wait for</span>
+<span class="sd">            that row only.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        AgenticTableSheetState: The terminal state (IDLE or STOPPED_BY_USER).</span>
+<span class="sd">        AgenticTableSheetState: The sheet state once it is no longer busy</span>
+<span class="sd">        (IDLE or STOPPED_BY_USER).</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        AgenticTableRunNotStartedError: The sheet never entered PROCESSING in phase 1.</span>
+<span class="sd">        AgenticTableRunNotStartedError: The sheet never became busy in phase 1.</span>
 <span class="sd">        AgenticTableRunTimeoutError: The run did not finish within ``completion_timeout``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">deadline</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">+</span> <span class="n">start_timeout</span>
     <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
-        <span class="n">state</span> <span class="o">=</span> <span class="k">await</span> <span class="n">AgenticTable</span><span class="o">.</span><span class="n">get_sheet_state</span><span class="p">(</span>
-            <span class="n">user_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_user_id</span><span class="p">,</span>
-            <span class="n">company_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_company_id</span><span class="p">,</span>
-            <span class="n">tableId</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span>
-        <span class="p">)</span>
-        <span class="k">if</span> <span class="n">state</span> <span class="o">==</span> <span class="n">AgenticTableSheetState</span><span class="o">.</span><span class="n">PROCESSING</span><span class="p">:</span>
+        <span class="n">state</span><span class="p">,</span> <span class="n">busy</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_run_status</span><span class="p">(</span><span class="n">row_order</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">busy</span><span class="p">:</span>
             <span class="k">break</span>
         <span class="k">if</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">deadline</span><span class="p">:</span>
             <span class="k">raise</span> <span class="n">AgenticTableRunNotStartedError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> never entered PROCESSING within </span><span class="si">{</span><span class="n">start_timeout</span><span class="si">}</span><span class="s2">s. &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> never started a run within </span><span class="si">{</span><span class="n">start_timeout</span><span class="si">}</span><span class="s2">s. &quot;</span>
                 <span class="s2">&quot;Did the trigger start a run (e.g. were new questions imported)?&quot;</span>
             <span class="p">)</span>
         <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">poll_interval</span><span class="p">)</span>
@@ -10640,17 +10712,13 @@ Keep <code>poll_interval</code> shorter than the expected minimum run duration.<
     <span class="bp">self</span><span class="o">.</span><span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Sheet </span><span class="si">%s</span><span class="s2"> run started (state=</span><span class="si">%s</span><span class="s2">)&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span> <span class="n">state</span><span class="p">)</span>
 
     <span class="n">deadline</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">+</span> <span class="n">completion_timeout</span>
-    <span class="k">while</span> <span class="n">state</span> <span class="o">==</span> <span class="n">AgenticTableSheetState</span><span class="o">.</span><span class="n">PROCESSING</span><span class="p">:</span>
+    <span class="k">while</span> <span class="n">busy</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">deadline</span><span class="p">:</span>
             <span class="k">raise</span> <span class="n">AgenticTableRunTimeoutError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> still PROCESSING after </span><span class="si">{</span><span class="n">completion_timeout</span><span class="si">}</span><span class="s2">s.&quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;Sheet </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="si">}</span><span class="s2"> still busy after </span><span class="si">{</span><span class="n">completion_timeout</span><span class="si">}</span><span class="s2">s.&quot;</span>
             <span class="p">)</span>
         <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">poll_interval</span><span class="p">)</span>
-        <span class="n">state</span> <span class="o">=</span> <span class="k">await</span> <span class="n">AgenticTable</span><span class="o">.</span><span class="n">get_sheet_state</span><span class="p">(</span>
-            <span class="n">user_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_user_id</span><span class="p">,</span>
-            <span class="n">company_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_company_id</span><span class="p">,</span>
-            <span class="n">tableId</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="n">state</span><span class="p">,</span> <span class="n">busy</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_run_status</span><span class="p">(</span><span class="n">row_order</span><span class="p">)</span>
 
     <span class="bp">self</span><span class="o">.</span><span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Sheet </span><span class="si">%s</span><span class="s2"> run finished (state=</span><span class="si">%s</span><span class="s2">)&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">table_id</span><span class="p">,</span> <span class="n">state</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">state</span>
@@ -81525,16 +81593,7 @@ See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for 
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>unique_toolkit/unique_toolkit/agentic_table/schemas.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">488</span>
-<span class="normal">489</span>
-<span class="normal">490</span>
-<span class="normal">491</span>
-<span class="normal">492</span>
-<span class="normal">493</span>
-<span class="normal">494</span>
-<span class="normal">495</span>
-<span class="normal">496</span>
-<span class="normal">497</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">497</span>
 <span class="normal">498</span>
 <span class="normal">499</span>
 <span class="normal">500</span>
@@ -81556,7 +81615,25 @@ See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for 
 <span class="normal">516</span>
 <span class="normal">517</span>
 <span class="normal">518</span>
-<span class="normal">519</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">MagicTableSheet</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<span class="normal">519</span>
+<span class="normal">520</span>
+<span class="normal">521</span>
+<span class="normal">522</span>
+<span class="normal">523</span>
+<span class="normal">524</span>
+<span class="normal">525</span>
+<span class="normal">526</span>
+<span class="normal">527</span>
+<span class="normal">528</span>
+<span class="normal">529</span>
+<span class="normal">530</span>
+<span class="normal">531</span>
+<span class="normal">532</span>
+<span class="normal">533</span>
+<span class="normal">534</span>
+<span class="normal">535</span>
+<span class="normal">536</span>
+<span class="normal">537</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">MagicTableSheet</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
     <span class="n">model_config</span> <span class="o">=</span> <span class="n">get_configuration_dict</span><span class="p">()</span>
     <span class="n">sheet_id</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
@@ -81587,6 +81664,15 @@ See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for 
     <span class="p">)</span>
     <span class="n">magic_table_sheet_metadata</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RowMetadataEntry</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">&quot;The metadata for the sheet&quot;</span>
+    <span class="p">)</span>
+    <span class="n">processing_rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">MagicTableProcessingRow</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="p">(</span>
+            <span class="s2">&quot;Rows that live row reruns are processing. A row rerun leaves &quot;</span>
+            <span class="s2">&quot;`state` IDLE, so the sheet is busy while `state` is PROCESSING &quot;</span>
+            <span class="s2">&quot;or this list is not empty. Empty when an older backend omits &quot;</span>
+            <span class="s2">&quot;the field.&quot;</span>
+        <span class="p">),</span>
     <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
               </details>
