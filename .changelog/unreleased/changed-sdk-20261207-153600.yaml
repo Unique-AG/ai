@@ -1,0 +1,11 @@
+component: SDK
+kind: Changed
+body: >-
+  `unique-cli` opens a folder for `ls` and `cd` when a space selects it together
+  with single files. This applies when `.unique-search.json` marks the filter as
+  the space's own scope with `spaceScoped`. A scope that a message brings keeps
+  its folder rules.
+time: 2026-12-07T15:36:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-30950

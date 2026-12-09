@@ -115,6 +115,11 @@ def _load_workspace_metadata_filter(data: dict[str, Any]) -> dict[str, Any] | No
     )
 
 
+def _load_space_scoped(data: dict[str, Any]) -> bool:
+    """True only for a boolean ``spaceScoped: true``; a missing key counts as message scope."""
+    return data.get("spaceScoped") is True
+
+
 def _load_chat_file_content_ids() -> set[str]:
     """Content IDs of files attached to this chat, from ``.unique/chat-files.json``.
 
@@ -169,6 +174,8 @@ class ShellState:
         # call (the property getter never sees an unset attribute).
         self._workspace_metadata_filter: dict[str, Any] | None = None
         self._metadata_filter: MetadataFilter | None = None
+        # Read before the filter is assigned: the setter hands it to the evaluator.
+        self.workspace_space_scoped: bool = _load_space_scoped(_search_config)
         self.workspace_metadata_filter = _load_workspace_metadata_filter(_search_config)
         # The documents the current message selects for ``unique-cli
         # uploaded-search``. Loaded from ``.unique-uploaded.json`` (written by
@@ -223,6 +230,7 @@ class ShellState:
                 value,
                 resolve_scope_path=self._resolve_scope_path,
                 resolve_content_owner_path=self._resolve_content_owner_path,
+                space_scoped=self.workspace_space_scoped,
             )
             if value
             else None
@@ -457,9 +465,7 @@ class ShellState:
     def navigable_folder_ids(self) -> list[str]:
         """Folder scope ids the per-message filter grants for navigation.
 
-        Narrower than ``metadata_filter_scope()``: excludes folders that are
-        only reachable as an ``or`` alternative to a ``contentId`` allowlist,
-        which are not standalone-browsable. Empty when no filter is set.
+        See ``MetadataFilter.navigable_folder_ids``. Empty when no filter is set.
         """
         if self._metadata_filter is None:
             return []
@@ -475,6 +481,12 @@ class ShellState:
         if self._metadata_filter is None:
             return True
         return self._metadata_filter.allows_folder_scope(scope_id)
+
+    def folder_change_allowed_by_metadata_filter(self, scope_id: str) -> bool:
+        """True if *scope_id* may be deleted or renamed under the filter; True without one."""
+        if self._metadata_filter is None:
+            return True
+        return self._metadata_filter.allows_folder_change(scope_id)
 
     def folder_navigable(self, scope_id: str) -> bool:
         """True if ``ls``/``cd`` may open *scope_id* under the active scope.
@@ -497,6 +509,15 @@ class ShellState:
         if self._metadata_filter is None:
             return True
         return self._metadata_filter.allows_folder_path(folder_path)
+
+    def file_paths_restricted_to_navigable_folders(self) -> bool:
+        """See ``MetadataFilter.restricts_file_paths_to_navigable_folders``.
+
+        False without a filter.
+        """
+        if self._metadata_filter is None:
+            return False
+        return self._metadata_filter.restricts_file_paths_to_navigable_folders()
 
     def metadata_filter_scope(self) -> tuple[list[str], list[str]]:
         """Return ``(folder_paths, content_ids)`` referenced by the filter.
