@@ -625,8 +625,16 @@ class TestSpaceScopedNavigation:
                 False,
             ),
             ({"and": [_folder("scope_a"), _content_in("cont_x")]}, True),
+            (
+                {"or": [_folder("scope_a"), _content_not_in("cont_x")]},
+                False,
+            ),
         ],
-        ids=["file-bound-to-a-closed-folder", "file-bound-to-an-open-folder"],
+        ids=[
+            "file-bound-to-a-closed-folder",
+            "file-bound-to-an-open-folder",
+            "unnamed-file-outside-the-open-folder",
+        ],
     )
     def test_file_bound_to_a_folder_follows_whether_that_folder_is_open(
         self, tree: dict[str, Any], restricted: bool

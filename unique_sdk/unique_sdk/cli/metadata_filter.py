@@ -35,6 +35,9 @@ _SCOPE_ID_RE = re.compile(r"scope_[a-z0-9_]+", re.IGNORECASE)
 _NEGATED_OPERATORS = frozenset({"notequals", "notin", "notcontains", "notoverlaps"})
 
 ScopePathResolver = Callable[[str], "str | None"]
+
+# Stands for any file the filter does not name; no real content id can equal it.
+_UNNAMED_CONTENT_ID = "cont_\x00unnamed"
 ContentOwnerPathResolver = Callable[[str], "str | None"]
 
 
@@ -534,8 +537,8 @@ class MetadataFilter:
     def restricts_file_paths_to_navigable_folders(self) -> bool:
         """True if a file addressed by path must lie in a navigable folder.
 
-        With ``space_scoped``, False when a named file may live outside them;
-        the per-document check then decides.
+        With ``space_scoped``, False when a file, named or not, may live outside
+        them; the per-document check then decides.
         """
         if not self.navigable_folder_ids():
             return False
@@ -547,7 +550,7 @@ class MetadataFilter:
             _content_may_live_outside(
                 self._tree, content_id, navigable_paths, self._resolve_scope_path
             )
-            for content_id in content_ids
+            for content_id in [*content_ids, _UNNAMED_CONTENT_ID]
         )
 
     def _navigable_folder_paths(self) -> list[str]:
