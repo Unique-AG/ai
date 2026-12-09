@@ -218,6 +218,14 @@ class MagicTableArtifactList(TypedDict):
     data: list[MagicTableArtifact]
 
 
+class AgenticTableProcessingRow(TypedDict):
+    """A row a live row rerun is processing (`processingRows` on GET sheet)."""
+
+    rowOrder: int
+    runId: str
+    action: str
+
+
 class _AgenticTableSheetRequired(TypedDict):
     sheetId: str
     name: str
@@ -233,6 +241,7 @@ class AgenticTableSheet(_AgenticTableSheetRequired, total=False):
     magicTableCells: list[AgenticTableCell]
     magicTableSheetMetadata: list[MagicTableMetadataEntry]
     userAbortedAt: str | None
+    processingRows: list[AgenticTableProcessingRow]
 
 
 class AgenticTable(APIResource["AgenticTable"]):
