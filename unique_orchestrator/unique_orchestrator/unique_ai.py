@@ -74,8 +74,10 @@ from unique_orchestrator.config import UniqueAIConfig
 from unique_orchestrator.project_memory import render_project_memory
 from unique_orchestrator.settings import env_settings
 from unique_orchestrator.user_space_instructions import (
+    ensure_precedence_line,
     insert_after_system_prompt,
     project_instructions_message,
+    system_prompt_for_token_budget,
     with_precedence_line,
 )
 from unique_orchestrator.utils import resolve_other_options
@@ -781,11 +783,17 @@ class UniqueAI:
         original_user_message = self._event.payload.user_message.text
         rendered_user_message_string = await self._render_user_prompt()
         rendered_system_message_string = await self._render_system_prompt()
+        instructions_message = project_instructions_message(
+            self._config.space.user_space_instructions or "",
+            self._config.space.user_space_type,
+        )
 
         messages = await self._history_manager.get_history_for_model_call(
             original_user_message,
             rendered_user_message_string,
-            rendered_system_message_string,
+            system_prompt_for_token_budget(
+                rendered_system_message_string, instructions_message
+            ),
             self._postprocessor_manager.remove_from_text,
         )
 
@@ -804,10 +812,8 @@ class UniqueAI:
         messages = inject_tool_reminders_into_user_message(messages, tool_reminders)
         return insert_after_system_prompt(
             messages,
-            project_instructions_message(
-                self._config.space.user_space_instructions or "",
-                self._config.space.user_space_type,
-            ),
+            system_prompt=rendered_system_message_string,
+            message=instructions_message,
         )
 
     async def _render_user_prompt(self) -> str:
@@ -926,7 +932,9 @@ class UniqueAI:
             )
             if project_memory_block:
                 system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
-        return system_message
+        return ensure_precedence_line(
+            system_message, self._config.space.user_space_instructions or ""
+        )
 
     def _finalize_loop_timing(self, loop_start: float) -> None:
         self._current_loop_timing["total_loop_time"] = round(

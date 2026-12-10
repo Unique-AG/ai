@@ -1,7 +1,4 @@
-"""End-user instructions (a project's or a customized space's) reach the model
-as their own user message after the system prompt, never inside it. The
-message sits at a fixed position and is rebuilt identically every turn, so
-prompt caching keeps working."""
+"""Project and customized-space instructions reach the model as a user message after the system prompt."""
 
 from __future__ import annotations
 
@@ -143,6 +140,17 @@ class TestSystemPrompt:
         )
 
     @pytest.mark.asyncio
+    async def test_a_template_without_custom_instructions_still_gets_the_line_once(
+        self, unique_ai: "UniqueAI"
+    ) -> None:
+        unique_ai._config.agent.prompt_config.system_prompt_template = "# Bank rules"
+
+        prompt = await unique_ai._render_system_prompt()
+
+        assert prompt == f"# Bank rules\n\n{PRECEDENCE_LINE}"
+        assert prompt.count(PRECEDENCE_LINE) == 1
+
+    @pytest.mark.asyncio
     async def test_without_end_user_instructions_the_prompt_is_unchanged(
         self, unique_ai: "UniqueAI"
     ) -> None:
@@ -204,6 +212,28 @@ class TestMessages:
         )
         assert _text(messages[2]) == "earlier question"
         assert _text(messages[-1]) == "Summarise the report."
+
+    @pytest.mark.asyncio
+    async def test_the_token_reducer_counts_the_instructions_with_the_system_prompt(
+        self, unique_ai: "UniqueAI"
+    ) -> None:
+        _with_history(unique_ai)
+        counted: list[str] = []
+        reduce = unique_ai._history_manager.get_history_for_model_call
+
+        async def recording(
+            original: str, user: str, system: str, remove: object
+        ) -> LanguageModelMessages:
+            counted.append(system)
+            return await reduce(original, user, system, remove)
+
+        unique_ai._history_manager.get_history_for_model_call = recording  # type: ignore[method-assign]
+
+        messages = (await unique_ai._compose_message_plan_execution()).root
+
+        assert PROJECT in counted[0]
+        assert PROJECT not in _text(messages[0])
+        assert _text(messages[0]) == f"{ADMIN}\n\n{PRECEDENCE_LINE}"
 
     @pytest.mark.asyncio
     async def test_without_end_user_instructions_no_message_is_added(
