@@ -1,6 +1,6 @@
 component: Toolkit
 kind: Added
-body: The language model registry includes DeepSeek V4.1 Flash (1017), `litellm:deepseek-v4-1-flash-1017`, Together's 2026-10-17 update of DeepSeek V4.1 Flash, next to `litellm:deepseek-v4-1-flash`.
+body: The language model registry includes DeepSeek V4.1 Flash (1017), `litellm:deepseek-v4-1-flash-1017`, Together's October 2026 update of DeepSeek V4.1 Flash, next to `litellm:deepseek-v4-1-flash`.
 time: 2026-12-10T21:07:52.000000+01:00
 custom:
     Audience: developer
