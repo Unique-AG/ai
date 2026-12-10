@@ -157,4 +157,4 @@ async def test_sources_survive_a_conduct_style_citation_manifest() -> None:
         restored = ContentChunk.model_validate(json.loads(line))
         assert restored == source
         assert isinstance(restored.chunk_id, str)
-        assert restored.url == f"/chat/{OTHER}"
+        assert restored.url == f"unique://chat/{OTHER}"

@@ -151,10 +151,7 @@ class ChatHistorySearchEngine:
             created_before=before,
             limit=self._config.search_limit,
         )
-        sources = [
-            excerpt_source(chunk, url_template=self._config.chat_url_template)
-            for chunk in page.chunks
-        ]
+        sources = [excerpt_source(chunk) for chunk in page.chunks]
         kept, omitted = fit_to_budget(sources, self._config.max_tokens)
         return self._sources_result(kept, omitted=omitted, next_page=None)
 
@@ -177,9 +174,7 @@ class ChatHistorySearchEngine:
 
         sources, has_more = await self._collect_page(
             fetch,
-            lambda chunk, _position: excerpt_source(
-                chunk, url_template=self._config.chat_url_template
-            ),
+            lambda chunk, _position: excerpt_source(chunk),
             page_number=arguments.page,
             per_page=self._config.chunks_per_page,
         )
@@ -210,9 +205,7 @@ class ChatHistorySearchEngine:
 
         sources, has_more = await self._collect_page(
             fetch,
-            lambda chat, position: listing_source(
-                chat, position=position, url_template=self._config.chat_url_template
-            ),
+            lambda chat, position: listing_source(chat, position=position),
             page_number=arguments.page,
             per_page=self._config.recent_limit,
         )

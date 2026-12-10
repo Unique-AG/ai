@@ -1,0 +1,11 @@
+component: Tools
+kind: Removed
+body: >-
+  ChatHistorySearch no longer has the `chat_url_template` setting. Every cited
+  earlier chat now links to `unique://chat/<chat_id>`, which the chat app opens
+  on any host. A space that still sets `chatUrlTemplate` keeps working; the
+  value is ignored and can be removed.
+time: 2026-12-09T18:00:00.000000+01:00
+custom:
+    Audience: admin
+    Ticket: UN-31424

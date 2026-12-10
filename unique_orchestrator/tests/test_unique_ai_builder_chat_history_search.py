@@ -107,13 +107,10 @@ class TestConfigureChatHistorySearchTool:
     def test_uses_the_configured_tool_config(self) -> None:
         """
         Purpose: The tool is built with the space's ChatHistorySearch settings.
-        Why this matters: settings such as the chat link template must reach
-        the tool.
-        Setup summary: Config with a custom chat_url_template.
+        Why this matters: settings such as the search limit must reach the tool.
+        Setup summary: Config with a custom search_limit.
         """
-        tool_config = ChatHistorySearchConfig(
-            chat_url_template="https://example.test/chat/{chat_id}"
-        )
+        tool_config = ChatHistorySearchConfig(search_limit=3)
         common, _ = self._run(
             "custom_space_1", ChatHistorySearchToolConfig(tool_config=tool_config)
         )

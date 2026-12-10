@@ -50,10 +50,3 @@ class ChatHistorySearchConfig(BaseToolConfig):
         ge=200,
         description="Token budget of one tool response; whole excerpts beyond it are left out.",
     )
-    chat_url_template: str = Field(
-        default="/chat/{chat_id}",
-        description=(
-            "Link of a cited chat. The relative default opens on the current app "
-            "host; use an absolute URL for surfaces on another host."
-        ),
-    )

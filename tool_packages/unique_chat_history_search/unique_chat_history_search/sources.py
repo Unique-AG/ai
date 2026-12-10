@@ -10,7 +10,6 @@ reference chip shows the plain chat title.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from urllib.parse import quote
 
 from unique_toolkit._common.token import count_tokens
 from unique_toolkit.agentic.tools.utils.source_handling.schema import SECTIONS
@@ -39,9 +38,12 @@ def reference_name(chat_title: str | None) -> str:
     return (chat_title or UNTITLED_CHAT).replace(": ", " - ")
 
 
-def chat_url(template: str, chat_id: str) -> str:
-    """Link of a chat, with the id escaped into one path segment."""
-    return template.format(chat_id=quote(chat_id, safe=""))
+CHAT_URL_SCHEME = "unique://chat/"
+
+
+def chat_reference_url(chat_id: str) -> str:
+    """Link of a chat reference; the chat app opens it as it opens ``unique://content/``."""
+    return f"{CHAT_URL_SCHEME}{chat_id}"
 
 
 def _day(value: datetime) -> str:
@@ -60,7 +62,7 @@ def _text(name: str, info: str, body: str = "") -> str:
     return SECTIONS["document"].format(name) + SECTIONS["info"].format(info) + body
 
 
-def excerpt_source(chunk: ProjectChatChunk, *, url_template: str) -> ContentChunk:
+def excerpt_source(chunk: ProjectChatChunk) -> ContentChunk:
     """Source for one excerpt of an earlier chat (search and read)."""
     name = reference_name(chunk.chat_title)
     info = (
@@ -73,14 +75,12 @@ def excerpt_source(chunk: ProjectChatChunk, *, url_template: str) -> ContentChun
         order=chunk.chunk_index,
         key=name,
         title=name,
-        url=chat_url(url_template, chunk.chat_id),
+        url=chat_reference_url(chunk.chat_id),
         text=_text(source_name(chunk.chat_title), info, chunk.text),
     )
 
 
-def listing_source(
-    chat: ProjectChatSummary, *, position: int, url_template: str
-) -> ContentChunk:
+def listing_source(chat: ProjectChatSummary, *, position: int) -> ContentChunk:
     """Source for one chat of the recent listing: metadata only, no content."""
     name = reference_name(chat.chat_title)
     excerpts = "excerpt" if chat.chunk_count == 1 else "excerpts"
@@ -99,7 +99,7 @@ def listing_source(
         order=position,
         key=name,
         title=name,
-        url=chat_url(url_template, chat.chat_id),
+        url=chat_reference_url(chat.chat_id),
         text=_text(source_name(chat.chat_title), info),
     )
 
