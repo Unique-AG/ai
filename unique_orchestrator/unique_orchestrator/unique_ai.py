@@ -73,6 +73,11 @@ from unique_orchestrator._builders.skill_setup import preload_invoked_skills
 from unique_orchestrator.config import UniqueAIConfig
 from unique_orchestrator.project_memory import render_project_memory
 from unique_orchestrator.settings import env_settings
+from unique_orchestrator.user_space_instructions import (
+    insert_after_system_prompt,
+    project_instructions_message,
+    with_precedence_line,
+)
 from unique_orchestrator.utils import resolve_other_options
 
 # Holds back message completion when the answer finishes before the title.
@@ -797,7 +802,13 @@ class UniqueAI:
             if prompts.tool_system_reminder_for_user_prompt:
                 tool_reminders.append(prompts.tool_system_reminder_for_user_prompt)
         messages = inject_tool_reminders_into_user_message(messages, tool_reminders)
-        return messages
+        return insert_after_system_prompt(
+            messages,
+            project_instructions_message(
+                self._config.space.user_space_instructions or "",
+                self._config.space.user_space_type,
+            ),
+        )
 
     async def _render_user_prompt(self) -> str:
         user_message_template = sandboxed_template(
@@ -883,13 +894,10 @@ class UniqueAI:
             doc for doc in self._uploaded_documents if doc.is_expired()
         ]
 
-        # Combine custom instructions and user instructions
-        custom_instructions = self._config.space.custom_instructions
-        if self._config.space.user_space_instructions:
-            custom_instructions += (
-                "\n\nAdditional instructions provided by the user:\n"
-                + self._config.space.user_space_instructions
-            )
+        custom_instructions = with_precedence_line(
+            self._config.space.custom_instructions,
+            self._config.space.user_space_instructions or "",
+        )
 
         system_message = system_prompt_template.render(
             model_info=self._config.space.language_model.model_dump(mode="json"),
