@@ -1,6 +1,6 @@
 [project]
 name = "unique_chat_history_search"
-version = "2026.50.0"
+version = "2026.52.0.dev1"
 description = "ChatHistorySearch tool: search and read the user's earlier chats in Unique AI (today: those of the current project)."
 readme = "README.md"
 license = { text = "Proprietary" }
@@ -10,7 +10,7 @@ authors = [
 requires-python = ">=3.12,<4"
 dependencies = [
     "pydantic>=2.8.2,<3",
-    "unique-toolkit>=2026.50.0",
+    "unique-toolkit>=2026.52.0.dev1,<2026.52.0rc0",
 ]
 
 [build-system]
