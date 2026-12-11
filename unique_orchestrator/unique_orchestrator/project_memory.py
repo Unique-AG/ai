@@ -201,18 +201,13 @@ def project_memory_analytics(
     *,
     now: datetime | None = None,
 ) -> AnalyticsProjectMemory:
-    """The analytics entry for one project-chat turn. No ids or memory text.
-
-    ``render`` is the first render of the turn (the system prompt is rendered
-    on every loop iteration with the same memory), or ``None`` if the prompt
-    was never rendered.
-    """
+    """The analytics entry for one project-chat turn; ``render`` is ``None`` if the prompt was never rendered."""
     block = render.block if render else None
     status: ProjectMemoryLoadStatus = load.status
     if render is not None and render.failure is not None:
         status = render.failure
     return AnalyticsProjectMemory(
-        has_memory=block is not None,
+        has_memory=bool(block),
         load_status=status,
         size_kb=round(len(block.encode("utf-8")) / 1024, 2) if block else None,
         tokens=render.tokens if render and block else None,

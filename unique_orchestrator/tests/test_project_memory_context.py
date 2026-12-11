@@ -431,6 +431,19 @@ def test_analytics_for_a_dropped_block(failure: str) -> None:
 
 
 @pytest.mark.ai
+def test_analytics_for_a_block_that_renders_empty() -> None:
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(text="x", status="loaded"),
+        ProjectMemoryRender(block="", tokens=0),
+        now=NOW,
+    )
+
+    assert analytics["has_memory"] is False
+    assert analytics["size_kb"] is None
+    assert analytics["tokens"] is None
+
+
+@pytest.mark.ai
 def test_analytics_age_treats_a_naive_timestamp_as_utc() -> None:
     analytics = project_memory_analytics(
         ProjectMemoryLoad(

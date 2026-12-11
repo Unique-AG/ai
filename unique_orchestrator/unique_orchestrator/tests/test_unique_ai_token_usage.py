@@ -1,6 +1,6 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from unique_toolkit.agentic.debug_info_manager.debug_info_manager import (
@@ -855,7 +855,10 @@ class TestProjectMemoryAnalytics:
         load: "ProjectMemoryLoad | None",
         render: "ProjectMemoryRender | None" = None,
         iterations: int = 1,
+        render_mock: MagicMock | None = None,
     ) -> dict:
+        from unique_orchestrator.project_memory import ProjectMemoryRender
+
         responses = [_make_loop_response(None) for _ in range(iterations)]
         tool_call = MagicMock()
         tool_call.name = "WebSearch"
@@ -872,13 +875,20 @@ class TestProjectMemoryAnalytics:
         ua._config.space.language_model.provider = "azure"
 
         async def render_system_prompt() -> str:
-            # Stand-in for the real render: it records the first render only.
-            if ua._is_project_chat and ua._project_memory_render is None:
-                ua._project_memory_render = render
+            # Only the project memory part of the real render, which caches.
+            if ua._is_project_chat:
+                ua._project_memory_block()
             return "system"
 
         ua._render_system_prompt = render_system_prompt  # type: ignore[method-assign]
-        await ua.run()
+        if render_mock is None:
+            render_mock = MagicMock(
+                return_value=render or ProjectMemoryRender(block=None)
+            )
+        with patch(
+            "unique_orchestrator.unique_ai.render_project_memory_block", render_mock
+        ):
+            await ua.run()
         return ua._debug_info_manager.get()["analytics"]
 
     @pytest.mark.ai
@@ -946,12 +956,20 @@ class TestProjectMemoryAnalytics:
             ProjectMemoryRender,
         )
 
+        render_mock = MagicMock(
+            side_effect=[
+                ProjectMemoryRender(block="first", tokens=3),
+                ProjectMemoryRender(block="second", tokens=99),
+            ]
+        )
+
         analytics = await self._run(
             project_id="custom_space_1",
             load=ProjectMemoryLoad(text="memory", status="loaded"),
-            render=ProjectMemoryRender(block="block", tokens=3),
             iterations=2,
+            render_mock=render_mock,
         )
 
         assert analytics["loop_iteration_count"] == 2
+        render_mock.assert_called_once()
         assert analytics["project_memory"]["tokens"] == 3

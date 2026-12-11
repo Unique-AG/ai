@@ -935,14 +935,7 @@ class UniqueAI:
         )
         # Project chats only; the block has its own template, appended here.
         if self._is_project_chat:
-            if self._project_memory_render is None:
-                self._project_memory_render = render_project_memory_block(
-                    self._project_memory.text if self._project_memory else None,
-                    config=self._config.agent.services.project_memory_config,
-                    language_model=self._config.space.language_model,
-                    logger=self._logger,
-                )
-            project_memory_block = self._project_memory_render.block
+            project_memory_block = self._project_memory_block()
             if project_memory_block:
                 system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
         return ensure_precedence_line(
@@ -953,12 +946,19 @@ class UniqueAI:
     def _is_project_chat(self) -> bool:
         return bool(self._event.payload.project_id)
 
-    def _project_memory_analytics(self) -> AnalyticsProjectMemory | None:
-        """Project memory analytics, for project chats only.
+    def _project_memory_block(self) -> str | None:
+        """The project memory block, rendered on the first call of a run and reused."""
+        if self._project_memory_render is None:
+            self._project_memory_render = render_project_memory_block(
+                self._project_memory.text if self._project_memory else None,
+                config=self._config.agent.services.project_memory_config,
+                language_model=self._config.space.language_model,
+                logger=self._logger,
+            )
+        return self._project_memory_render.block
 
-        ``None`` (key left out) outside projects, and in a project chat whose
-        memory was never loaded, so the gap shows up against `is_project_chat`.
-        """
+    def _project_memory_analytics(self) -> AnalyticsProjectMemory | None:
+        """Analytics entry for project chats with a loaded memory, else ``None``."""
         if not self._is_project_chat or self._project_memory is None:
             return None
         return project_memory_analytics(
