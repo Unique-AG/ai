@@ -237,14 +237,29 @@ def calculate_later_date(input_str: str) -> str:
     )
 
 
+_VARIABLE_PLACEHOLDER_PATTERN = re.compile(r"<(?:toolParameters|userMetadata)\.")
+
+
 def replace_variables(
     value: Any,
     user_metadata: Mapping[str, Union[str, int, bool]],
     tool_parameters: Mapping[str, Union[str, int, bool]],
+    is_fallback_of_dynamic_value: bool = False,
 ) -> Any:
+    """Resolve variables in ``value``.
+
+    Only values derived from a ``<toolParameters.*>`` / ``<userMetadata.*>``
+    variable (including every element of a ``||`` fallback chain that contains
+    one) are coerced to ``int`` / ``bool``. Literal strings such as
+    ``"412031870"`` or ``"true"`` stay strings, mirroring the backend
+    smart-rules processor (UN-28298).
+    """
     if isinstance(value, str):
+        coerce = is_fallback_of_dynamic_value or bool(
+            _VARIABLE_PLACEHOLDER_PATTERN.search(value)
+        )
         if "||" in value:
-            return get_fallback_values(value, user_metadata, tool_parameters)
+            return get_fallback_values(value, user_metadata, tool_parameters, coerce)
         elif value == "<T>":
             return calculate_current_date()
         elif "<T-" in value:
@@ -255,7 +270,7 @@ def replace_variables(
         value = replace_tool_parameters_patterns(value, tool_parameters)
         value = replace_user_metadata_patterns(value, user_metadata)
 
-        if value == "":
+        if value == "" or not coerce:
             return value
         try:
             return int(value)
@@ -290,10 +305,11 @@ def get_fallback_values(
     value: str,
     user_metadata: Mapping[str, Union[str, int, bool]],
     tool_parameters: Mapping[str, Union[str, int, bool]],
+    coerce: bool = False,
 ) -> Any:
     values = value.split("||")
     for val in values:
-        data = replace_variables(val, user_metadata, tool_parameters)
+        data = replace_variables(val, user_metadata, tool_parameters, coerce)
         if data != "":
             return data
     return values

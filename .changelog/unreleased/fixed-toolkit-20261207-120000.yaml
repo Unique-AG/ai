@@ -1,0 +1,15 @@
+component: Toolkit
+kind: Fixed
+body: >-
+  `with_variables` on smart rules (UniqueQL) keeps literal numeric-looking
+  strings such as "412031870" or "2024" as strings, so they match metadata
+  stored as text. Values that come from a `<toolParameters.*>` or
+  `<userMetadata.*>` variable, including its `||` fallback chain, are still
+  converted to numbers. A literal "true"/"false" also stays a string. Behavior
+  change: a range operator with a quoted number (for example
+  `greaterThan "2020"`) is no longer compared as a number; pass an int to
+  compare numerically.
+time: 2026-12-07T12:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-29701
