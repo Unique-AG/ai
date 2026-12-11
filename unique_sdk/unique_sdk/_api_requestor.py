@@ -55,6 +55,8 @@ def _api_encode(data):
 
 def _encode_json_value(value: Any) -> Any:
     if isinstance(value, datetime.datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=datetime.timezone.utc)
         return value.astimezone(datetime.timezone.utc).isoformat()
     if isinstance(value, Mapping):
         return {key: _encode_json_value(item) for key, item in value.items()}

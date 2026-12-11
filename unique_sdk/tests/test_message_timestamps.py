@@ -106,11 +106,11 @@ def zurich_local_time(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.mark.ai
 @pytest.mark.usefixtures("zurich_local_time")
-def test_message_modify__naive_datetime__sends_utc_from_local_time(
+def test_message_modify__naive_datetime__sends_it_as_utc(
     sent_bodies: list[dict[str, Any]],
 ) -> None:
-    """Purpose: Verify a naive datetime is read as local time and sent in UTC.
-    Why this matters: node-chat reads a timestamp without an offset as UTC, so a naive local time would shift.
+    """Purpose: Verify a naive datetime is read as UTC whatever the machine's time zone.
+    Why this matters: Every request body is encoded here; shifting naive values by the local offset would change existing callers' filters.
     Setup summary: Pin local time to Europe/Zurich (UTC+1 in December) and send a naive completedAt.
     """
     Message.modify(
@@ -118,7 +118,7 @@ def test_message_modify__naive_datetime__sends_utc_from_local_time(
         company_id="company_1",
         id="msg_1",
         chatId="chat_1",
-        completedAt=datetime(2026, 12, 9, 11, 0, 0),
+        completedAt=datetime(2026, 12, 9, 10, 0, 0),
     )
 
     assert sent_bodies[0]["completedAt"] == "2026-12-09T10:00:00+00:00"
