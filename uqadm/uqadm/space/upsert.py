@@ -27,6 +27,7 @@ from uqadm.space.migrate import (
     resolve_access_entries,
     sync_assistant_access,
     warn_mcp_servers_not_applied,
+    warn_scope_rules_not_applied,
 )
 
 
@@ -36,8 +37,16 @@ def load_space_snapshot(path: Path) -> dict[str, Any]:
 
 
 def _emit_snapshot_warnings(
-    snapshot: dict[str, Any], *, with_mcp_servers: bool = False
+    snapshot: dict[str, Any],
+    *,
+    with_mcp_servers: bool = False,
+    with_scope_rules: bool = False,
 ) -> None:
+    if not with_scope_rules:
+        warn_scope_rules_not_applied(
+            list_len(snapshot.get("scopeRules")),
+            reason="pass --with-scope-rules to include them",
+        )
     if not with_mcp_servers:
         warn_mcp_servers_not_applied(list_len(snapshot.get("assistantMcpServers")))
     # With --with-mcp-servers the bindings are reported from the built payload
@@ -50,10 +59,16 @@ def _emit_snapshot_warnings(
             err=True,
         )
     rules = snapshot.get("scopeRules")
-    if rules:
+    if with_scope_rules and rules:
         typer.echo(
-            f"Note: snapshot lists {len(rules)} scope rule(s); these will be "
-            "applied on create/update. Folder IDs must exist in the destination.",
+            f"Note: snapshot lists {len(rules)} scope rule(s); these replace the "
+            "destination's scope rules. Folder IDs must exist in the destination.",
+            err=True,
+        )
+    elif with_scope_rules and rules == []:
+        typer.echo(
+            "Note: snapshot lists no scope rules; the destination's scope rules "
+            "will be cleared.",
             err=True,
         )
     if snapshot.get("subAgentSettings") is not None:
@@ -67,6 +82,10 @@ def _emit_snapshot_warnings(
 def _validate_snapshot(snapshot: dict[str, Any], *, creating: bool) -> None:
     if snapshot.get("name") is None:
         typer.echo("Snapshot must include a non-null top-level 'name'.", err=True)
+        sys.exit(2)
+    rules = snapshot.get("scopeRules")
+    if rules is not None and not isinstance(rules, list):
+        typer.echo("Snapshot 'scopeRules' must be a list or null.", err=True)
         sys.exit(2)
     if creating:
         if snapshot.get("fallbackModule") is None:
@@ -88,6 +107,7 @@ def cmd_upsert(
     no_access: bool = False,
     with_mcp_servers: bool = False,
     mcp_match: McpMatch = "id",
+    with_scope_rules: bool = False,
 ) -> None:
     """Apply ``file_path`` snapshot to ``slot`` (create if ``target_space_id`` is None)."""
     try:
@@ -105,7 +125,11 @@ def cmd_upsert(
     dst_space_id = target_space_id
     creating = dst_space_id is None
     _validate_snapshot(snapshot, creating=creating)
-    _emit_snapshot_warnings(snapshot, with_mcp_servers=with_mcp_servers)
+    _emit_snapshot_warnings(
+        snapshot,
+        with_mcp_servers=with_mcp_servers,
+        with_scope_rules=with_scope_rules,
+    )
 
     typer.echo(f"Loading destination slot {slot!r} …")
     cfg = config_for_slot(slot, cwd=cwd)
@@ -120,7 +144,9 @@ def cmd_upsert(
 
     if dst_space_id is None:
         try:
-            create_params = build_create_params(snapshot)
+            create_params = build_create_params(
+                snapshot, include_scope_rules=with_scope_rules
+            )
             if with_mcp_servers:
                 mcp_server_params_from_source(snapshot.get("assistantMcpServers"))
         except SnapshotError as exc:
@@ -203,7 +229,7 @@ def cmd_upsert(
     update_modules = build_module_updates_from_pairs(pairs)
 
     try:
-        update_kw = build_update_kwargs(snapshot)
+        update_kw = build_update_kwargs(snapshot, include_scope_rules=with_scope_rules)
         if with_mcp_servers:
             mcp_server_params_from_source(snapshot.get("assistantMcpServers"))
     except SnapshotError as exc:

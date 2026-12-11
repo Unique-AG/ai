@@ -1,9 +1,10 @@
 component: uqadm
 kind: Changed
 body: >-
-  `uqadm space upsert` and `uqadm space migrate` now apply scope rules to the
-  destination space. `migrate` still skips them across environments, because
-  folder IDs differ per environment.
+  `uqadm space migrate` now copies scope rules within one environment; it still
+  skips them across environments, because folder IDs differ per environment.
+  `uqadm space upsert` applies a snapshot's scope rules with the new
+  `--with-scope-rules` option.
 time: 2026-12-11T12:00:00.000000+01:00
 custom:
     Audience: admin

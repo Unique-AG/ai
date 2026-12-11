@@ -131,11 +131,7 @@ def assistant_prompt_params_from_source(
 def scope_rule_params_from_source(
     rules: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
-    """Map source scope rules to Space API scopeRules payloads.
-
-    Source ``id`` values are dropped for the same reason as for prompts, so an
-    update replaces the destination's rules with fresh copies.
-    """
+    """Map source scope rules to Space API payloads, dropping source ids."""
     if not rules:
         return []
     return [
