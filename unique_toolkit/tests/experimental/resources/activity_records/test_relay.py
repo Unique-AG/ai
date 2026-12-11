@@ -9,10 +9,26 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from unique_toolkit.experimental.resources.activity_records.config import (
     FEATURE_FLAG_ENABLE_ACTIVITY_RECORDS_EVENTS_UN_22616,
+)
+from unique_toolkit.experimental.resources.activity_records.json_size import (
+    json_byte_length,
+)
+from unique_toolkit.experimental.resources.activity_records.metrics import (
+    PUBLISH_FAILURE_REASONS,
+)
+from unique_toolkit.experimental.resources.activity_records.protocols import (
+    Delivered,
+    Delivery,
+    Failed,
+    Partial,
+)
+from unique_toolkit.experimental.resources.activity_records.publishers.graphql_transport import (
+    GraphqlTransport,
 )
 from unique_toolkit.experimental.resources.activity_records.relay import (
     OUTBOX_RELAY_TIMINGS,
@@ -122,19 +138,23 @@ class Flags:
         return value
 
 
-class Publisher:
-    def __init__(self, actions: list[str] | None = None) -> None:
-        self.actions = actions or []
-        self.calls: list[list[dict[str, Any]]] = []
+OK = Delivered()
+TIMEOUT = Failed("timeout", "timeout")
+REJECT = Failed("rejected", "graphql_bad_user_input")
 
-    async def publish(self, events: list[dict[str, Any]]) -> None:
+
+class Transport:
+    request_overhead_bytes = 0
+
+    def __init__(self, answers: list[Delivery] | None = None) -> None:
+        self.answers = answers or []
+        self.calls: list[list[dict[str, Any]]] = []
+        self.company_ids: list[str] = []
+
+    async def send(self, company_id: str, events: list[dict[str, Any]]) -> Delivery:
+        self.company_ids.append(company_id)
         self.calls.append(events)
-        if self.actions:
-            action = self.actions.pop(0)
-            if action == "timeout":
-                raise TimeoutError("secret payload")
-            if action == "reject":
-                raise RuntimeError("secret payload")
+        return self.answers.pop(0) if self.answers else OK
 
 
 def payload(company: str, event_id: str | None = None) -> dict[str, Any]:
@@ -162,13 +182,13 @@ def row(company: str = "c1", event_id: str | None = None) -> Row:
 
 def relay(
     store: Store,
-    publisher: Publisher | None = None,
+    transport: Transport | None = None,
     flags: Flags | None = None,
     metrics: Metrics | None = None,
     **kwargs: Any,
-) -> tuple[OutboxRelay, Metrics, Publisher, Flags]:
+) -> tuple[OutboxRelay, Metrics, Transport, Flags]:
     metric = metrics or Metrics()
-    broker = publisher or Publisher()
+    broker = transport or Transport()
     flag_client = flags or Flags({"c1": FlagEvaluation(value=True, reason="remote")})
     return (
         OutboxRelay(
@@ -196,11 +216,11 @@ async def wait_until(condition: Any, timeout: float = 2.0) -> None:
 
 async def test_flag_on_deletes_after_confirm_and_counts_sent() -> None:
     store = Store([row()])
-    relay_instance, metrics, publisher, flags = relay(store)
+    relay_instance, metrics, transport, flags = relay(store)
 
     assert await relay_instance.run_once() == 1
     assert not store.rows
-    assert len(publisher.calls) == 1
+    assert len(transport.calls) == 1
     assert (
         metrics.value(
             "unique_activity_events_total",
@@ -220,10 +240,10 @@ async def test_sent_counts_only_rows_removed_by_fenced_delete() -> None:
     first, second = row(), row(event_id=str(uuid4()))
     store = Store([first, second])
     store.drop_deleted_ids.add(second.id)
-    relay_instance, metrics, publisher, _ = relay(store)
+    relay_instance, metrics, transport, _ = relay(store)
 
     assert await relay_instance.run_once() == 1
-    assert len(publisher.calls) == 1
+    assert len(transport.calls) == 1
     assert (
         metrics.value(
             "unique_activity_events_total",
@@ -240,14 +260,14 @@ async def test_sent_counts_only_rows_removed_by_fenced_delete() -> None:
 
 async def test_flag_off_discards_without_publishing() -> None:
     store = Store([row()])
-    relay_instance, metrics, publisher, _ = relay(
+    relay_instance, metrics, transport, _ = relay(
         store,
         flags=Flags({"c1": FlagEvaluation(value=False, reason="remote")}),
     )
 
     assert await relay_instance.run_once() == 1
     assert not store.rows
-    assert publisher.calls == []
+    assert transport.calls == []
     assert metrics.value("unique_activity_event_outbox_discarded_total") == 1
 
 
@@ -296,7 +316,7 @@ async def test_stale_true_flag_is_on() -> None:
 
 async def test_cached_off_defers_quietly_and_deletes_nothing() -> None:
     store = Store([row()])
-    relay_instance, metrics, publisher, flags = relay(
+    relay_instance, metrics, transport, flags = relay(
         store,
         flags=Flags({"c1": FlagEvaluation(value=False, reason="cached")}),
     )
@@ -304,7 +324,7 @@ async def test_cached_off_defers_quietly_and_deletes_nothing() -> None:
     assert await relay_instance.run_once() == 0
     assert store.rows
     assert store.delete_calls == []
-    assert publisher.calls == []
+    assert transport.calls == []
     assert store.defer_calls[0] == (
         [store.rows[0].id],
         OUTBOX_RELAY_TIMINGS.flag_unknown_defer_seconds,
@@ -335,14 +355,14 @@ async def test_cached_off_is_not_remembered_and_a_remote_off_then_deletes() -> N
 
 async def test_cached_on_is_delivered() -> None:
     store = Store([row()])
-    relay_instance, _, publisher, _ = relay(
+    relay_instance, _, transport, _ = relay(
         store,
         flags=Flags({"c1": FlagEvaluation(value=True, reason="cached")}),
     )
 
     assert await relay_instance.run_once() == 1
     assert not store.rows
-    assert len(publisher.calls) == 1
+    assert len(transport.calls) == 1
 
 
 async def test_companies_are_grouped_without_mixing_messages() -> None:
@@ -354,16 +374,17 @@ async def test_companies_are_grouped_without_mixing_messages() -> None:
         }
     )
     store = Store(rows)
-    relay_instance, _, publisher, _ = relay(store, flags=flags)
+    relay_instance, _, transport, _ = relay(store, flags=flags)
 
     assert await relay_instance.run_once() == 3
-    assert len(publisher.calls) == 2
+    assert len(transport.calls) == 2
     assert [
-        {event["data"]["companyId"] for event in batch} for batch in publisher.calls
+        {event["data"]["companyId"] for event in batch} for batch in transport.calls
     ] == [
         {"c1"},
         {"c2"},
     ]
+    assert transport.company_ids == ["c1", "c2"]
 
 
 def _schema_invalid_rows() -> list[Row]:
@@ -380,26 +401,41 @@ def _schema_invalid_rows() -> list[Row]:
 )
 async def test_invalid_event_is_published_alone_and_counted(invalid: Row) -> None:
     store = Store([invalid, row("c1")])
-    relay_instance, metrics, publisher, _ = relay(store)
+    relay_instance, metrics, transport, _ = relay(store)
 
     assert await relay_instance.run_once() == 2
-    assert [len(events) for events in publisher.calls] == [1, 1]
-    assert publisher.calls[0][0] == invalid.payload
+    assert [len(events) for events in transport.calls] == [1, 1]
+    assert transport.calls[0][0] == invalid.payload
     assert metrics.value("unique_activity_event_outbox_invalid_events_total") == 1
+
+
+async def test_batches_leave_room_for_the_request_overhead() -> None:
+    rows = [row(event_id=str(uuid4())) for _ in range(2)]
+    transport = Transport()
+    transport.request_overhead_bytes = 1
+    relay_instance, _, _, _ = relay(
+        Store(rows),
+        transport=transport,
+        max_batch_size_bytes=json_byte_length([r.payload for r in rows]),
+        max_data_size_bytes=100_000,
+    )
+
+    assert await relay_instance.run_once() == 2
+    assert [len(events) for events in transport.calls] == [1, 1]
 
 
 async def test_timeout_backs_off_current_message_and_defers_untried_messages() -> None:
     first, second = row(event_id=str(uuid4())), row(event_id=str(uuid4()))
     store = Store([first, second])
-    relay_instance, metrics, publisher, _ = relay(
+    relay_instance, metrics, transport, _ = relay(
         store,
-        publisher=Publisher(["timeout"]),
+        transport=Transport([TIMEOUT]),
         max_batch_size_bytes=1,
         max_data_size_bytes=100_000,
     )
 
     assert await relay_instance.run_once() == 1
-    assert publisher.calls == [[first.payload]]
+    assert transport.calls == [[first.payload]]
     assert store.backoff_calls == [[first.id]]
     assert (
         [second.id],
@@ -418,12 +454,10 @@ async def test_timeout_backs_off_current_message_and_defers_untried_messages() -
 async def test_timeout_on_multi_row_message_backs_off_all_its_rows() -> None:
     rows = [row(event_id=str(uuid4())) for _ in range(3)]
     store = Store(rows)
-    relay_instance, metrics, publisher, _ = relay(
-        store, publisher=Publisher(["timeout"])
-    )
+    relay_instance, metrics, transport, _ = relay(store, transport=Transport([TIMEOUT]))
 
     assert await relay_instance.run_once() == 3
-    assert [len(events) for events in publisher.calls] == [3]
+    assert [len(events) for events in transport.calls] == [3]
     assert store.backoff_calls == [[r.id for r in rows]]
     assert (
         metrics.value(
@@ -439,9 +473,9 @@ async def test_timeout_in_row_by_row_retry_defers_the_remaining_rows() -> None:
     rows.append(row(company="c2", event_id=str(uuid4())))
     _, second, third, other = rows
     store = Store(rows)
-    relay_instance, metrics, publisher, _ = relay(
+    relay_instance, metrics, transport, _ = relay(
         store,
-        publisher=Publisher(["reject", "ok", "timeout"]),
+        transport=Transport([REJECT, OK, TIMEOUT]),
         flags=Flags(
             {
                 "c1": FlagEvaluation(value=True, reason="remote"),
@@ -451,7 +485,7 @@ async def test_timeout_in_row_by_row_retry_defers_the_remaining_rows() -> None:
     )
 
     assert await relay_instance.run_once() == 2
-    assert [len(events) for events in publisher.calls] == [3, 1, 1]
+    assert [len(events) for events in transport.calls] == [3, 1, 1]
     assert store.backoff_calls == [[second.id]]
     assert (
         [third.id, other.id],
@@ -469,21 +503,19 @@ async def test_timeout_in_row_by_row_retry_defers_the_remaining_rows() -> None:
     )
 
 
-async def test_rejected_multi_row_message_retries_rows_alone(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_rejected_multi_row_message_retries_rows_alone() -> None:
     rows = [row(event_id=str(uuid4())) for _ in range(3)]
     middle_id = rows[1].id
     store = Store(rows)
-    relay_instance, metrics, publisher, _ = relay(
-        store, publisher=Publisher(["reject", "ok", "reject", "ok"])
+    relay_instance, metrics, transport, _ = relay(
+        store, transport=Transport([REJECT, OK, REJECT, OK])
     )
 
     assert await relay_instance.run_once() == 3
-    assert [len(events) for events in publisher.calls] == [3, 1, 1, 1]
+    assert [len(events) for events in transport.calls] == [3, 1, 1, 1]
     assert store.backoff_calls == [[middle_id]]
     assert {r.id for r in store.rows} == {middle_id}
-    assert store.last_errors == ["RuntimeError"]
+    assert store.last_errors == [REJECT.last_error]
     assert (
         metrics.value(
             "unique_activity_event_outbox_publish_failures_total",
@@ -491,16 +523,185 @@ async def test_rejected_multi_row_message_retries_rows_alone(
         )
         == 2
     )
-    assert all("secret payload" not in record.getMessage() for record in caplog.records)
+
+
+async def test_partial_deletes_the_stored_rows_and_backs_off_the_refused_ones() -> None:
+    rows = [Row(f"row-{index}", "c1", payload("c1")) for index in range(3)]
+    refused = rows[1]
+    store = Store(rows)
+    relay_instance, metrics, transport, _ = relay(
+        store,
+        transport=Transport(
+            [Partial(frozenset({refused.payload["id"]}), "graphql_events_rejected")]
+        ),
+    )
+
+    assert await relay_instance.run_once() == 3
+    assert len(transport.calls) == 1
+    assert store.rows == [refused]
+    assert store.backoff_calls == [[refused.id]]
+    assert store.last_errors == ["graphql_events_rejected"]
+    assert (
+        metrics.value(
+            "unique_activity_event_outbox_publish_failures_total",
+            {"reason": "rejected"},
+        )
+        == 1
+    )
+    assert (
+        metrics.value(
+            "unique_activity_events_total",
+            {
+                "outcome": "sent",
+                "source": "svc",
+                "actorType": "user",
+                "eventType": "activity.called",
+            },
+        )
+        == 2
+    )
+
+
+EVENT_IDS = [f"00000000-0000-4000-8000-00000000000{index}" for index in (1, 2, 3)]
+
+
+@pytest.mark.parametrize(
+    ("answer", "kept"),
+    [
+        ({"data": {"submitEvents": {"accepted": True, "eventCount": 3}}}, []),
+        (
+            {
+                "data": None,
+                "errors": [
+                    {
+                        "extensions": {
+                            "code": "EVENTS_REJECTED",
+                            "eventIds": [EVENT_IDS[1]],
+                        }
+                    }
+                ],
+            },
+            [EVENT_IDS[1]],
+        ),
+    ],
+    ids=["delivered", "partial"],
+)
+async def test_the_relay_settles_rows_by_the_intakes_graphql_answer(
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], kept: list[str]
+) -> None:
+    monkeypatch.setenv("ACTIVITY_RECORDS_API_URL", "http://intake.test")
+    requests: list[httpx.Request] = []
+
+    def intake(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=answer)
+
+    store = Store([row(event_id=event_id) for event_id in EVENT_IDS])
+    transport = GraphqlTransport(
+        "node-chat", http_transport=httpx.MockTransport(intake)
+    )
+    try:
+        assert (
+            await OutboxRelay(
+                store,
+                transport,
+                Flags({"c1": FlagEvaluation(value=True, reason="remote")}),
+                Metrics(),
+            ).run_once()
+            == 3
+        )
+    finally:
+        await transport.close()
+
+    assert len(requests) == 1
+    assert [stored.id for stored in store.rows] == kept
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        Failed("unavailable", "graphql_forbidden"),
+        Failed("invalid_response", "not_accepted"),
+    ],
+    ids=["unavailable", "invalid_response"],
+)
+async def test_unavailable_or_invalid_response_backs_off_the_whole_batch(
+    failure: Failed,
+) -> None:
+    rows = [row(event_id=str(uuid4())) for _ in range(3)]
+    other = row("c2")
+    store = Store([*rows, other])
+    relay_instance, metrics, transport, _ = relay(
+        store,
+        transport=Transport([failure]),
+        flags=Flags(
+            {
+                "c1": FlagEvaluation(value=True, reason="remote"),
+                "c2": FlagEvaluation(value=True, reason="remote"),
+            }
+        ),
+    )
+
+    assert await relay_instance.run_once() == 4
+    assert [len(events) for events in transport.calls] == [3, 1]
+    assert store.backoff_calls == [[r.id for r in rows]]
+    assert store.last_errors == [failure.last_error]
+    assert {r.id for r in store.rows} == {r.id for r in rows}
+    assert (
+        metrics.value(
+            "unique_activity_event_outbox_publish_failures_total",
+            {"reason": failure.reason},
+        )
+        == 1
+    )
+
+
+async def test_a_failure_other_than_a_refusal_ends_the_row_by_row_retry() -> None:
+    first, second, third = [row(event_id=str(uuid4())) for _ in range(3)]
+    store = Store([first, second, third])
+    relay_instance, _, transport, _ = relay(
+        store, transport=Transport([REJECT, Failed("unavailable", "http_503")])
+    )
+
+    assert await relay_instance.run_once() == 1
+    assert [len(events) for events in transport.calls] == [3, 1]
+    assert store.backoff_calls == [[first.id]]
+    assert (
+        [second.id, third.id],
+        OUTBOX_RELAY_TIMINGS.untried_defer_seconds,
+    ) in store.defer_calls
+    assert second.attempts == 0 and third.attempts == 0
+
+
+async def test_a_transport_that_raises_counts_as_unavailable(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class RaisingTransport(Transport):
+        async def send(
+            self, _company_id: str, events: list[dict[str, Any]]
+        ) -> Delivery:
+            raise RuntimeError("secret payload")
+
+    store = Store([row()])
+    relay_instance, metrics, _, _ = relay(store, transport=RaisingTransport())
+
+    assert await relay_instance.run_once() == 1
+    assert store.last_errors == ["RuntimeError"]
+    assert (
+        metrics.value(
+            "unique_activity_event_outbox_publish_failures_total",
+            {"reason": "unavailable"},
+        )
+        == 1
+    )
+    assert "secret payload" not in caplog.text
 
 
 async def test_backoff_max_counter_is_once_when_attempt_reaches_cap() -> None:
     item = row()
     item.attempts = 10
     store = Store([item])
-    relay_instance, metrics, _, _ = relay(
-        store, publisher=Publisher(["reject", "reject"])
-    )
+    relay_instance, metrics, _, _ = relay(store, transport=Transport([REJECT, REJECT]))
 
     assert await relay_instance.run_once() == 1
     assert await relay_instance.run_once() == 1
@@ -517,22 +718,27 @@ async def test_deadline_stops_before_publishing_the_next_message(
     rows = [row(event_id=str(uuid4())) for _ in range(2)]
     second_id = rows[1].id
     store = Store(rows)
-    publisher = Publisher()
+    transport = Transport()
 
-    async def publish(events: list[dict[str, Any]]) -> None:
-        publisher.calls.append(events)
-        clock_value[0] = 46.0
+    async def send(_company_id: str, events: list[dict[str, Any]]) -> Delivery:
+        transport.calls.append(events)
+        clock_value[0] = (
+            OUTBOX_RELAY_TIMINGS.lease_seconds
+            - OUTBOX_RELAY_TIMINGS.publish_timeout_seconds
+            - OUTBOX_RELAY_TIMINGS.settle_margin_seconds
+        )
+        return OK
 
     relay_instance, _, _, _ = relay(
         store,
-        publisher=publisher,
+        transport=transport,
         max_batch_size_bytes=1,
         max_data_size_bytes=100_000,
     )
-    publisher.publish = publish
+    transport.send = send
 
     assert await relay_instance.run_once() == 1
-    assert len(publisher.calls) == 1
+    assert len(transport.calls) == 1
     assert second_id in {item for ids, _ in store.defer_calls for item in ids}
 
 
@@ -683,18 +889,21 @@ async def test_stop_cancels_stuck_publish_after_timeout_and_hands_claim_back(
     started = asyncio.Event()
     store = Store([row()])
 
-    class BlockingPublisher(Publisher):
-        async def publish(self, events: list[dict[str, Any]]) -> None:
+    class BlockingTransport(Transport):
+        async def send(
+            self, _company_id: str, events: list[dict[str, Any]]
+        ) -> Delivery:
             self.calls.append(events)
             started.set()
             await asyncio.Event().wait()
+            return OK
 
     monkeypatch.setattr(
         relay_module,
         "OUTBOX_RELAY_TIMINGS",
         replace(OUTBOX_RELAY_TIMINGS, stop_timeout_seconds=0.01),
     )
-    relay_instance, _, _, _ = relay(store, publisher=BlockingPublisher())
+    relay_instance, _, _, _ = relay(store, transport=BlockingTransport())
     await relay_instance.start()
     await asyncio.wait_for(started.wait(), 1)
     await relay_instance.stop()
@@ -708,15 +917,18 @@ async def test_stop_waits_for_current_round_before_handing_claim_back() -> None:
     release = asyncio.Event()
     store = Store([row()])
 
-    class BlockingPublisher(Publisher):
-        async def publish(self, events: list[dict[str, Any]]) -> None:
+    class BlockingTransport(Transport):
+        async def send(
+            self, _company_id: str, events: list[dict[str, Any]]
+        ) -> Delivery:
             self.calls.append(events)
             started.set()
             await release.wait()
+            return OK
 
-    relay_instance, _, publisher, _ = relay(
+    relay_instance, _, transport, _ = relay(
         store,
-        publisher=BlockingPublisher(),
+        transport=BlockingTransport(),
     )
     await relay_instance.start()
     await asyncio.wait_for(started.wait(), 1)
@@ -729,7 +941,7 @@ async def test_stop_waits_for_current_round_before_handing_claim_back() -> None:
     await stopping
 
     assert store.rows == []
-    assert len(publisher.calls) == 1
+    assert len(transport.calls) == 1
     assert store.claimed == set()
 
 
@@ -737,13 +949,16 @@ async def test_stop_propagates_caller_cancellation_and_finishes_relay() -> None:
     started = asyncio.Event()
     store = Store([row()])
 
-    class BlockingPublisher(Publisher):
-        async def publish(self, events: list[dict[str, Any]]) -> None:
+    class BlockingTransport(Transport):
+        async def send(
+            self, _company_id: str, events: list[dict[str, Any]]
+        ) -> Delivery:
             self.calls.append(events)
             started.set()
             await asyncio.Event().wait()
+            return OK
 
-    relay_instance, _, _, _ = relay(store, publisher=BlockingPublisher())
+    relay_instance, _, _, _ = relay(store, transport=BlockingTransport())
     await relay_instance.start()
     await asyncio.wait_for(started.wait(), 1)
 
@@ -756,19 +971,19 @@ async def test_stop_propagates_caller_cancellation_and_finishes_relay() -> None:
     assert store.claimed == set()
 
 
-class _BlockedThenFailingPublisher(Publisher):
-    """Blocks until ``fail`` is set, then rejects like a connection cut by shutdown."""
+class _BlockedThenFailingTransport(Transport):
+    """Blocks until ``fail`` is set, then fails like a connection cut by shutdown."""
 
     def __init__(self) -> None:
         super().__init__()
         self.started = asyncio.Event()
         self.fail = asyncio.Event()
 
-    async def publish(self, events: list[dict[str, Any]]) -> None:
+    async def send(self, _company_id: str, events: list[dict[str, Any]]) -> Delivery:
         self.calls.append(events)
         self.started.set()
         await self.fail.wait()
-        raise RuntimeError("Channel closed")
+        return Failed("unavailable", "ConnectError")
 
 
 @pytest.mark.parametrize("row_count", [1, 2])
@@ -776,23 +991,23 @@ async def test_a_publish_that_fails_after_stop_is_neither_counted_nor_backed_off
     row_count: int, caplog: pytest.LogCaptureFixture
 ) -> None:
     store = Store([row() for _ in range(row_count)])
-    publisher = _BlockedThenFailingPublisher()
-    relay_instance, metrics, _, _ = relay(store, publisher=publisher)
+    transport = _BlockedThenFailingTransport()
+    relay_instance, metrics, _, _ = relay(store, transport=transport)
     await relay_instance.start()
-    await asyncio.wait_for(publisher.started.wait(), 1)
+    await asyncio.wait_for(transport.started.wait(), 1)
 
     stopping = asyncio.create_task(relay_instance.stop())
     await asyncio.sleep(0.05)
-    publisher.fail.set()
+    transport.fail.set()
     await stopping
 
-    assert len(publisher.calls) == 1
-    assert (
+    assert len(transport.calls) == 1
+    assert all(
         metrics.value(
-            "unique_activity_event_outbox_publish_failures_total",
-            {"reason": "rejected"},
+            "unique_activity_event_outbox_publish_failures_total", {"reason": reason}
         )
         == 0
+        for reason in PUBLISH_FAILURE_REASONS
     )
     assert store.backoff_calls == []
     assert store.claimed == set()
@@ -802,10 +1017,13 @@ async def test_a_publish_that_fails_after_stop_is_neither_counted_nor_backed_off
 async def test_a_sender_that_never_returns_is_a_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class HangingPublisher(Publisher):
-        async def publish(self, events: list[dict[str, Any]]) -> None:
+    class HangingTransport(Transport):
+        async def send(
+            self, _company_id: str, events: list[dict[str, Any]]
+        ) -> Delivery:
             self.calls.append(events)
             await asyncio.Event().wait()
+            return OK
 
     monkeypatch.setattr(
         relay_module,
@@ -819,13 +1037,13 @@ async def test_a_sender_that_never_returns_is_a_timeout(
             "c2": FlagEvaluation(value=True, reason="remote"),
         }
     )
-    relay_instance, metrics, publisher, _ = relay(
-        store, publisher=HangingPublisher(), flags=flags
+    relay_instance, metrics, transport, _ = relay(
+        store, transport=HangingTransport(), flags=flags
     )
 
     await asyncio.wait_for(relay_instance.run_once(), 1)
 
-    assert len(publisher.calls) == 1
+    assert len(transport.calls) == 1
     assert (
         metrics.value(
             "unique_activity_event_outbox_publish_failures_total",
@@ -834,6 +1052,7 @@ async def test_a_sender_that_never_returns_is_a_timeout(
         == 1
     )
     assert len(store.backoff_calls) == 1
+    assert store.last_errors == ["timeout"]
     assert store.defer_calls[0][1] == OUTBOX_RELAY_TIMINGS.untried_defer_seconds
 
 
@@ -898,7 +1117,7 @@ class _DeleteFailsStore(Store):
 async def test_a_failed_delete_after_a_publish_is_visible_in_the_loop_log(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    relay_instance, _, publisher, _ = relay(_DeleteFailsStore([row()]))
+    relay_instance, _, transport, _ = relay(_DeleteFailsStore([row()]))
     await relay_instance.start()
     try:
         await wait_until(
@@ -911,27 +1130,27 @@ async def test_a_failed_delete_after_a_publish_is_visible_in_the_loop_log(
     finally:
         await relay_instance.stop()
 
-    assert len(publisher.calls) >= 1
+    assert len(transport.calls) >= 1
     assert "secret payload" not in caplog.text
 
 
 async def test_a_failing_delete_in_the_flag_off_path_releases_the_claim() -> None:
     store = _DeleteFailsStore([row()])
-    relay_instance, _, publisher, _ = relay(
+    relay_instance, _, transport, _ = relay(
         store, flags=Flags({"c1": FlagEvaluation(value=False, reason="remote")})
     )
 
     with pytest.raises(ConnectionError):
         await relay_instance.run_once()
 
-    assert publisher.calls == []
+    assert transport.calls == []
     assert store.claimed == set()
     assert store.defer_calls[-1][1] == 0
 
 
 async def test_a_stopped_relay_can_be_started_again() -> None:
     store = Store([])
-    relay_instance, _, publisher, _ = relay(store)
+    relay_instance, _, transport, _ = relay(store)
     await relay_instance.start()
     await wait_until(relay_instance.is_ready)
     await relay_instance.stop()
@@ -944,7 +1163,7 @@ async def test_a_stopped_relay_can_be_started_again() -> None:
     finally:
         await relay_instance.stop()
 
-    assert len(publisher.calls) == 1
+    assert len(transport.calls) == 1
 
 
 async def test_stop_propagates_the_callers_cancellation_while_a_release_is_stuck(
@@ -958,11 +1177,14 @@ async def test_stop_propagates_the_callers_cancellation_while_a_release_is_stuck
             await release_gate.wait()
             return await super().defer(token, ids, delay)
 
-    class BlockingPublisher(Publisher):
-        async def publish(self, events: list[dict[str, Any]]) -> None:
+    class BlockingTransport(Transport):
+        async def send(
+            self, _company_id: str, events: list[dict[str, Any]]
+        ) -> Delivery:
             self.calls.append(events)
             started.set()
             await asyncio.Event().wait()
+            return OK
 
     monkeypatch.setattr(
         relay_module,
@@ -970,7 +1192,7 @@ async def test_stop_propagates_the_callers_cancellation_while_a_release_is_stuck
         replace(OUTBOX_RELAY_TIMINGS, stop_timeout_seconds=0.01),
     )
     store = StuckReleaseStore([row()])
-    relay_instance, _, _, _ = relay(store, publisher=BlockingPublisher())
+    relay_instance, _, _, _ = relay(store, transport=BlockingTransport())
     await relay_instance.start()
     await asyncio.wait_for(started.wait(), 1)
     stopping = asyncio.create_task(relay_instance.stop())
@@ -991,11 +1213,14 @@ async def test_gauges_refresh_while_a_round_is_stuck_in_a_publish(
     started = asyncio.Event()
     release = asyncio.Event()
 
-    class BlockingPublisher(Publisher):
-        async def publish(self, events: list[dict[str, Any]]) -> None:
+    class BlockingTransport(Transport):
+        async def send(
+            self, _company_id: str, events: list[dict[str, Any]]
+        ) -> Delivery:
             self.calls.append(events)
             started.set()
             await release.wait()
+            return OK
 
     monkeypatch.setattr(
         relay_module,
@@ -1004,7 +1229,7 @@ async def test_gauges_refresh_while_a_round_is_stuck_in_a_publish(
     )
     store = Store([row()])
     store.stats_value = (4, 12.5, 2)
-    relay_instance, metrics, _, _ = relay(store, publisher=BlockingPublisher())
+    relay_instance, metrics, _, _ = relay(store, transport=BlockingTransport())
     await relay_instance.start()
     await asyncio.wait_for(started.wait(), 1)
 

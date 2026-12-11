@@ -1,0 +1,20 @@
+component: Toolkit
+kind: Added
+body: >-
+  The experimental Activity Records outbox can deliver events to
+  activity-records through its `submitEvents` GraphQL mutation with
+  `GraphqlTransport`. It needs `ACTIVITY_RECORDS_API_URL` and a service id
+  that activity-records lists in `producerServices`;
+  `ACTIVITY_RECORDS_REQUEST_TIMEOUT_MS` defaults to 30000.
+
+  Behavior change: `ActivityRecordsOutbox` and `OutboxRelay` take `transport=`
+  instead of `publisher=`, and a custom sender implements
+  `send(company_id, events)` returning a delivery instead of `publish(events)`.
+
+  Breaking: `AmqpPublisher`, `AmqpSettings` and the `activity-records-amqp` extra
+  are removed, because nothing reads the RabbitMQ queue any more. Callers
+  switch to `GraphqlTransport`.
+time: 2026-12-07T11:22:52.429756+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31185

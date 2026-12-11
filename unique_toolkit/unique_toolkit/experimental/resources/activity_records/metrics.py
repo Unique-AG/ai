@@ -25,7 +25,7 @@ except ImportError as error:  # pragma: no cover
         f"{ACTIVITY_RECORDS_INSTALL_HINT}"
     ) from error
 
-PublishFailureReason = Literal["timeout", "rejected"]
+PublishFailureReason = Literal["timeout", "rejected", "unavailable", "invalid_response"]
 PUBLISH_FAILURE_REASONS: Final = get_args(PublishFailureReason)
 
 
@@ -56,7 +56,7 @@ def _create_fixed_outbox_metrics(registry: CollectorRegistry) -> _FixedOutboxMet
     )
     publish_failures = outbox_metrics.counter(
         "publish_failures_total",
-        "Activity event outbox publishes not confirmed by the broker",
+        "Activity event outbox deliveries that activity-records did not confirm",
         ["reason"],
     )
     for reason in PUBLISH_FAILURE_REASONS:
