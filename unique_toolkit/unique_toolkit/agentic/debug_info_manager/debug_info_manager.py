@@ -222,7 +222,7 @@ class DebugInfoManager:
             context_memory_updated=context_memory_updated,
             is_project_chat=is_project_chat,
         )
-        if project_memory is not None:
+        if is_project_chat and project_memory is not None:
             analytics["project_memory"] = AnalyticsProjectMemory(**project_memory)
         self.add("analytics", analytics)
 

@@ -742,6 +742,34 @@ class TestAddAnalytics:
         assert analytics["project_memory"]["load_status"] == "loaded"
 
     @pytest.mark.ai
+    def test_add_analytics__project_memory_without_project_chat__is_left_out(
+        self, debug_info_manager: DebugInfoManager
+    ) -> None:
+        """
+        Purpose: Verify a project_memory entry is ignored when is_project_chat is False.
+        Why this matters: The snapshot must never hold project memory for a non-project chat.
+        Setup summary: Pass an entry without the flag; assert the key is absent.
+        """
+        debug_info_manager.add_analytics(
+            [],
+            language_model=self.language_model,
+            tool_display_names=self.tool_display_names,
+            project_memory=AnalyticsProjectMemory(
+                has_memory=False,
+                load_status="empty",
+                size_kb=None,
+                tokens=None,
+                truncated=False,
+                age_hours=None,
+                load_ms=12,
+            ),
+        )
+
+        analytics = debug_info_manager.get()["analytics"]
+        assert analytics["is_project_chat"] is False
+        assert "project_memory" not in analytics
+
+    @pytest.mark.ai
     def test_add_analytics__total_time_to_answer_ms__always_present_as_null(
         self, debug_info_manager: DebugInfoManager
     ) -> None:
