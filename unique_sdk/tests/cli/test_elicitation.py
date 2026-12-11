@@ -8,6 +8,7 @@ dispatch in :mod:`unique_sdk.cli.shell`.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from io import StringIO
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -1159,13 +1160,9 @@ class TestVisibleRespondCleanup:
         assert mock_msg_modify.call_count == 1
         modify_kwargs = mock_msg_modify.call_args[1]
         assert modify_kwargs["text"] == "Clarifying question answered."
-        # Regression: `completedAt` must be an ISO-8601 string, not a raw
-        # datetime — the wire serializer (``json.dumps``) can't encode
-        # datetime and the backend rejected such bodies silently, leaving
-        # the placeholder visually "running" in the chat UI.
         completed_at = modify_kwargs["completedAt"]
-        assert isinstance(completed_at, str)
-        assert completed_at.endswith("Z")
+        assert isinstance(completed_at, datetime)
+        assert completed_at.utcoffset() == timedelta(0)
 
     @patch("unique_sdk.Message.modify")
     @patch("unique_sdk.MessageLog.update")

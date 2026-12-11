@@ -1,0 +1,13 @@
+component: SDK
+kind: Fixed
+body: >-
+  A `datetime` passed in a request body, such as `completedAt`,
+  `startedStreamingAt` or `stoppedStreamingAt` on `Message.create` and
+  `Message.modify`, is sent as an ISO 8601 string in UTC (a naive one is read
+  as UTC) instead of failing with
+  "Object of type datetime is not JSON serializable". These fields also accept
+  a string, which is sent unchanged.
+time: 2026-12-09T16:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31414
