@@ -10,6 +10,7 @@ from unique_toolkit._common.utils.jinja.sandbox import sandboxed_template
 from unique_toolkit.agentic.chat_title import ChatTitleGenerator
 from unique_toolkit.agentic.debug_info_manager.debug_info_manager import (
     AnalyticsLanguageModel,
+    AnalyticsProjectMemory,
     DebugInfoManager,
 )
 from unique_toolkit.agentic.evaluation.evaluation_manager import EvaluationManager
@@ -71,7 +72,12 @@ from unique_orchestrator._builders.inject_tool_reminders import (
 )
 from unique_orchestrator._builders.skill_setup import preload_invoked_skills
 from unique_orchestrator.config import UniqueAIConfig
-from unique_orchestrator.project_memory import render_project_memory
+from unique_orchestrator.project_memory import (
+    ProjectMemoryLoad,
+    ProjectMemoryRender,
+    project_memory_analytics,
+    render_project_memory_block,
+)
 from unique_orchestrator.settings import env_settings
 from unique_orchestrator.user_space_instructions import (
     ensure_precedence_line,
@@ -137,7 +143,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
-        project_memory_text: str | None = None,
+        project_memory: ProjectMemoryLoad | None = None,
     ) -> None: ...
 
     # Responses API Dependencies
@@ -165,7 +171,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
-        project_memory_text: str | None = None,
+        project_memory: ProjectMemoryLoad | None = None,
     ) -> None: ...
 
     def __init__(
@@ -192,7 +198,7 @@ class UniqueAI:
         user_memory_text: str = "",
         selected_uploaded_content_ids: frozenset[str] | None = None,
         chat_title_generator: ChatTitleGenerator | None = None,
-        project_memory_text: str | None = None,
+        project_memory: ProjectMemoryLoad | None = None,
     ) -> None:
         self._logger = logger
         self._event = event
@@ -201,7 +207,9 @@ class UniqueAI:
         self._content_service = content_service
         self._uploaded_documents = uploaded_documents or []
         self._user_memory_text = user_memory_text
-        self._project_memory_text = project_memory_text
+        self._project_memory = project_memory
+        # First render of this run: the block is the same on every iteration.
+        self._project_memory_render: ProjectMemoryRender | None = None
         self._skill_choices: list[SkillReference] = getattr(
             event.payload, "skill_choices", []
         )
@@ -306,6 +314,7 @@ class UniqueAI:
         # cancellation) must not report the previous run's artifacts.
         self._generated_files_info = None
         self._context_memory_updated = None
+        self._project_memory_render = None
         # Pending pre-run usage (e.g. the user-memory load-time condense call)
         # must be captured unconditionally, before it's known whether this
         # turn will even reach postprocessors -- otherwise a turn that exits
@@ -502,6 +511,8 @@ class UniqueAI:
                 artifacts=self._generated_files_info,
                 context_memory_updated=self._context_memory_updated,
                 invocations=self._invocation_stats,
+                is_project_chat=self._is_project_chat,
+                project_memory=self._project_memory_analytics(),
             )
 
             # DeepResearch always takes control (see `takes_control()`), so a run
@@ -923,17 +934,35 @@ class UniqueAI:
             user_memory=self._user_memory_text,
         )
         # Project chats only; the block has its own template, appended here.
-        if self._event.payload.project_id:
-            project_memory_block = render_project_memory(
-                self._project_memory_text,
-                config=self._config.agent.services.project_memory_config,
-                language_model=self._config.space.language_model,
-                logger=self._logger,
-            )
+        if self._is_project_chat:
+            project_memory_block = self._project_memory_block()
             if project_memory_block:
                 system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
         return ensure_precedence_line(
             system_message, self._config.space.user_space_instructions or ""
+        )
+
+    @property
+    def _is_project_chat(self) -> bool:
+        return bool(self._event.payload.project_id)
+
+    def _project_memory_block(self) -> str | None:
+        """The project memory block, rendered on the first call of a run and reused."""
+        if self._project_memory_render is None:
+            self._project_memory_render = render_project_memory_block(
+                self._project_memory.text if self._project_memory else None,
+                config=self._config.agent.services.project_memory_config,
+                language_model=self._config.space.language_model,
+                logger=self._logger,
+            )
+        return self._project_memory_render.block
+
+    def _project_memory_analytics(self) -> AnalyticsProjectMemory | None:
+        """Analytics entry for project chats with a loaded memory, else ``None``."""
+        if not self._is_project_chat or self._project_memory is None:
+            return None
+        return project_memory_analytics(
+            self._project_memory, self._project_memory_render
         )
 
     def _finalize_loop_timing(self, loop_start: float) -> None:

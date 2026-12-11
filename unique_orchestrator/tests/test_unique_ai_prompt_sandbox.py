@@ -149,7 +149,10 @@ class TestPromptTemplatesAreSandboxed:
         )
         from unique_toolkit.language_model.infos import LanguageModelInfo
 
-        from unique_orchestrator.project_memory import ProjectMemoryConfig
+        from unique_orchestrator.project_memory import (
+            ProjectMemoryConfig,
+            ProjectMemoryLoad,
+        )
 
         unique_ai._config.agent.prompt_config.system_prompt_template = (
             "{{ project_name }}: {{ custom_instructions }}"
@@ -158,7 +161,9 @@ class TestPromptTemplatesAreSandboxed:
             DEFAULT_LANGUAGE_MODEL
         )
         unique_ai._config.agent.services.project_memory_config = ProjectMemoryConfig()
-        unique_ai._project_memory_text = "## Decisions\n- Ship in two waves."
+        unique_ai._project_memory = ProjectMemoryLoad(
+            text="## Decisions\n- Ship in two waves.", status="loaded"
+        )
 
         prompt = await unique_ai._render_system_prompt()
 
@@ -166,6 +171,33 @@ class TestPromptTemplatesAreSandboxed:
         assert prompt.endswith(
             "<project_memory>\n## Decisions\n- Ship in two waves.\n</project_memory>"
         )
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_project_memory_is_rendered_once_per_run(
+        self, unique_ai: "UniqueAI", monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from unittest.mock import MagicMock
+
+        from unique_orchestrator.project_memory import (
+            ProjectMemoryLoad,
+            ProjectMemoryRender,
+        )
+
+        render = MagicMock(return_value=ProjectMemoryRender(block="BLOCK", tokens=1))
+        monkeypatch.setattr(
+            "unique_orchestrator.unique_ai.render_project_memory_block", render
+        )
+        unique_ai._config.agent.prompt_config.system_prompt_template = (
+            "{{ project_name }}: {{ custom_instructions }}"
+        )
+        unique_ai._project_memory = ProjectMemoryLoad(text="memory", status="loaded")
+
+        first = await unique_ai._render_system_prompt()
+        second = await unique_ai._render_system_prompt()
+
+        assert first == second == "Unique: be nice\n\nBLOCK"
+        render.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_system_prompt_without_project_memory_is_unchanged(
@@ -184,8 +216,12 @@ class TestPromptTemplatesAreSandboxed:
         unique_ai._config.agent.prompt_config.system_prompt_template = (
             "{{ project_name }}: {{ custom_instructions }}"
         )
+        from unique_orchestrator.project_memory import ProjectMemoryLoad
+
         unique_ai._event.payload.project_id = None
-        unique_ai._project_memory_text = "## Decisions\n- Ship in two waves."
+        unique_ai._project_memory = ProjectMemoryLoad(
+            text="## Decisions\n- Ship in two waves.", status="loaded"
+        )
 
         assert await unique_ai._render_system_prompt() == "Unique: be nice"
 
