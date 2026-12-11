@@ -79,6 +79,20 @@ class Space(APIResource["Space"]):
         mcpServerId: str
         tools: NotRequired[list["Space.McpServerToolParams"] | None]
 
+    class ScopeRuleParams(TypedDict):
+        """
+        A knowledge-base scope rule to write on a space.
+
+        ``rule`` is a UniqueQL object. The admin UI shows the rule titled
+        ``knowledge-base`` as the folder scope and rules titled ``advanced-filter``
+        as the filter. On update, send a rule's ``id`` to keep and update it.
+        """
+
+        title: str
+        rule: dict[str, Any]
+        isAdvanced: NotRequired[bool]
+        id: NotRequired[str]
+
     class CreateSpaceParams(RequestOptions):
         name: str
         fallbackModule: str
@@ -100,6 +114,7 @@ class Space(APIResource["Space"]):
         subAgentSettings: NotRequired["Space.SubAgentSettings | None"]
         subAgentIds: NotRequired[list[str] | None]
         mcpServers: NotRequired[list["Space.McpServerParams"] | None]
+        scopeRules: NotRequired[list["Space.ScopeRuleParams"]]
 
     class UpdateParams(RequestOptions):
         name: NotRequired[str | None]
@@ -122,6 +137,7 @@ class Space(APIResource["Space"]):
         subAgentSettings: NotRequired["Space.SubAgentSettings | None"]
         subAgentIds: NotRequired[list[str] | None]
         mcpServers: NotRequired[list["Space.McpServerParams"] | None]
+        scopeRules: NotRequired[list["Space.ScopeRuleParams"]]
 
     class AccessEntry(TypedDict):
         entityId: str

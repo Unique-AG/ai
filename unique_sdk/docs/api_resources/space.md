@@ -87,6 +87,7 @@ Spaces are conversational assistants with configured tools, scope rules, and mod
     - `subAgentSettings` (Dict, optional) - Tool settings for a sub-agent. See [`Space.SubAgentSettings`](#spacesubagentsettings) for structure.
     - `subAgentIds` (List[str], optional) - Full list of sub-agent assistant IDs to link to this parent space
     - `mcpServers` (List[McpServerParams], optional) - MCP servers (connectors) to attach, each with its tool selection. See [`Space.McpServerParams`](#spacemcpserverparams). An unknown `mcpServerId` returns 404; a space-restricted server, an unknown tool name, or enabling a tool the company has disabled returns 400. Nothing is created when the input is rejected.
+    - `scopeRules` (List[ScopeRuleParams], optional) - Knowledge-base folder scope and filter rules. See [`Space.ScopeRuleParams`](#spacescoperuleparams). An invalid rule returns 400.
 
     **Returns:**
 
@@ -262,6 +263,7 @@ Spaces are conversational assistants with configured tools, scope rules, and mod
     - `subAgentSettings` (Dict, optional) - Tool settings for a sub-agent. See [`Space.SubAgentSettings`](#spacesubagentsettings) for structure.
     - `subAgentIds` (List[str], optional) - Full replacement list of caller-visible linked sub-agent assistant IDs. Pass `[]` to remove all caller-visible linked sub-agents. Omit the field to keep existing links unchanged. Linked sub-agents hidden from the caller because they lack Use access are preserved by the API.
     - `mcpServers` (List[McpServerParams], optional) - MCP servers to attach or change. Only listed servers change; servers that are not listed keep their state. Pass `"tools": []` to disable a server for the space. See [`Space.McpServerParams`](#spacemcpserverparams).
+    - `scopeRules` (List[ScopeRuleParams], optional) - Full replacement list of scope rules. Omit to keep the current rules, pass `[]` to remove them all, and send a rule's `id` (from `Space.get_space()`) to keep and update that rule. See [`Space.ScopeRuleParams`](#spacescoperuleparams).
 
     **Returns:**
 
@@ -1134,6 +1136,19 @@ Spaces are conversational assistants with configured tools, scope rules, and mod
     - `tools` (List[McpServerToolParams] | None, optional) - The complete tool selection for this server. Each entry has `name` (str) and `isEnabled` (bool). Listed tools take the given state, unlisted tools are disabled, and an empty list disables the server for the space. Omit to enable every tool the company has enabled.
 
     Module configurations can also reference MCP tools (`configuration.mcpTool` with `mcpServerId`). Those entries are applied first, so `mcpServers` wins for a server that appears in both.
+
+    **Used in:** `Space.create_space()`, `Space.update_space()`
+
+#### Space.ScopeRuleParams {#spacescoperuleparams}
+
+??? note "The `Space.ScopeRuleParams` type writes a knowledge-base scope rule on a space"
+
+    **Fields:**
+
+    - `title` (str) - The admin UI shows the rule titled `knowledge-base` as the folder scope and rules titled `advanced-filter` as the filter
+    - `rule` (Dict[str, Any]) - [UniqueQL](../uniqueql.md) rule. Folder rules use `folderIdPath` with `contains` and `uniquepathid://<scope_id>`; folder IDs differ per environment (see `Folder.get_info`)
+    - `isAdvanced` (bool, optional) - Whether the admin UI opens the rule in its JSON editor (`True`) or its visual rule builder (`False`). Defaults to `False`
+    - `id` (str, optional) - Existing rule ID to keep and update (`Space.update_space()` only)
 
     **Used in:** `Space.create_space()`, `Space.update_space()`
 
