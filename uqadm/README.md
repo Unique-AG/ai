@@ -280,6 +280,7 @@ uqadm space upsert -f backup.yaml --dry-run
 | `--no-access` | Do not add the snapshot's access entries; the destination ACL is left untouched. |
 | `--with-mcp-servers` | Also attach MCP server bindings (`assistantMcpServers`), matched against the destination's servers. See [MCP matching](#mcp-matching-upsert--migrate). |
 | `--mcp-match` | `id` (default) or `name`. Used with `--with-mcp-servers`. |
+| `--with-scope-rules` | Also apply the snapshot's scope rules. They replace the destination's rules, and an empty list clears them. Folder IDs must exist in the destination. |
 
 See [What is and isn't copied](#what-is-and-isnt-copied-upsert--migrate) below.
 
@@ -334,7 +335,7 @@ uqadm space migrate --source "qa:space_src123" --destination "prod:" --dry-run
 
 Supported URL path markers: `/space/<id>`, `/custom-space/<id>`, `/swappable-intelligence-space/<id>`.
 
-Migrates top-level space fields including `languageModel`, `allowModelSwitching`, `switchableLanguageModels` (user model selection toggle and allowed model list), `settings`, `assistantPrompts`, and modules matched by name. Scope rules and briefings are not migrated; MCP bindings only with `--with-mcp-servers` (see MCP matching below).
+Migrates top-level space fields including `languageModel`, `allowModelSwitching`, `switchableLanguageModels` (user model selection toggle and allowed model list), `settings`, `assistantPrompts`, scope rules (same environment only), and modules matched by name. Briefings are not migrated; MCP bindings only with `--with-mcp-servers` (see MCP matching below).
 
 #### What is and isn't copied (upsert / migrate)
 
@@ -344,7 +345,7 @@ Migrates top-level space fields including `languageModel`, `allowModelSwitching`
 | Modules | **Update:** matched to destination modules **by name**; unmatched source modules are skipped with a warning. **Create:** all modules created. |
 | Module `configuration` (incl. knowledge `scopeIds`) | Copied verbatim. Scope ids don't carry over to another environment, so check them after a cross-environment run. |
 | Access (`assistantAccess`) | **Merged** into the destination via `Space.add_space_access`. Existing entries are never removed, but source entries are added. Pass `--no-access` to leave the destination ACL untouched. |
-| Scope rules | **Never applied.** The public API can't write scope rules; configure them manually in the destination space. A warning is printed when the source has any. |
+| Scope rules | **Replaced** on the destination (source rule IDs are dropped). `migrate` copies them within one environment and skips them across environments, with a warning, because folder IDs differ per environment. `upsert` applies them only with `--with-scope-rules`; folder IDs in the file must exist in the destination, and an empty list clears the destination's rules. |
 | MCP server bindings | Top-level `assistantMcpServers` only with `--with-mcp-servers`, matched against the destination's servers (see MCP matching below). Only listed servers change; servers already bound on the destination are not removed. MCP tool entries *inside module `configuration`* are copied with the module config, whatever the flag, and their `mcpServerId` values are not rewritten. |
 
 **Push config to an existing space without touching its access rights:**
@@ -402,10 +403,12 @@ uqadm space upsert -f "$BACKUP" --slot prod --target space_dst
 ```
 
 To restore top-level `assistantMcpServers` too, add `--with-mcp-servers` to both
-the dry run and the write. This **isn't a full rollback**: upsert reapplies the
-supported configuration fields and only *adds* saved access entries. It doesn't
-revoke access granted after the backup, remove modules or MCP bindings added
-since, or restore scope rules.
+the dry run and the write. To restore scope rules, add `--with-scope-rules` the
+same way; without it, upsert skips them with a warning and scope rules changed
+since the backup stay as they are. This **isn't a full rollback**: upsert
+reapplies the supported configuration fields and only *adds* saved access
+entries. It doesn't revoke access granted after the backup, or remove modules or
+MCP bindings added since.
 
 #### MCP matching (upsert / migrate)
 
