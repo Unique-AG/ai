@@ -403,10 +403,12 @@ uqadm space upsert -f "$BACKUP" --slot prod --target space_dst
 ```
 
 To restore top-level `assistantMcpServers` too, add `--with-mcp-servers` to both
-the dry run and the write. This **isn't a full rollback**: upsert reapplies the
-supported configuration fields and only *adds* saved access entries. It doesn't
-revoke access granted after the backup, or remove modules or MCP bindings added
-since.
+the dry run and the write. To restore scope rules, add `--with-scope-rules` the
+same way; without it, upsert skips them with a warning and scope rules changed
+since the backup stay as they are. This **isn't a full rollback**: upsert
+reapplies the supported configuration fields and only *adds* saved access
+entries. It doesn't revoke access granted after the backup, or remove modules or
+MCP bindings added since.
 
 #### MCP matching (upsert / migrate)
 
