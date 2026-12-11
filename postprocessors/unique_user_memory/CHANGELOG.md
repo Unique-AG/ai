@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.50.1](https://github.com/Unique-AG/ai/compare/unique-user-memory-v2026.50.0...unique-user-memory-v2026.50.1) (2026-12-11)
+
+
+### Miscellaneous
+
+* **unique-user-memory:** Synchronize ai versions
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-user-memory-v2026.48.0...unique-user-memory-v2026.50.0) (2026-12-04)
 
 

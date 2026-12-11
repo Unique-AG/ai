@@ -1,6 +1,6 @@
 [project]
 name = "unique_chat_history_search"
-version = "2026.50.0"
+version = "2026.50.1"
 description = "ChatHistorySearch tool: search and read the user's earlier chats in Unique AI (today: those of the current project)."
 readme = "README.md"
 license = { text = "Proprietary" }
