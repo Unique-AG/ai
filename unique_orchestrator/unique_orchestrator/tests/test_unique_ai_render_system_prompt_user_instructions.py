@@ -5,12 +5,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from unique_orchestrator.user_space_instructions import PRECEDENCE_LINE
+
 if TYPE_CHECKING:
     from unique_orchestrator.unique_ai import UniqueAI
 
 
 class TestRenderSystemPromptUserInstructions:
-    """Test suite for user_space_instructions merging in UniqueAI._render_system_prompt"""
+    """End-user instructions never enter the system prompt; only the precedence line does."""
 
     @pytest.fixture
     def mock_unique_ai(self) -> "UniqueAI":
@@ -94,7 +96,7 @@ class TestRenderSystemPromptUserInstructions:
 
     @pytest.mark.ai
     @pytest.mark.asyncio
-    async def test_appends_user_space_instructions_when_present(
+    async def test_user_space_instructions_stay_out_and_add_the_precedence_line(
         self, mock_unique_ai: "UniqueAI"
     ) -> None:
         mock_unique_ai._config.space.custom_instructions = "Admin rules."
@@ -104,16 +106,11 @@ class TestRenderSystemPromptUserInstructions:
 
         result = await mock_unique_ai._render_system_prompt()
 
-        expected = (
-            "Admin rules."
-            "\n\nAdditional instructions provided by the user:\n"
-            "Please respond in French."
-        )
-        assert result == expected
+        assert result == f"Admin rules.\n\n{PRECEDENCE_LINE}"
 
     @pytest.mark.ai
     @pytest.mark.asyncio
-    async def test_appends_user_space_instructions_when_custom_instructions_is_empty(
+    async def test_only_the_precedence_line_when_custom_instructions_is_empty(
         self, mock_unique_ai: "UniqueAI"
     ) -> None:
         mock_unique_ai._config.space.custom_instructions = ""
@@ -121,27 +118,7 @@ class TestRenderSystemPromptUserInstructions:
 
         result = await mock_unique_ai._render_system_prompt()
 
-        expected = "\n\nAdditional instructions provided by the user:\nBe concise."
-        assert result == expected
-
-    @pytest.mark.ai
-    @pytest.mark.asyncio
-    async def test_combined_instructions_preserve_multiline_user_space_instructions(
-        self, mock_unique_ai: "UniqueAI"
-    ) -> None:
-        mock_unique_ai._config.space.custom_instructions = "Base prompt."
-        mock_unique_ai._config.space.user_space_instructions = (
-            "Line one.\nLine two.\nLine three."
-        )
-
-        result = await mock_unique_ai._render_system_prompt()
-
-        expected = (
-            "Base prompt."
-            "\n\nAdditional instructions provided by the user:\n"
-            "Line one.\nLine two.\nLine three."
-        )
-        assert result == expected
+        assert result == PRECEDENCE_LINE
 
     @pytest.mark.ai
     @pytest.mark.asyncio

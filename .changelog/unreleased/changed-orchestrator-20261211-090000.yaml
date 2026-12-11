@@ -1,0 +1,7 @@
+component: Orchestrator
+kind: Changed
+body: 'Instructions written in a project or a customised space now reach the model as a separate `<project_instructions>` user message right after the system prompt, instead of being appended to the system prompt. The system prompt keeps the space administrator''s instructions, now labelled as such in the default template, and adds one line on how to weigh the project instructions; templates that do not render `custom_instructions` get it too. The token budget counts the instructions. New space config field `user_space_type` (`PROJECT` or `CUSTOMIZED`) labels the source.'
+time: 2026-12-11T09:00:00.000000+01:00
+custom:
+    Audience: admin
+    Ticket: UN-31549

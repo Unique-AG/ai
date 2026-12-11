@@ -180,6 +180,14 @@ class SpaceConfigBase(BaseToolConfig, Generic[T]):
         description="User instructions for the space provided by the user.",
     )
 
+    user_space_type: Literal["PROJECT", "CUSTOMIZED"] | None = Field(
+        default=None,
+        description=(
+            "Which kind of user space wrote user_space_instructions: a project "
+            "or a customized space. Labels the instructions for the model."
+        ),
+    )
+
     tools: list[ToolBuildConfig] = Field(
         default=[
             ToolBuildConfig(

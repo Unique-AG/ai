@@ -73,6 +73,13 @@ from unique_orchestrator._builders.skill_setup import preload_invoked_skills
 from unique_orchestrator.config import UniqueAIConfig
 from unique_orchestrator.project_memory import render_project_memory
 from unique_orchestrator.settings import env_settings
+from unique_orchestrator.user_space_instructions import (
+    ensure_precedence_line,
+    insert_after_system_prompt,
+    project_instructions_message,
+    system_prompt_for_token_budget,
+    with_precedence_line,
+)
 from unique_orchestrator.utils import resolve_other_options
 
 # Holds back message completion when the answer finishes before the title.
@@ -776,11 +783,17 @@ class UniqueAI:
         original_user_message = self._event.payload.user_message.text
         rendered_user_message_string = await self._render_user_prompt()
         rendered_system_message_string = await self._render_system_prompt()
+        instructions_message = project_instructions_message(
+            self._config.space.user_space_instructions or "",
+            self._config.space.user_space_type,
+        )
 
         messages = await self._history_manager.get_history_for_model_call(
             original_user_message,
             rendered_user_message_string,
-            rendered_system_message_string,
+            system_prompt_for_token_budget(
+                rendered_system_message_string, instructions_message
+            ),
             self._postprocessor_manager.remove_from_text,
         )
 
@@ -797,7 +810,11 @@ class UniqueAI:
             if prompts.tool_system_reminder_for_user_prompt:
                 tool_reminders.append(prompts.tool_system_reminder_for_user_prompt)
         messages = inject_tool_reminders_into_user_message(messages, tool_reminders)
-        return messages
+        return insert_after_system_prompt(
+            messages,
+            system_prompt=rendered_system_message_string,
+            message=instructions_message,
+        )
 
     async def _render_user_prompt(self) -> str:
         user_message_template = sandboxed_template(
@@ -883,13 +900,10 @@ class UniqueAI:
             doc for doc in self._uploaded_documents if doc.is_expired()
         ]
 
-        # Combine custom instructions and user instructions
-        custom_instructions = self._config.space.custom_instructions
-        if self._config.space.user_space_instructions:
-            custom_instructions += (
-                "\n\nAdditional instructions provided by the user:\n"
-                + self._config.space.user_space_instructions
-            )
+        custom_instructions = with_precedence_line(
+            self._config.space.custom_instructions,
+            self._config.space.user_space_instructions or "",
+        )
 
         system_message = system_prompt_template.render(
             model_info=self._config.space.language_model.model_dump(mode="json"),
@@ -918,7 +932,9 @@ class UniqueAI:
             )
             if project_memory_block:
                 system_message = f"{system_message.rstrip()}\n\n{project_memory_block}"
-        return system_message
+        return ensure_precedence_line(
+            system_message, self._config.space.user_space_instructions or ""
+        )
 
     def _finalize_loop_timing(self, loop_start: float) -> None:
         self._current_loop_timing["total_loop_time"] = round(

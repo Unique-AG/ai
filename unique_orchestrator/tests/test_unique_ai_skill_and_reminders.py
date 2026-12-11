@@ -57,6 +57,7 @@ def mock_unique_ai(monkeypatch: pytest.MonkeyPatch) -> "UniqueAI":
     mock_config.agent.experimental.open_file_tool_config.enabled = False
     mock_config.agent.experimental.responses_api_config.use_responses_api = False
     mock_config.agent.experimental.use_responses_api = False
+    mock_config.space.user_space_instructions = ""
 
     return UniqueAI(
         logger=MagicMock(),
