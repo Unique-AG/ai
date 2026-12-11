@@ -27,7 +27,6 @@ from uqadm.space.migrate import (
     resolve_access_entries,
     sync_assistant_access,
     warn_mcp_servers_not_applied,
-    warn_scope_rules_not_applied,
 )
 
 
@@ -39,7 +38,6 @@ def load_space_snapshot(path: Path) -> dict[str, Any]:
 def _emit_snapshot_warnings(
     snapshot: dict[str, Any], *, with_mcp_servers: bool = False
 ) -> None:
-    warn_scope_rules_not_applied(list_len(snapshot.get("scopeRules")))
     if not with_mcp_servers:
         warn_mcp_servers_not_applied(list_len(snapshot.get("assistantMcpServers")))
     # With --with-mcp-servers the bindings are reported from the built payload
@@ -49,6 +47,13 @@ def _emit_snapshot_warnings(
         typer.echo(
             f"Note: snapshot lists {len(prompts)} assistant prompt(s); "
             "these will be applied on create/update.",
+            err=True,
+        )
+    rules = snapshot.get("scopeRules")
+    if rules:
+        typer.echo(
+            f"Note: snapshot lists {len(rules)} scope rule(s); these will be "
+            "applied on create/update. Folder IDs must exist in the destination.",
             err=True,
         )
     if snapshot.get("subAgentSettings") is not None:

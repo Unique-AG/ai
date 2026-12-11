@@ -279,7 +279,7 @@ def test_upsert_dry_run_no_access_omits_access_line_and_warns(
     captured = capsys.readouterr()
     assert "would merge access" not in captured.out
     assert "--no-access set; skipping 1 access" in captured.err
-    assert "1 scope rule(s) are NOT applied" in captured.err
+    assert "snapshot lists 1 scope rule(s)" in captured.err
     assert "pass --with-mcp-servers" in captured.err
 
 

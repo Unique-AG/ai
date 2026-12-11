@@ -183,7 +183,7 @@ def space_upsert(
 
     Access entries in the snapshot are merged into the destination ACL
     (never removed); pass --no-access to leave the ACL untouched. Scope rules
-    are never applied.
+    in the snapshot replace the destination's scope rules.
     """
     resolved_slot = _resolve(slot)
     target_space_id: str | None = None
@@ -307,7 +307,8 @@ def space_migrate(
 
     Source access entries are merged into the destination ACL (never
     removed); pass --no-access to leave the destination ACL untouched.
-    Scope rules are never applied.
+    Scope rules replace the destination's within one environment and are
+    skipped across environments.
     """
     cmd_migrate(
         source,
