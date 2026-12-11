@@ -1,0 +1,7 @@
+component: Orchestrator
+kind: Fixed
+body: When a space has code execution enabled but the selected model cannot run code, the default system prompt now tells the model that this model cannot execute code or create files from code, even if it works with other models, instead of listing the python tool as not activated.
+time: 2026-12-11T16:45:00.000000+01:00
+custom:
+    Audience: user
+    Ticket: UN-24514
