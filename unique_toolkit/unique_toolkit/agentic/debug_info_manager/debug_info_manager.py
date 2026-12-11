@@ -1,5 +1,5 @@
 from collections import defaultdict
-from typing import Any, Required, TypedDict
+from typing import Any, Literal, NotRequired, Required, TypedDict
 
 from unique_toolkit.agentic.tools.openai_builtin import OpenAICodeInterpreterTool
 from unique_toolkit.agentic.tools.openai_builtin.base import OpenAIBuiltInToolName
@@ -59,11 +59,39 @@ class AnalyticsConsumptionByLlm(AnalyticsConsumption):
     model_name: str
 
 
+ProjectMemoryLoadStatus = Literal[
+    "loaded", "empty", "timeout", "error", "no_room", "over_budget"
+]
+
+
+class AnalyticsProjectMemory(TypedDict):
+    """Project memory in one project-chat turn. No ids or memory text."""
+
+    # The block was added to the system prompt this turn.
+    has_memory: bool
+    load_status: ProjectMemoryLoadStatus
+    # UTF-8 size of the rendered block in KiB; None without memory.
+    size_kb: float | None
+    # Tokens of the rendered block, counted with the turn's model; None without memory.
+    tokens: int | None
+    # The memory was cut to fit the token budget.
+    truncated: bool
+    # Hours since the memory was last written; None if never written or not loaded.
+    age_hours: float | None
+    # Wall time of the memory read.
+    load_ms: int
+
+
 class Analytics(TypedDict):
     answer_length: int
     artifacts_created_count: int | None
     artifacts_created_filetype: list[str] | None
     context_memory_updated: bool | None
+    # The turn ran in a project chat. Always present.
+    is_project_chat: bool
+    # Project chats only: the one key that is left out rather than null, so
+    # its presence matches `is_project_chat`.
+    project_memory: NotRequired[AnalyticsProjectMemory]
     # Sum of all model usages this turn. None when no invocations reported usage.
     consumption: AnalyticsConsumption | None
     # Per-model usage totals, sorted by model_name.
@@ -139,6 +167,8 @@ class DebugInfoManager:
         artifacts: ArtifactsDebugInfo | None = None,
         context_memory_updated: bool | None = None,
         invocations: list[LanguageModelInvocationStats] | None = None,
+        is_project_chat: bool = False,
+        project_memory: AnalyticsProjectMemory | None = None,
     ) -> None:
         """Add a stable 'analytics' snapshot for downstream ROI/usage reporting.
 
@@ -149,6 +179,10 @@ class DebugInfoManager:
         extract_tool_debug_info) can't leak into the frozen snapshot. Existing
         top-level keys (`tools`, `skills`, ...) are left untouched, so this is
         additive for consumers reading the old shape.
+
+        Every key is always present (null when unknown), except
+        `project_memory`: it is written only for project chats and left out
+        otherwise.
         """
         analytics_tools = [
             _to_analytics_tool_entry(tool, tool_display_names)
@@ -186,7 +220,10 @@ class DebugInfoManager:
             # None when the user-memory postprocessor is not activated for this
             # turn; True/False when it ran and did/didn't update the profile.
             context_memory_updated=context_memory_updated,
+            is_project_chat=is_project_chat,
         )
+        if is_project_chat and project_memory is not None:
+            analytics["project_memory"] = AnalyticsProjectMemory(**project_memory)
         self.add("analytics", analytics)
 
 
