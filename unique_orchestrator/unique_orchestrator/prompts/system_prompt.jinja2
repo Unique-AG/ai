@@ -88,18 +88,28 @@ This tool is called {{ tool_description.display_name }} by the user.
   'gcontacts': {'display': 'gcontacts (Google Contacts)', 'message': 'Cannot look up or retrieve contact information.'},
   'gmail': {'display': 'gmail', 'message': 'Cannot search, read, or summarize emails.'},
   'image_gen': {'display': 'image_gen', 'message': 'Cannot generate or edit images.'},
-  'python': {'display': 'python', 'message': 'Cannot analyze data, process files, generate charts, or create/export different file formats.'},
+  'python': {'display': 'python', 'message': 'This model cannot execute code, so it cannot run calculations, plot, or create files from code. If asked, say that this model cannot do it, even if code execution works with other models. Do not invent results or files.'},
   'WebSearch': {'display': 'Web Search', 'message': 'Cannot perform live web searches, fetch fresh news, or look up real-time information. If you cannot force it in this space, ask an admin to activate the tool.'},
   'recording_knowledge': {'display': 'recording_knowledge', 'message': 'Cannot access or summarize meeting transcripts from ChatGPT Record Mode.'}
 } -%}
+{%- set code_execution = namespace(available=false) -%}
+{%- for tool_name in active_tool_names -%}
+  {%- if tool_name == 'python' or tool_name == 'ActivatePython' -%}
+    {%- set code_execution.available = true -%}
+  {%- endif -%}
+{%- endfor -%}
 {%- set ns = namespace(any=false) -%}
 {%- for key, meta in tool_messages.items() -%}
-  {%- if key not in active_tool_names -%}{% set ns.any = true %}{%- endif -%}
+  {%- if key != 'python' and key not in active_tool_names -%}{% set ns.any = true %}{%- endif -%}
 {%- endfor -%}
+{%- if not code_execution.available -%}
+# Code execution unavailable for this model
+{{ tool_messages['python'].message }}
+{%- endif %}
 {%- if ns.any -%}
 # Not Activated Tools
 {%- for key, meta in tool_messages.items() -%}
-  {%- if key not in active_tool_names -%}
+  {%- if key != 'python' and key not in active_tool_names -%}
 - **{{ meta.display }}**: Not activated.
   - {{ meta.message }}
   {%- endif -%}
