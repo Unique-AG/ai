@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -12,6 +13,12 @@ from unique_toolkit.language_model.model_costs import MODEL_COSTS_FILE_ENV
 from unique_toolkit.language_model.schemas import LanguageModelTokenUsage
 
 from unique_orchestrator.unique_ai import UniqueAI
+
+if TYPE_CHECKING:
+    from unique_orchestrator.project_memory import (
+        ProjectMemoryLoad,
+        ProjectMemoryRender,
+    )
 
 MODEL_NAME = "gpt-4"
 
@@ -96,6 +103,7 @@ def _build_run_ua(loop_responses: list[MagicMock], max_iterations: int):
     dummy_event.payload.user_metadata = {}
     dummy_event.payload.tool_parameters = {}
     dummy_event.company_id = "company_1"
+    dummy_event.payload.project_id = None
 
     ua = UniqueAI(
         logger=MagicMock(),
@@ -835,3 +843,115 @@ models:
         payload = calls_by_key["llm_invocations"]
         assert len(payload) == 1
         assert payload[0]["tokenUsage"]["totalTokens"] == 10
+
+
+class TestProjectMemoryAnalytics:
+    """analytics.is_project_chat / analytics.project_memory (UN-31063)."""
+
+    @staticmethod
+    async def _run(
+        *,
+        project_id: str | None,
+        load: "ProjectMemoryLoad | None",
+        render: "ProjectMemoryRender | None" = None,
+        iterations: int = 1,
+    ) -> dict:
+        responses = [_make_loop_response(None) for _ in range(iterations)]
+        tool_call = MagicMock()
+        tool_call.name = "WebSearch"
+        for response in responses[:-1]:
+            response.tool_calls = [tool_call]
+        ua = _build_run_ua(responses, max_iterations=iterations)
+        ua._tool_manager.execute_selected_tools = AsyncMock(
+            return_value=[ToolCallResponse(id="call_1", name="WebSearch")]
+        )
+        ua._event.payload.project_id = project_id
+        ua._project_memory = load
+        ua._debug_info_manager = DebugInfoManager()
+        ua._config.space.language_model.family = "gpt"
+        ua._config.space.language_model.provider = "azure"
+
+        async def render_system_prompt() -> str:
+            # Stand-in for the real render: it records the first render only.
+            if ua._is_project_chat and ua._project_memory_render is None:
+                ua._project_memory_render = render
+            return "system"
+
+        ua._render_system_prompt = render_system_prompt  # type: ignore[method-assign]
+        await ua.run()
+        return ua._debug_info_manager.get()["analytics"]
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_non_project_chat__flag_false_and_key_left_out(self):
+        analytics = await self._run(project_id=None, load=None)
+
+        assert analytics["is_project_chat"] is False
+        assert "project_memory" not in analytics
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_project_chat_with_memory__key_present(self):
+        from unique_orchestrator.project_memory import (
+            ProjectMemoryLoad,
+            ProjectMemoryRender,
+        )
+
+        analytics = await self._run(
+            project_id="custom_space_1",
+            load=ProjectMemoryLoad(text="memory", status="loaded", load_ms=184),
+            render=ProjectMemoryRender(block="block", tokens=3),
+        )
+
+        assert analytics["is_project_chat"] is True
+        assert analytics["project_memory"]["has_memory"] is True
+        assert analytics["project_memory"]["tokens"] == 3
+        assert analytics["project_memory"]["load_ms"] == 184
+        assert "custom_space_1" not in str(analytics)
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_project_chat_with_empty_memory__key_present_without_memory(self):
+        from unique_orchestrator.project_memory import (
+            ProjectMemoryLoad,
+            ProjectMemoryRender,
+        )
+
+        analytics = await self._run(
+            project_id="custom_space_1",
+            load=ProjectMemoryLoad(text=None, status="empty"),
+            render=ProjectMemoryRender(block=None),
+        )
+
+        assert analytics["project_memory"]["has_memory"] is False
+        assert analytics["project_memory"]["load_status"] == "empty"
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_project_chat__invariant_holds(self):
+        from unique_orchestrator.project_memory import ProjectMemoryLoad
+
+        for project_id, load in [
+            (None, None),
+            ("custom_space_1", ProjectMemoryLoad(text=None, status="timeout")),
+        ]:
+            analytics = await self._run(project_id=project_id, load=load)
+            assert analytics["is_project_chat"] == ("project_memory" in analytics)
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_multi_iteration_turn__first_render_is_reported(self):
+        from unique_orchestrator.project_memory import (
+            ProjectMemoryLoad,
+            ProjectMemoryRender,
+        )
+
+        analytics = await self._run(
+            project_id="custom_space_1",
+            load=ProjectMemoryLoad(text="memory", status="loaded"),
+            render=ProjectMemoryRender(block="block", tokens=3),
+            iterations=2,
+        )
+
+        assert analytics["loop_iteration_count"] == 2
+        assert analytics["project_memory"]["tokens"] == 3

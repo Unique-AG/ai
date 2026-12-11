@@ -103,7 +103,10 @@ from unique_orchestrator.config import (
     UniqueAIConfig,
     UploadedSearchToolConfig,
 )
-from unique_orchestrator.project_memory import load_project_memory_text
+from unique_orchestrator.project_memory import (
+    ProjectMemoryLoad,
+    load_project_memory,
+)
 from unique_orchestrator.unique_ai import UniqueAI
 from unique_orchestrator.utils import filter_uploaded_documents_by_selection
 
@@ -244,7 +247,7 @@ class _CommonComponents(NamedTuple):
     a2a_manager: A2AManager
     mcp_servers: list[McpServer]
     user_memory_text: str
-    project_memory_text: str | None
+    project_memory: ProjectMemoryLoad | None
     chat_title_generator: ChatTitleGenerator | None
 
 
@@ -535,7 +538,7 @@ async def _build_common(
         )
         project_memory = (
             task_group.create_task(
-                load_project_memory_text(
+                load_project_memory(
                     event=event,
                     logger=logger,
                     language_model=config.space.language_model,
@@ -546,7 +549,7 @@ async def _build_common(
             else None
         )
     user_memory_text = user_memory.result()
-    project_memory_text = project_memory.result() if project_memory else None
+    project_memory_load = project_memory.result() if project_memory else None
 
     chat_title_generator = (
         ChatTitleGenerator(
@@ -574,7 +577,7 @@ async def _build_common(
         tool_manager_config=tool_manager_config,
         mcp_servers=event.payload.mcp_servers,
         user_memory_text=user_memory_text,
-        project_memory_text=project_memory_text,
+        project_memory=project_memory_load,
         postprocessor_manager=postprocessor_manager,
         response_watcher=response_watcher,
         message_step_logger=message_step_logger,
@@ -822,7 +825,7 @@ async def _build_responses(
         loop_iteration_runner=loop_iteration_runner,
         agent_file_registry=agent_file_registry,
         user_memory_text=common_components.user_memory_text,
-        project_memory_text=common_components.project_memory_text,
+        project_memory=common_components.project_memory,
         selected_uploaded_content_ids=(
             frozenset(selected_uploaded_content_ids)
             if selected_uploaded_content_ids is not None
@@ -936,7 +939,7 @@ async def _build_completions(
         message_step_logger=common_components.message_step_logger,
         loop_iteration_runner=loop_iteration_runner,
         user_memory_text=common_components.user_memory_text,
-        project_memory_text=common_components.project_memory_text,
+        project_memory=common_components.project_memory,
         chat_title_generator=common_components.chat_title_generator,
     )
 
