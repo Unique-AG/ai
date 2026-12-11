@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-search-proxy-sdk-v2026.50.0...unique-search-proxy-sdk-v2026.52.0) (2026-12-11)
+
+
+### Features
+
+* **search-proxy:** add Firecrawl as a web search engine [UN-30449] ([#2892](https://github.com/Unique-AG/ai/issues/2892)) ([4f63a7f](https://github.com/Unique-AG/ai/commit/4f63a7f2c2d05586dc1b7e4f2b7b0a2076823da8))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-search-proxy-sdk-v2026.48.0...unique-search-proxy-sdk-v2026.50.0) (2026-12-04)
 
 

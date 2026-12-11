@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.50.0...unique-toolkit-v2026.52.0) (2026-12-11)
+
+
+### Features
+
+* **toolkit:** add deepseek-v4-1-flash-1017 model info ([#2948](https://github.com/Unique-AG/ai/issues/2948)) ([48fa019](https://github.com/Unique-AG/ai/commit/48fa0191074db8f3e824a136d3beba18a801967e))
+* **toolkit:** wait for row reruns in wait_for_run [UN-30867] ([#2902](https://github.com/Unique-AG/ai/issues/2902)) ([3c7a423](https://github.com/Unique-AG/ai/commit/3c7a4239e3d9df6de475200f962c34762fae00d3))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.48.0...unique-toolkit-v2026.50.0) (2026-12-04)
 
 

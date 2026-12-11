@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-chat-history-search-v2026.50.0...unique-chat-history-search-v2026.52.0) (2026-12-11)
+
+
+### Features
+
+* **chat-history-search:** link cited chats as unique://chat/&lt;chat_id&gt; [UN-31424] ([#2945](https://github.com/Unique-AG/ai/issues/2945)) ([e504a53](https://github.com/Unique-AG/ai/commit/e504a538aca648c65cb23827a25c891541b68771))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-chat-history-search-v2026.48.0...unique-chat-history-search-v2026.50.0) (2026-12-04)
 
 
