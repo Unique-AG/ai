@@ -107,6 +107,20 @@ class LanguageModelName(StrEnum):
     ANTHROPIC_CLAUDE_OPUS_5 = "litellm:anthropic-claude-opus-5"
     ANTHROPIC_CLAUDE_OPUS_5_5 = "litellm:anthropic-claude-opus-5-5"
     ANTHROPIC_CLAUDE_FABLE_5 = "litellm:anthropic-claude-fable-5"
+    # Upstream Anthropic model ids. LiteLLM serves them next to the anthropic-
+    # and vertex- aliases because the Claude Agent SDK calls models by these ids.
+    NATIVE_CLAUDE_HAIKU_4_5_20251001 = "litellm:claude-haiku-4-5-20251001"
+    NATIVE_CLAUDE_HAIKU_5_5 = "litellm:claude-haiku-5-5"
+    NATIVE_CLAUDE_SONNET_4_6 = "litellm:claude-sonnet-4-6"
+    NATIVE_CLAUDE_SONNET_5 = "litellm:claude-sonnet-5"
+    NATIVE_CLAUDE_SONNET_5_5 = "litellm:claude-sonnet-5-5"
+    NATIVE_CLAUDE_OPUS_4_5_20251101 = "litellm:claude-opus-4-5-20251101"
+    NATIVE_CLAUDE_OPUS_4_6 = "litellm:claude-opus-4-6"
+    NATIVE_CLAUDE_OPUS_4_7 = "litellm:claude-opus-4-7"
+    NATIVE_CLAUDE_OPUS_4_8 = "litellm:claude-opus-4-8"
+    NATIVE_CLAUDE_OPUS_5 = "litellm:claude-opus-5"
+    NATIVE_CLAUDE_OPUS_5_5 = "litellm:claude-opus-5-5"
+    NATIVE_CLAUDE_FABLE_5 = "litellm:claude-fable-5"
     GEMINI_2_0_FLASH = "litellm:gemini-2-0-flash"
     GEMINI_2_5_FLASH = "litellm:gemini-2-5-flash"
     GEMINI_2_5_FLASH_LITE = "litellm:gemini-2-5-flash-lite"
@@ -1823,7 +1837,10 @@ class LanguageModelInfo(BaseModel):
                     published_at=date(2025, 2, 24),
                     supported_reasoning_efforts=[],
                 )
-            case LanguageModelName.ANTHROPIC_CLAUDE_HAIKU_4_5:
+            case (
+                LanguageModelName.ANTHROPIC_CLAUDE_HAIKU_4_5
+                | LanguageModelName.NATIVE_CLAUDE_HAIKU_4_5_20251001
+            ):
                 return cls(
                     name=model_name,
                     capabilities=[
@@ -1847,6 +1864,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_HAIKU_5_5
                 | LanguageModelName.VERTEX_CLAUDE_HAIKU_5_5
+                | LanguageModelName.NATIVE_CLAUDE_HAIKU_5_5
             ):
                 return cls(
                     name=model_name,
@@ -1923,6 +1941,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_SONNET_4_6
                 | LanguageModelName.VERTEX_CLAUDE_SONNET_4_6
+                | LanguageModelName.NATIVE_CLAUDE_SONNET_4_6
             ):
                 return cls(
                     name=model_name,
@@ -1949,6 +1968,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5
                 | LanguageModelName.VERTEX_CLAUDE_SONNET_5
+                | LanguageModelName.NATIVE_CLAUDE_SONNET_5
             ):
                 return cls(
                     name=model_name,
@@ -1985,6 +2005,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_5
                 | LanguageModelName.VERTEX_CLAUDE_SONNET_5_5
+                | LanguageModelName.NATIVE_CLAUDE_SONNET_5_5
             ):
                 return cls(
                     name=model_name,
@@ -2059,7 +2080,10 @@ class LanguageModelInfo(BaseModel):
                     published_at=date(2025, 5, 1),
                     supported_reasoning_efforts=[],
                 )
-            case LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_5:
+            case (
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_5
+                | LanguageModelName.NATIVE_CLAUDE_OPUS_4_5_20251101
+            ):
                 return cls(
                     name=model_name,
                     capabilities=[
@@ -2086,6 +2110,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_6
                 | LanguageModelName.VERTEX_CLAUDE_OPUS_4_6
+                | LanguageModelName.NATIVE_CLAUDE_OPUS_4_6
             ):
                 return cls(
                     name=model_name,
@@ -2112,6 +2137,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_7
                 | LanguageModelName.VERTEX_CLAUDE_OPUS_4_7
+                | LanguageModelName.NATIVE_CLAUDE_OPUS_4_7
             ):
                 return cls(
                     name=model_name,
@@ -2145,6 +2171,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_8
                 | LanguageModelName.VERTEX_CLAUDE_OPUS_4_8
+                | LanguageModelName.NATIVE_CLAUDE_OPUS_4_8
             ):
                 return cls(
                     name=model_name,
@@ -2178,6 +2205,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5
                 | LanguageModelName.VERTEX_CLAUDE_OPUS_5
+                | LanguageModelName.NATIVE_CLAUDE_OPUS_5
             ):
                 return cls(
                     name=model_name,
@@ -2211,6 +2239,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5_5
                 | LanguageModelName.VERTEX_CLAUDE_OPUS_5_5
+                | LanguageModelName.NATIVE_CLAUDE_OPUS_5_5
             ):
                 return cls(
                     name=model_name,
@@ -2246,6 +2275,7 @@ class LanguageModelInfo(BaseModel):
             case (
                 LanguageModelName.ANTHROPIC_CLAUDE_FABLE_5
                 | LanguageModelName.VERTEX_CLAUDE_FABLE_5
+                | LanguageModelName.NATIVE_CLAUDE_FABLE_5
             ):
                 return cls(
                     name=model_name,
