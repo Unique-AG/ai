@@ -9,7 +9,7 @@ import unique_orchestrator
 _PROMPT_PATH = (
     Path(unique_orchestrator.__file__).parent / "prompts" / "system_prompt.jinja2"
 )
-_SECTION = "# Code execution unavailable for this model"
+_PYTHON_LINE = "- **python**: Not available with this model."
 _MESSAGE = "This model cannot execute code"
 
 
@@ -45,10 +45,10 @@ def test_prompt_says_this_model_cannot_execute_code_when_no_code_tool_is_availab
 ):
     rendered = _render(["WebSearch"])
 
-    assert _SECTION in rendered
+    assert _PYTHON_LINE in rendered
     assert _MESSAGE in rendered
     assert "even if code execution works with other models" in rendered
-    assert "**python**" not in rendered
+    assert "**python**: Not activated." not in rendered
 
 
 @pytest.mark.parametrize("tool_name", ["python", "ActivatePython"])
@@ -57,7 +57,7 @@ def test_prompt_does_not_say_code_is_unavailable_when_a_code_tool_is_available(
 ) -> None:
     rendered = _render([tool_name])
 
-    assert _SECTION not in rendered
+    assert "**python**" not in rendered
     assert _MESSAGE not in rendered
 
 
