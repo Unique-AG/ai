@@ -20,6 +20,7 @@ async def test_history_updated_before_reference_extraction():
             user_message = MagicMock()
             user_message.text = "query"
             skill_choices = []
+            project_id = None
 
         payload = Payload()
 

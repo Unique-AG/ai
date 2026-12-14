@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from logging import Logger
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,9 +21,13 @@ from unique_orchestrator.config import (
     UniqueAIServices,
 )
 from unique_orchestrator.project_memory import (
-    load_project_memory_text,
+    ProjectMemoryLoad,
+    ProjectMemoryRender,
+    load_project_memory,
+    project_memory_analytics,
     project_memory_token_budget,
     render_project_memory,
+    render_project_memory_block,
 )
 
 DOCUMENT = "# Project memory\n\n## Decisions\n- Ship the Q4 rollout in two waves.\n"
@@ -51,7 +56,7 @@ def _sdk(monkeypatch: pytest.MonkeyPatch, **response) -> AsyncMock:
 
 
 async def _load(event=None, *, model=MODEL, config=CONFIG, logger=None):
-    return await load_project_memory_text(
+    return await load_project_memory(
         event=event or _event("custom_space_1"),
         logger=logger or MagicMock(spec=Logger),
         language_model=model,
@@ -69,7 +74,11 @@ async def test_project_chat_loads_the_document_as_the_owner(
 ) -> None:
     sdk = _sdk(monkeypatch, document=DOCUMENT, state="{}")
 
-    assert await _load() == DOCUMENT.strip()
+    load = await _load()
+
+    assert load.text == DOCUMENT.strip()
+    assert load.status == "loaded"
+    assert load.truncated is False
     sdk.assert_awaited_once_with("user_1", "company_1", "custom_space_1")
 
 
@@ -80,7 +89,11 @@ async def test_no_memory_before_the_first_nightly_run(
 ) -> None:
     _sdk(monkeypatch, document=None, state=None)
 
-    assert await _load() is None
+    load = await _load()
+
+    assert load.text is None
+    assert load.status == "empty"
+    assert load.updated_at is None
 
 
 @pytest.mark.ai
@@ -97,7 +110,10 @@ async def test_a_failed_read_runs_the_turn_without_memory(
     )
     logger = MagicMock(spec=Logger)
 
-    assert await _load(logger=logger) is None
+    load = await _load(logger=logger)
+
+    assert load.text is None
+    assert load.status == "error"
     # Only the error type is logged, never its message.
     args = logger.warning.call_args.args
     assert "Forbidden" in args
@@ -117,7 +133,11 @@ async def test_a_stalled_read_times_out_and_runs_the_turn_without_memory(
     monkeypatch.setattr("unique_orchestrator.project_memory.LOAD_TIMEOUT_SECONDS", 0.01)
     logger = MagicMock(spec=Logger)
 
-    assert await _load(logger=logger) is None
+    load = await _load(logger=logger)
+
+    assert load.text is None
+    assert load.status == "timeout"
+    assert load.load_ms >= 10
     assert "TimeoutError" in logger.warning.call_args.args
 
 
@@ -139,8 +159,11 @@ async def test_an_oversized_memory_is_cut_with_a_project_memory_marker(
     _sdk(monkeypatch, document="# Project memory\n\n## Decisions\n" + "\n".join(lines))
     logger = MagicMock(spec=Logger)
 
-    text = await _load(model=_small_model(3_276), logger=logger)
+    load = await _load(model=_small_model(3_276), logger=logger)
+    text = load.text
 
+    assert load.status == "loaded"
+    assert load.truncated is True
     assert text is not None
     assert text.startswith("# Project memory")
     assert "Decision 399:" not in text
@@ -161,7 +184,10 @@ async def test_a_tokenizer_error_runs_the_turn_without_memory(
     )
     logger = MagicMock(spec=Logger)
 
-    assert await _load(logger=logger) is None
+    load = await _load(logger=logger)
+
+    assert load.text is None
+    assert load.status == "error"
     args = logger.warning.call_args.args
     assert "ValueError" in args
     assert not any("secret" in str(a) for a in args)
@@ -178,7 +204,7 @@ async def test_memory_and_template_together_fit_the_budget(
     )
     model = _small_model(3_276)
 
-    text = await _load(model=model)
+    text = (await _load(model=model)).text
     block = render_project_memory(
         text, config=CONFIG, language_model=model, logger=MagicMock(spec=Logger)
     )
@@ -203,7 +229,10 @@ async def test_memory_only_template_text_counts_toward_the_budget(
     )
     logger = MagicMock(spec=Logger)
 
-    assert await _load(model=_small_model(3_276), config=config, logger=logger) is None
+    load = await _load(model=_small_model(3_276), config=config, logger=logger)
+
+    assert load.text is None
+    assert load.status == "no_room"
     assert "no room" in logger.warning.call_args.args[0]
 
 
@@ -267,6 +296,175 @@ def test_a_render_error_is_left_out_and_logged(
     args = logger.warning.call_args.args
     assert "RuntimeError" in args
     assert not any("secret" in str(a) for a in args)
+
+
+@pytest.mark.ai
+@pytest.mark.asyncio
+async def test_an_empty_written_memory_reports_its_age(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _sdk(monkeypatch, document="  \n", updatedAt="2026-12-11T02:00:00Z")
+
+    load = await _load()
+
+    assert load.status == "empty"
+    assert load.updated_at == datetime(2026, 12, 11, 2, tzinfo=timezone.utc)
+
+
+@pytest.mark.ai
+def test_a_render_reports_the_block_tokens() -> None:
+    render = render_project_memory_block(
+        DOCUMENT.strip(), config=CONFIG, language_model=MODEL, logger=MagicMock()
+    )
+
+    assert render.block is not None
+    assert render.failure is None
+    assert render.tokens == count_tokens(render.block, MODEL)
+
+
+@pytest.mark.ai
+def test_a_dropped_render_reports_why() -> None:
+    big = "\n".join(f"- Decision {i}: ship wave {i}." for i in range(2000))
+
+    render = render_project_memory_block(
+        big, config=CONFIG, language_model=_small_model(3_276), logger=MagicMock()
+    )
+
+    assert render == ProjectMemoryRender(block=None, failure="over_budget")
+
+
+# ── Analytics ─────────────────────────────────────────────────────────────────
+
+NOW = datetime(2026, 12, 11, 15, 30, tzinfo=timezone.utc)
+WRITTEN = datetime(2026, 12, 11, 2, 0, tzinfo=timezone.utc)
+
+
+def _rendered(text: str = DOCUMENT.strip()) -> ProjectMemoryRender:
+    return render_project_memory_block(
+        text, config=CONFIG, language_model=MODEL, logger=MagicMock()
+    )
+
+
+@pytest.mark.ai
+def test_analytics_for_memory_in_the_prompt() -> None:
+    render = _rendered()
+    assert render.block is not None
+
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(
+            text=DOCUMENT.strip(), status="loaded", load_ms=184, updated_at=WRITTEN
+        ),
+        render,
+        now=NOW,
+    )
+
+    assert analytics == {
+        "has_memory": True,
+        "load_status": "loaded",
+        "size_kb": round(len(render.block.encode("utf-8")) / 1024, 2),
+        "tokens": render.tokens,
+        "truncated": False,
+        "age_hours": 13.5,
+        "load_ms": 184,
+    }
+
+
+@pytest.mark.ai
+def test_analytics_size_counts_bytes_not_characters() -> None:
+    render = _rendered("Entscheidung: Rollout für Zürich " * 40)
+    assert render.block is not None
+
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(text="x", status="loaded"), render, now=NOW
+    )
+
+    assert analytics["size_kb"] == round(len(render.block.encode("utf-8")) / 1024, 2)
+    assert analytics["size_kb"] > round(len(render.block) / 1024, 2)
+
+
+@pytest.mark.ai
+def test_analytics_for_truncated_memory() -> None:
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(text=DOCUMENT.strip(), status="loaded", truncated=True),
+        _rendered(),
+        now=NOW,
+    )
+
+    assert analytics["has_memory"] is True
+    assert analytics["truncated"] is True
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize("status", ["empty", "timeout", "error", "no_room"])
+def test_analytics_for_a_turn_without_memory(status: str) -> None:
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(text=None, status=status, load_ms=5003),  # type: ignore[arg-type]
+        ProjectMemoryRender(block=None),
+        now=NOW,
+    )
+
+    assert analytics == {
+        "has_memory": False,
+        "load_status": status,
+        "size_kb": None,
+        "tokens": None,
+        "truncated": False,
+        "age_hours": None,
+        "load_ms": 5003,
+    }
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize("failure", ["over_budget", "error"])
+def test_analytics_for_a_dropped_block(failure: str) -> None:
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(text="x", status="loaded", updated_at=WRITTEN),
+        ProjectMemoryRender(block=None, failure=failure),  # type: ignore[arg-type]
+        now=NOW,
+    )
+
+    assert analytics["has_memory"] is False
+    assert analytics["load_status"] == failure
+    assert analytics["size_kb"] is None
+    assert analytics["tokens"] is None
+    assert analytics["age_hours"] == 13.5
+
+
+@pytest.mark.ai
+def test_analytics_for_a_block_that_renders_empty() -> None:
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(text="x", status="loaded"),
+        ProjectMemoryRender(block="", tokens=0),
+        now=NOW,
+    )
+
+    assert analytics["has_memory"] is False
+    assert analytics["size_kb"] is None
+    assert analytics["tokens"] is None
+
+
+@pytest.mark.ai
+def test_analytics_age_treats_a_naive_timestamp_as_utc() -> None:
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(
+            text=None, status="empty", updated_at=WRITTEN.replace(tzinfo=None)
+        ),
+        None,
+        now=NOW,
+    )
+
+    assert analytics["age_hours"] == 13.5
+
+
+@pytest.mark.ai
+def test_analytics_never_carry_the_memory_text() -> None:
+    analytics = project_memory_analytics(
+        ProjectMemoryLoad(text="secret-1", status="loaded"),
+        _rendered("secret-1"),
+        now=NOW,
+    )
+
+    assert "secret-1" not in str(analytics)
 
 
 def _render_default(**values: object) -> str:
