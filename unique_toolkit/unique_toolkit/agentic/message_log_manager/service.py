@@ -27,14 +27,25 @@ class MessageStepLogger:
     ordering, references, and details.
     """
 
-    def __init__(self, chat_service: ChatService) -> None:
+    def __init__(
+        self, chat_service: ChatService, *, message_id: str | None = None
+    ) -> None:
         """
         Initialize the MessageStepLogger.
 
         Args:
             chat_service: ChatService instance for logging
+            message_id: Message the log entries belong to. Defaults to the
+                chat service's assistant message.
         """
         self._chat_service: ChatService = chat_service
+        self._message_id = message_id
+
+    @property
+    def _target_message_id(self) -> str | None:
+        if self._message_id is not None:
+            return self._message_id
+        return self._chat_service._assistant_message_id
 
     def _get_next_message_order(self, *, message_id: str) -> int:
         """
@@ -65,18 +76,17 @@ class MessageStepLogger:
         Create a full message log entry with question, hits, and references.
         The created message log entry is returned. If the message log entry is not created, None is returned.
         """
-        if not self._chat_service._assistant_message_id:
+        message_id = self._target_message_id
+        if not message_id:
             _LOGGER.warning(
                 "Assistant message id is not set. Skipping message log entry creation."
             )
             return
         return self._chat_service.create_message_log(
-            message_id=self._chat_service._assistant_message_id,
+            message_id=message_id,
             text=text,
             status=status,
-            order=self._get_next_message_order(
-                message_id=self._chat_service._assistant_message_id
-            ),
+            order=self._get_next_message_order(message_id=message_id),
             details=details or MessageLogDetails(data=[]),
             uncited_references=MessageLogUncitedReferences(data=references),
             references=[],
@@ -175,18 +185,17 @@ class MessageStepLogger:
         Create a full message log entry with question, hits, and references.
         The created message log entry is returned. If the message log entry is not created, None is returned.
         """
-        if not self._chat_service._assistant_message_id:
+        message_id = self._target_message_id
+        if not message_id:
             _LOGGER.warning(
                 "Assistant message id is not set. Skipping message log entry creation."
             )
             return
         return await self._chat_service.create_message_log_async(
-            message_id=self._chat_service._assistant_message_id,
+            message_id=message_id,
             text=text,
             status=status,
-            order=self._get_next_message_order(
-                message_id=self._chat_service._assistant_message_id
-            ),
+            order=self._get_next_message_order(message_id=message_id),
             details=details or MessageLogDetails(data=[]),
             uncited_references=MessageLogUncitedReferences(data=references),
             references=[],

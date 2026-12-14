@@ -913,3 +913,55 @@ def test_create_or_update_message_log__preserves_order__when_updating_AI(
     mock_update_message_log.assert_called_once()  # type: ignore[attr-defined]
     call_args = mock_update_message_log.call_args  # type: ignore[attr-defined]
     assert call_args.kwargs["order"] == sample_message_log.order  # type: ignore[attr-defined]
+
+
+@pytest.mark.ai
+@patch.object(ChatService, "create_message_log", spec=True)
+def test_create_message_log_entry__given_message_id__writes_to_it_with_own_order_AI(
+    mock_create_message_log: "Mock", chat_service: ChatService
+) -> None:
+    """
+    Purpose: Verify a logger with a message id writes its rows to that message.
+    Why this matters: A caller can log steps on a message other than the chat's assistant message.
+    Setup summary: Interleave a default logger and one with a message id, then compare message ids and orders.
+    """
+    default_logger = MessageStepLogger(chat_service)
+    segment_logger = MessageStepLogger(chat_service, message_id="segment_message_id")
+
+    default_logger.create_message_log_entry(text="Main step")
+    segment_logger.create_message_log_entry(text="Segment step 1")
+    segment_logger.create_message_log_entry(text="Segment step 2")
+    default_logger.create_message_log_entry(text="Main step 2")
+
+    calls = [
+        (call.kwargs["message_id"], call.kwargs["order"])
+        for call in mock_create_message_log.call_args_list
+    ]
+    assert calls == [
+        ("assistant_message_id", 1),
+        ("segment_message_id", 1),
+        ("segment_message_id", 2),
+        ("assistant_message_id", 2),
+    ]
+
+
+@pytest.mark.ai
+@patch.object(ChatService, "create_message_log_async", spec=True)
+async def test_create_message_log_entry_async__given_message_id__writes_to_it_AI(
+    mock_create_message_log_async: "Mock", chat_service: ChatService
+) -> None:
+    """
+    Purpose: Verify the async create uses the given message id and its order counter.
+    Why this matters: Async callers log steps the same way as sync callers.
+    Setup summary: Create two async entries with a message id and check message id and order.
+    """
+    logger = MessageStepLogger(chat_service, message_id="segment_message_id")
+
+    await logger.create_message_log_entry_async(text="Segment step 1")
+    await logger.create_message_log_entry_async(text="Segment step 2")
+
+    calls = [
+        (call.kwargs["message_id"], call.kwargs["order"])
+        for call in mock_create_message_log_async.call_args_list
+    ]
+    assert calls == [("segment_message_id", 1), ("segment_message_id", 2)]
