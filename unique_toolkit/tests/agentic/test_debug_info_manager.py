@@ -8,6 +8,7 @@ from openai.types.responses import ResponseCodeInterpreterToolCall
 
 from unique_toolkit.agentic.debug_info_manager.debug_info_manager import (
     AnalyticsLanguageModel,
+    AnalyticsProjectMemory,
     DebugInfoManager,
     _extract_tool_calls_from_stream_response,
 )
@@ -681,6 +682,92 @@ class TestAddAnalytics:
         assert analytics["artifacts_created_count"] is None
         assert analytics["artifacts_created_filetype"] is None
         assert analytics["output_size"] is None
+
+    @pytest.mark.ai
+    def test_add_analytics__non_project_chat__flag_false_and_no_project_memory(
+        self, debug_info_manager: DebugInfoManager
+    ) -> None:
+        """
+        Purpose: Verify is_project_chat is always emitted and project_memory is
+        left out (not null) for a non-project chat.
+        Why this matters: project_memory is the one optional analytics key; its
+        presence must match is_project_chat.
+        Setup summary: Call add_analytics without project arguments; assert the
+        flag is False and the key absent.
+        """
+        debug_info_manager.add_analytics(
+            [],
+            language_model=self.language_model,
+            tool_display_names=self.tool_display_names,
+        )
+
+        analytics = debug_info_manager.get()["analytics"]
+        assert analytics["is_project_chat"] is False
+        assert "project_memory" not in analytics
+
+    @pytest.mark.ai
+    def test_add_analytics__project_chat__writes_project_memory(
+        self, debug_info_manager: DebugInfoManager
+    ) -> None:
+        """
+        Purpose: Verify a project chat writes the flag and a copy of the given
+        project_memory entry.
+        Why this matters: Later changes to the caller's dict must not leak into
+        the frozen analytics snapshot.
+        Setup summary: Pass is_project_chat=True and a project_memory entry;
+        mutate the entry afterwards; assert the snapshot is unchanged.
+        """
+        project_memory = AnalyticsProjectMemory(
+            has_memory=True,
+            load_status="loaded",
+            size_kb=16.1,
+            tokens=3998,
+            truncated=True,
+            age_hours=13.6,
+            load_ms=184,
+        )
+
+        debug_info_manager.add_analytics(
+            [],
+            language_model=self.language_model,
+            tool_display_names=self.tool_display_names,
+            is_project_chat=True,
+            project_memory=project_memory,
+        )
+        project_memory["tokens"] = 0
+
+        analytics = debug_info_manager.get()["analytics"]
+        assert analytics["is_project_chat"] is True
+        assert analytics["project_memory"]["tokens"] == 3998
+        assert analytics["project_memory"]["load_status"] == "loaded"
+
+    @pytest.mark.ai
+    def test_add_analytics__project_memory_without_project_chat__is_left_out(
+        self, debug_info_manager: DebugInfoManager
+    ) -> None:
+        """
+        Purpose: Verify a project_memory entry is ignored when is_project_chat is False.
+        Why this matters: The snapshot must never hold project memory for a non-project chat.
+        Setup summary: Pass an entry without the flag; assert the key is absent.
+        """
+        debug_info_manager.add_analytics(
+            [],
+            language_model=self.language_model,
+            tool_display_names=self.tool_display_names,
+            project_memory=AnalyticsProjectMemory(
+                has_memory=False,
+                load_status="empty",
+                size_kb=None,
+                tokens=None,
+                truncated=False,
+                age_hours=None,
+                load_ms=12,
+            ),
+        )
+
+        analytics = debug_info_manager.get()["analytics"]
+        assert analytics["is_project_chat"] is False
+        assert "project_memory" not in analytics
 
     @pytest.mark.ai
     def test_add_analytics__total_time_to_answer_ms__always_present_as_null(

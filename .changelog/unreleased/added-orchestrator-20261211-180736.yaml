@@ -1,0 +1,7 @@
+component: Orchestrator
+kind: Added
+body: Each turn records in its `debug_info` analytics whether it ran in a project chat and, for project chats, whether project memory was in the system prompt, how the memory loaded (`loaded`, `empty`, `timeout`, `error`, `no_room`, `over_budget`), its size in KB and tokens, whether it was truncated, its age in hours and the load time. No project ids or memory text are recorded.
+time: 2026-12-11T18:07:36.220805+01:00
+custom:
+    Audience: operator
+    Ticket: UN-31063

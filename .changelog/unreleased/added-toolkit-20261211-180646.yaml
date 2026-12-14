@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Added
+body: The `debug_info` analytics snapshot has an `is_project_chat` flag on every turn and, in project chats only, a `project_memory` entry (`has_memory`, `load_status`, `size_kb`, `tokens`, `truncated`, `age_hours`, `load_ms`); `add_analytics` accepts both as optional arguments. `project_memory` is the one analytics key left out rather than null, so read it with `.get()`.
+time: 2026-12-11T18:06:46.408938+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31063
