@@ -29,12 +29,7 @@ _RECENT_URL = "/search/project-chats/recent"
 def _body(**fields: Any) -> dict[str, Any]:
     # Keyword-only fields: request options such as api_key or headers never
     # reach the body. None is left out so the endpoint applies its defaults.
-    body: dict[str, Any] = {}
-    for key, value in fields.items():
-        if value is None:
-            continue
-        body[key] = value.isoformat() if isinstance(value, datetime) else value
-    return body
+    return {key: value for key, value in fields.items() if value is not None}
 
 
 class ProjectChatChunk(UniqueObject):

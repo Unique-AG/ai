@@ -1,0 +1,10 @@
+component: Toolkit
+kind: Added
+body: >-
+  `MessageStepLogger` takes an optional keyword `message_id`. When it is set,
+  the logger writes its step entries to that message with its own order
+  counter instead of to the chat service's assistant message.
+time: 2026-12-14T12:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31414

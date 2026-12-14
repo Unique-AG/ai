@@ -483,3 +483,92 @@ def test_handle_error_response__error_code__ignores_cause_status() -> None:
         requestor.handle_error_response("{}", 429, body, {})
 
     assert caught.value.http_status == 429
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        (
+            {"at": datetime.datetime(2026, 12, 9, 10, 0, tzinfo=datetime.timezone.utc)},
+            {"at": "2026-12-09T10:00:00+00:00"},
+        ),
+        (
+            {
+                "outer": {
+                    "at": datetime.datetime(
+                        2026,
+                        12,
+                        9,
+                        11,
+                        0,
+                        tzinfo=datetime.timezone(datetime.timedelta(hours=1)),
+                    )
+                }
+            },
+            {"outer": {"at": "2026-12-09T10:00:00+00:00"}},
+        ),
+        (
+            {
+                "items": [
+                    {
+                        "at": datetime.datetime(
+                            2026, 12, 9, 10, 0, tzinfo=datetime.timezone.utc
+                        )
+                    },
+                    "text",
+                ]
+            },
+            {"items": [{"at": "2026-12-09T10:00:00+00:00"}, "text"]},
+        ),
+        (
+            {
+                "pair": (
+                    datetime.datetime(2026, 12, 9, 10, 0, tzinfo=datetime.timezone.utc),
+                    1,
+                )
+            },
+            {"pair": ["2026-12-09T10:00:00+00:00", 1]},
+        ),
+    ],
+    ids=["top_level", "nested_dict", "in_list", "in_tuple"],
+)
+def test_get_request_args__post_with_datetimes__encodes_them_as_utc_iso_strings(
+    params: dict[str, object],
+    expected: dict[str, object],
+) -> None:
+    """Purpose: Verify datetimes anywhere in a POST body become UTC ISO 8601 strings.
+    Why this matters: The body goes through json.dumps, which cannot encode a datetime.
+    Setup summary: Build POST arguments with datetimes in dicts, lists and tuples and compare the body.
+    """
+    requestor = APIRequestor(
+        user_id="user_1", company_id="company_1", key="api_key", app_id="app_1"
+    )
+
+    _, _, _, post_data = requestor._get_request_args("post", "/resource", params)
+
+    assert post_data == expected
+
+
+@pytest.mark.ai
+def test_get_request_args__post_without_datetimes__sends_the_body_unchanged() -> None:
+    """Purpose: Verify a body without datetimes passes the JSON encoding unchanged.
+    Why this matters: The encoding runs on every POST, PATCH and PUT body.
+    Setup summary: Build POST arguments with nested dicts, lists, tuples, None and scalars and compare.
+    """
+    requestor = APIRequestor(
+        user_id="user_1", company_id="company_1", key="api_key", app_id="app_1"
+    )
+    params = {
+        "text": "Hello",
+        "count": 3,
+        "ratio": 0.5,
+        "done": False,
+        "missing": None,
+        "nested": {"ids": ["a", "b"], "meta": {"date": "2026-12-09"}},
+        "items": [{"id": 1}, {"id": 2}],
+    }
+
+    _, _, _, post_data = requestor._get_request_args("post", "/resource", params)
+
+    assert post_data == params
