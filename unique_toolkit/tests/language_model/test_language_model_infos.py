@@ -103,6 +103,7 @@ class TestLanguageModelInfos:
             LanguageModelName.AZURE_GPT_61_TERRA_2026_1026,
             LanguageModelName.AZURE_GPT_62_ASTRA_2026_1117,
             LanguageModelName.AZURE_GPT_62_SOL_2026_1117,
+            LanguageModelName.AZURE_GPT_63_ASTRA_2026_1211,
             LanguageModelName.LITELLM_OPENAI_GPT_5,
             LanguageModelName.LITELLM_OPENAI_GPT_5_MINI,
             LanguageModelName.LITELLM_OPENAI_GPT_5_NANO,
@@ -476,6 +477,33 @@ class TestLanguageModelInfos:
         assert model.info_cutoff_at == info_cutoff_at
         assert model.published_at == date(2026, 11, 17)
         assert model.version == "2026-11-17"
+        assert model.token_limits.token_limit_input == 922_000
+        assert model.token_limits.token_limit_output == 128_000
+        assert model.supports_sampling_params is False
+        assert model.default_options["reasoning_effort"] == "medium"
+        assert model.supported_reasoning_efforts == [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        ]
+
+    @pytest.mark.ai
+    def test_gpt_63_astra_matches_published_limits(self):
+        """
+        Purpose: GPT-6.3 Astra registry facts match the OpenAI and Foundry cards.
+        Why this matters: Unique AI injects info_cutoff_at as Knowledge cutoff,
+        sizes requests from token_limits, and offers only the efforts OpenAI lists.
+        Setup summary: Load the Azure GPT-6.3 Astra LanguageModelInfo.
+        """
+        model = LanguageModelInfo.from_name(
+            LanguageModelName.AZURE_GPT_63_ASTRA_2026_1211
+        )
+        assert model.provider == LanguageModelProvider.AZURE
+        assert model.info_cutoff_at == date(2026, 5, 18)
+        assert model.published_at == date(2026, 12, 11)
+        assert model.version == "2026-12-11"
         assert model.token_limits.token_limit_input == 922_000
         assert model.token_limits.token_limit_output == 128_000
         assert model.supports_sampling_params is False

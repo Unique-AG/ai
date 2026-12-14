@@ -684,6 +684,7 @@ GPT_FRONTIER_MODELS: frozenset[LanguageModelName] = frozenset(
         LanguageModelName.AZURE_GPT_61_TERRA_2026_1026,
         LanguageModelName.AZURE_GPT_62_ASTRA_2026_1117,
         LanguageModelName.AZURE_GPT_62_SOL_2026_1117,
+        LanguageModelName.AZURE_GPT_63_ASTRA_2026_1211,
         LanguageModelName.LITELLM_OPENAI_GPT_55,
         LanguageModelName.LITELLM_OPENAI_GPT_55_PRO,
         LanguageModelName.LITELLM_OPENAI_GPT_56_SOL,

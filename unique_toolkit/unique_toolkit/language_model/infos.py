@@ -72,6 +72,7 @@ class LanguageModelName(StrEnum):
     AZURE_GPT_61_TERRA_2026_1026 = "AZURE_GPT_61_TERRA_2026_1026"
     AZURE_GPT_62_ASTRA_2026_1117 = "AZURE_GPT_62_ASTRA_2026_1117"
     AZURE_GPT_62_SOL_2026_1117 = "AZURE_GPT_62_SOL_2026_1117"
+    AZURE_GPT_63_ASTRA_2026_1211 = "AZURE_GPT_63_ASTRA_2026_1211"
     AZURE_GPT_4o_2024_0513 = "AZURE_GPT_4o_2024_0513"
     AZURE_GPT_4o_2024_0806 = "AZURE_GPT_4o_2024_0806"
     AZURE_GPT_4o_2024_1120 = "AZURE_GPT_4o_2024_1120"
@@ -263,6 +264,7 @@ def get_encoder_name(model_name: LanguageModelName) -> EncoderName:
             | LMN.AZURE_GPT_61_TERRA_2026_1026
             | LMN.AZURE_GPT_62_ASTRA_2026_1117
             | LMN.AZURE_GPT_62_SOL_2026_1117
+            | LMN.AZURE_GPT_63_ASTRA_2026_1211
             | LMN.AZURE_MODEL_ROUTER_2025_1118
             | LMN.LITELLM_OPENAI_GPT_5
             | LMN.LITELLM_OPENAI_GPT_5_MINI
@@ -3447,6 +3449,45 @@ class LanguageModelInfo(BaseModel):
                     ),
                     info_cutoff_at=info_cutoff_at,
                     published_at=date(2026, 11, 17),
+                    temperature_bounds=TemperatureBounds(
+                        min_temperature=0.0, max_temperature=1.0
+                    ),
+                    default_options={
+                        "reasoning_effort": "medium",
+                    },
+                    supported_reasoning_efforts=[
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                    ],
+                )
+            case LanguageModelName.AZURE_GPT_63_ASTRA_2026_1211:
+                # OpenAI's migration guide keeps GPT-6.2 Astra's settings, so the
+                # sampling-parameter ban and the default effort mirror it.
+                return cls(
+                    name=model_name,
+                    provider=LanguageModelProvider.AZURE,
+                    family=ModelFamily.OPENAI,
+                    version="2026-12-11",
+                    supports_sampling_params=False,
+                    encoder_name=EncoderName.O200K_BASE,
+                    capabilities=[
+                        ModelCapabilities.CHAT_COMPLETIONS_API,
+                        ModelCapabilities.FUNCTION_CALLING,
+                        ModelCapabilities.PARALLEL_FUNCTION_CALLING,
+                        ModelCapabilities.REASONING,
+                        ModelCapabilities.RESPONSES_API,
+                        ModelCapabilities.STREAMING,
+                        ModelCapabilities.STRUCTURED_OUTPUT,
+                        ModelCapabilities.VISION,
+                    ],
+                    token_limits=LanguageModelTokenLimits(
+                        token_limit_input=922_000, token_limit_output=128_000
+                    ),
+                    info_cutoff_at=date(2026, 5, 18),
+                    published_at=date(2026, 12, 11),
                     temperature_bounds=TemperatureBounds(
                         min_temperature=0.0, max_temperature=1.0
                     ),
