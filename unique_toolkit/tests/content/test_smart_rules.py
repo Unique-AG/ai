@@ -932,3 +932,10 @@ def test_literal_only_fallback_chain_stays_string(user_metadata, tool_parameters
     enriched = query.with_variables(user_metadata, tool_parameters)
     assert isinstance(enriched, Statement)
     assert enriched.value == "2024" and isinstance(enriched.value, str)
+
+
+def test_get_fallback_values_called_directly_coerces_variable_chain():
+    from unique_toolkit.smart_rules.compile import get_fallback_values
+
+    assert get_fallback_values("<toolParameters.missing>||12", {}, {}) == 12
+    assert get_fallback_values("2024||2025", {}, {}) == "2024"

@@ -308,6 +308,9 @@ def get_fallback_values(
     coerce: bool = False,
 ) -> Any:
     values = value.split("||")
+    # A chain containing a variable is variable-derived as a whole, even when
+    # the helper is called directly with the default ``coerce=False``.
+    coerce = coerce or bool(_VARIABLE_PLACEHOLDER_PATTERN.search(value))
     for val in values:
         data = replace_variables(val, user_metadata, tool_parameters, coerce)
         if data != "":
