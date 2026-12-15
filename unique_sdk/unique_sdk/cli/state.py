@@ -160,6 +160,7 @@ class ShellState:
         # below because the setter wires these cached lookups into it.
         # See UN-21780.
         self._scope_path_cache: dict[str, str | None] = {}
+        self._scope_path_failure: Exception | None = None
         self._content_owner_path_cache: dict[str, str | None] = {}
         self._chat_file_content_ids_cache: set[str] | None = None
         # Raw ``Content.get_info`` item per content id, shared by the scope
@@ -402,8 +403,12 @@ class ShellState:
             )
             stripped = (resp.get("folderPath") or "").rstrip("/")
             path = stripped or None
-        except Exception:
+        except unique_sdk.InvalidRequestError:
             path = None
+        except Exception as exc:
+            # Denies this time but is not cached, so a later call retries.
+            self._scope_path_failure = self._scope_path_failure or exc
+            return None
         self._scope_path_cache[scope_id] = path
         return path
 
@@ -500,7 +505,11 @@ class ShellState:
 
     def navigable_folder_paths_strict(self) -> list[str]:
         """Paths of the filter's navigable folders; a failed lookup raises, a vanished folder is skipped."""
-        paths = (self.scope_path_strict(sid) for sid in self.navigable_folder_ids())
+        self._scope_path_failure = None
+        folder_ids = self.navigable_folder_ids()
+        if self._scope_path_failure is not None:
+            raise self._scope_path_failure
+        paths = (self.scope_path_strict(sid) for sid in folder_ids)
         return [p for p in paths if p]
 
     def folder_allowed_by_metadata_filter(self, scope_id: str) -> bool:

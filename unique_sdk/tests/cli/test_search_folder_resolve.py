@@ -490,6 +490,30 @@ class TestResolveFolderFilterChecks:
 
     @patch("unique_sdk.Folder.get_folder_path")
     @patch("unique_sdk.Folder.get_info")
+    def test_failed_lookup_of_space_scoped_folder_raises_then_retries(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """A space-scoped filter's folders are resolved strictly too, and a failure is not kept."""
+        mock_info.side_effect = _info_raising_not_found
+
+        def path_failing_for_other(**kw: Any) -> dict[str, Any]:
+            if kw["scope_id"] == "scope_other":
+                raise unique_sdk.APIError("server error", http_status=500)
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path_failing_for_other
+        state = _state()
+        state.workspace_space_scoped = True
+        state.workspace_metadata_filter = _filter_on("scope_bench", "scope_other")
+        with pytest.raises(unique_sdk.APIError):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
+        mock_path.side_effect = _folder_path
+        with pytest.raises(ValueError, match="matches 2 folders"):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
     def test_filter_folder_that_no_longer_exists_is_skipped(
         self, mock_info: MagicMock, mock_path: MagicMock
     ) -> None:
