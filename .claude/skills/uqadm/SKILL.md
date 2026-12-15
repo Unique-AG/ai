@@ -16,7 +16,7 @@ metadata:
 Turn space and knowledge-base admin requests into safe `uqadm` command
 sequences: preview with `--dry-run`, apply, then verify. I know which data each
 command does and doesn't copy, so I don't promise things the CLI can't do,
-such as scope rules.
+such as copying scope rules across environments.
 
 Full reference: [`uqadm/README.md`](../../../uqadm/README.md). Run
 `uqadm <group> <command> --help` for the current flags before using an
@@ -64,7 +64,7 @@ The README is the single source for copy behaviour and the step-by-step
 recipes. Read the relevant section before promising what a command does:
 
 - **What upsert / migrate copy**: [`What is and isn't copied`](../../../uqadm/README.md#what-is-and-isnt-copied-upsert--migrate).
-  Access is merged (never removed); scope rules are never applied; MCP bindings
+  Access is merged (never removed); scope rules are replaced by same-environment `migrate` and by `upsert --with-scope-rules`; MCP bindings
   only with `--with-mcp-servers`; module configuration is copied verbatim.
 - **Push config without touching the destination ACL, verify the ACL, and back
   up a space**: the recipes right after that table, under

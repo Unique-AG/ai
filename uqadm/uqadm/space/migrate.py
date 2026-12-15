@@ -128,6 +128,22 @@ def assistant_prompt_params_from_source(
     return out
 
 
+def scope_rule_params_from_source(
+    rules: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Map source scope rules to Space API payloads, dropping source ids."""
+    if not rules:
+        return []
+    return [
+        {
+            "title": rule["title"],
+            "rule": rule["rule"],
+            "isAdvanced": bool(rule.get("isAdvanced", False)),
+        }
+        for rule in rules
+    ]
+
+
 class SnapshotError(ValueError):
     """A space snapshot/source payload field has a shape uqadm cannot apply."""
 
@@ -215,7 +231,7 @@ def warn_scope_rules_not_applied(count: int, *, reason: str | None = None) -> No
     """Emit the single, consistent warning that scope rules are not copied."""
     if count <= 0:
         return
-    detail = reason or "no public API to write scope rules"
+    detail = reason or "folder IDs are not portable across environments"
     typer.echo(
         f"Warning: {count} scope rule(s) are NOT applied ({detail}); "
         "configure them manually in the destination space.",
@@ -286,7 +302,10 @@ def resolve_access_entries(raw: Any, *, no_access: bool) -> list[dict[str, Any]]
 
 
 def build_create_params(
-    src: dict[str, Any], *, include_mcp: bool = False
+    src: dict[str, Any],
+    *,
+    include_mcp: bool = False,
+    include_scope_rules: bool = True,
 ) -> dict[str, Any]:
     modules = [module_params_from_source(m) for m in src.get("modules") or []]
     params: dict[str, Any] = {
@@ -330,6 +349,8 @@ def build_create_params(
         params["assistantPrompts"] = assistant_prompt_params_from_source(
             src["assistantPrompts"]
         )
+    if include_scope_rules and src.get("scopeRules"):
+        params["scopeRules"] = scope_rule_params_from_source(src["scopeRules"])
     if include_mcp:
         mcp = mcp_server_params_from_source(src.get("assistantMcpServers"))
         if mcp:
@@ -357,7 +378,10 @@ def build_module_updates_from_pairs(
 
 
 def build_update_kwargs(
-    src: dict[str, Any], *, include_mcp: bool = False
+    src: dict[str, Any],
+    *,
+    include_mcp: bool = False,
+    include_scope_rules: bool = True,
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {}
     simple = (
@@ -398,6 +422,8 @@ def build_update_kwargs(
         kwargs["assistantPrompts"] = assistant_prompt_params_from_source(
             src["assistantPrompts"]
         )
+    if include_scope_rules and isinstance(src.get("scopeRules"), list):
+        kwargs["scopeRules"] = scope_rule_params_from_source(src["scopeRules"])
     if include_mcp:
         mcp = mcp_server_params_from_source(src.get("assistantMcpServers"))
         if mcp:
@@ -495,7 +521,8 @@ def cmd_migrate(
             err=True,
         )
 
-    warn_scope_rules_not_applied(list_len(src_space.get("scopeRules")))
+    if cross_env:
+        warn_scope_rules_not_applied(list_len(src_space.get("scopeRules")))
 
     if not with_mcp_servers:
         warn_mcp_servers_not_applied(list_len(src_space.get("assistantMcpServers")))
@@ -517,7 +544,9 @@ def cmd_migrate(
 
     if dst_space_id is None:
         try:
-            create_params = build_create_params(src_space)
+            create_params = build_create_params(
+                src_space, include_scope_rules=not cross_env
+            )
             if with_mcp_servers:
                 mcp_server_params_from_source(src_space.get("assistantMcpServers"))
         except SnapshotError as exc:
@@ -597,7 +626,7 @@ def cmd_migrate(
     update_modules = build_module_updates_from_pairs(pairs)
 
     try:
-        update_kw = build_update_kwargs(src_space)
+        update_kw = build_update_kwargs(src_space, include_scope_rules=not cross_env)
         if with_mcp_servers:
             mcp_server_params_from_source(src_space.get("assistantMcpServers"))
     except SnapshotError as exc:

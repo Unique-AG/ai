@@ -1,0 +1,10 @@
+component: SDK
+kind: Added
+body: >-
+  `Space.create_space` and `Space.update_space` accept `scopeRules`, the
+  space's knowledge-base folder scope and filter rules. On update the list
+  replaces the space's rules; send a rule's `id` to keep it.
+time: 2026-12-11T12:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31374

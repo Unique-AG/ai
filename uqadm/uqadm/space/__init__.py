@@ -44,6 +44,12 @@ _WITH_MCP_HELP = (
     "servers already bound on the destination are never removed."
 )
 
+_WITH_SCOPE_RULES_HELP = (
+    "Also apply the snapshot's scope rules (knowledge-base folder scope and "
+    "filters). They replace the destination's rules; an empty list clears "
+    "them. Folder IDs must exist in the destination."
+)
+
 _MCP_MATCH_HELP = (
     "With --with-mcp-servers: how to match MCP servers to the destination. "
     "id keeps a binding whose mcpServerId exists there. "
@@ -175,6 +181,9 @@ def space_upsert(
         Literal["id", "name"],
         typer.Option("--mcp-match", help=_MCP_MATCH_HELP),
     ] = "id",
+    with_scope_rules: Annotated[
+        bool, typer.Option("--with-scope-rules", help=_WITH_SCOPE_RULES_HELP)
+    ] = False,
 ) -> None:
     """Create or update a space from a snapshot file.
 
@@ -183,7 +192,7 @@ def space_upsert(
 
     Access entries in the snapshot are merged into the destination ACL
     (never removed); pass --no-access to leave the ACL untouched. Scope rules
-    are never applied.
+    are applied only with --with-scope-rules.
     """
     resolved_slot = _resolve(slot)
     target_space_id: str | None = None
@@ -202,6 +211,7 @@ def space_upsert(
         no_access=no_access,
         with_mcp_servers=with_mcp_servers,
         mcp_match=mcp_match,
+        with_scope_rules=with_scope_rules,
     )
 
 
@@ -307,7 +317,8 @@ def space_migrate(
 
     Source access entries are merged into the destination ACL (never
     removed); pass --no-access to leave the destination ACL untouched.
-    Scope rules are never applied.
+    Scope rules replace the destination's within one environment and are
+    skipped across environments.
     """
     cmd_migrate(
         source,
