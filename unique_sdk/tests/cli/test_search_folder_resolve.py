@@ -221,6 +221,22 @@ class TestResolveFolder:
         assert "In scope" not in str(exc.value)
         assert _paths_asked(mock_info) == ["/Nope"]
 
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_cwd_at_scope_folder_asks_each_path_once(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        """The fallback skips the scope folder the cwd lookup already tried."""
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state("/Speed benchmark", "scope_bench", ["scope_bench"])
+        with pytest.raises(ValueError, match="Could not resolve folder: Nope"):
+            _resolve_folder_to_scope_id(state, "Nope")
+        assert _paths_asked(mock_info) == ["/Speed benchmark/Nope"]
+
     @patch("unique_sdk.Folder.get_info")
     def test_unknown_absolute_path_has_no_fallback(
         self, mock_info: MagicMock, get_info: Callable[..., Any]
