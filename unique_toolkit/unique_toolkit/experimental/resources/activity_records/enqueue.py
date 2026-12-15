@@ -27,7 +27,7 @@ from unique_toolkit.experimental.resources.activity_records.prepare import (
 )
 from unique_toolkit.experimental.resources.activity_records.protocols import (
     FlagClientLike,
-    PublisherLike,
+    TransportLike,
 )
 from unique_toolkit.experimental.resources.activity_records.relay import (
     OutboxRelay,
@@ -229,12 +229,12 @@ class ActivityRecordsOutbox:
     def __init__(
         self,
         *,
-        publisher: PublisherLike,
+        transport: TransportLike,
         flag_client: FlagClientLike | None = None,
         metrics: ActivityEventOutboxMetrics | None = None,
         metric_name: str = DEFAULT_ACTIVITY_EVENTS_METRIC_NAME,
     ) -> None:
-        self.publisher = publisher
+        self.transport = transport
         self.flag_client = flag_client
         self.metrics = metrics
         self.metric_name = metric_name
@@ -295,7 +295,7 @@ class ActivityRecordsOutbox:
             write.store_future.set_result(outbox_store)
             relay = OutboxRelay(
                 outbox_store,
-                self.publisher,
+                self.transport,
                 relay_flag_client,
                 metrics,
                 max_batch_size_bytes=settings.max_batch_size_bytes,

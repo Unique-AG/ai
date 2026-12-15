@@ -45,6 +45,11 @@ from unique_toolkit.experimental.resources.activity_records.prepare import (  # 
     OutboxRow,
     prepare_rows,
 )
+from unique_toolkit.experimental.resources.activity_records.protocols import (  # noqa: E402
+    Delivered,
+    Delivery,
+    Failed,
+)
 from unique_toolkit.experimental.resources.activity_records.relay import (  # noqa: E402
     OUTBOX_RELAY_TIMINGS,
     OutboxRelay,
@@ -65,17 +70,20 @@ pytestmark = pytest.mark.ai
 _ON = FlagEvaluation(value=True, reason="remote")
 
 
-class RecordingPublisher:
-    """Records every batch it is given; raises ``error`` when one is set."""
+class RecordingTransport:
+    """Records every batch it is given; answers ``failure`` when one is set."""
+
+    request_overhead_bytes = 0
 
     def __init__(self) -> None:
         self.batches: list[list[dict[str, Any]]] = []
-        self.error: Exception | None = None
+        self.failure: Failed | None = None
 
-    async def publish(self, events: list[dict[str, Any]]) -> None:
-        if self.error is not None:
-            raise self.error
+    async def send(self, _company_id: str, events: list[dict[str, Any]]) -> Delivery:
+        if self.failure is not None:
+            return self.failure
         self.batches.append(list(events))
+        return Delivered()
 
     @property
     def ids(self) -> list[str]:
@@ -102,12 +110,12 @@ async def _resources(
     await pool.execute('DROP TABLE IF EXISTS "ActivityEventOutbox"')
     await pool.execute(ACTIVITY_EVENT_OUTBOX_INITIAL_MIGRATION_SQL)
     store = OutboxStore(pool)
-    publisher = RecordingPublisher()
+    transport = RecordingTransport()
     metrics = get_or_create_activity_event_outbox_metrics(registry=CollectorRegistry())
-    relay = OutboxRelay(store, publisher, Flags(flag), metrics)
+    relay = OutboxRelay(store, transport, Flags(flag), metrics)
     try:
         yield SimpleNamespace(
-            pool=pool, store=store, publisher=publisher, relay=relay, metrics=metrics
+            pool=pool, store=store, transport=transport, relay=relay, metrics=metrics
         )
     finally:
         await pool.close()
@@ -135,15 +143,15 @@ async def test_relay_publishes_and_deletes(dsn: str) -> None:
 
         assert await resources.relay.run_once() == 1
 
-        assert resources.publisher.ids == [str(item.id)]
-        assert resources.publisher.batches[0][0]["source"] == "integration-test"
+        assert resources.transport.ids == [str(item.id)]
+        assert resources.transport.batches[0][0]["source"] == "integration-test"
         assert await _row_count(resources.pool) == 0
 
 
 async def test_rejected_publish_keeps_the_row_with_a_backoff(dsn: str) -> None:
     async with _resources(dsn) as resources:
         await _insert(resources.store, _event())
-        resources.publisher.error = RuntimeError("rejected")
+        resources.transport.failure = Failed("rejected", "http_400")
 
         await resources.relay.run_once()
 
@@ -154,13 +162,13 @@ async def test_rejected_publish_keeps_the_row_with_a_backoff(dsn: str) -> None:
         assert (row["attempts"], row["claimToken"], row["later"]) == (1, None, True)
 
 
-async def test_outbox_lifecycle_with_an_injected_publisher(
+async def test_outbox_lifecycle_with_an_injected_transport(
     dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with _resources(dsn) as resources:
         monkeypatch.setenv("DATABASE_URL", dsn)
         runtime = ActivityRecordsOutbox(
-            publisher=resources.publisher,
+            transport=resources.transport,
             flag_client=Flags(_ON),
             metrics=resources.metrics,
         )
@@ -177,12 +185,12 @@ async def test_outbox_lifecycle_with_an_injected_publisher(
             enqueue(item)
             await drain()
             for _ in range(50):
-                if resources.publisher.ids:
+                if resources.transport.ids:
                     break
                 await asyncio.sleep(0.1)
             else:
                 raise AssertionError("outbox did not deliver the event")
-            assert resources.publisher.ids == [str(item.id)]
+            assert resources.transport.ids == [str(item.id)]
         finally:
             await runtime.stop()
 
@@ -191,7 +199,7 @@ async def test_flag_off_deletes_and_unknown_keeps_rows(dsn: str) -> None:
     async with _resources(dsn, FlagEvaluation(value=False, reason="remote")) as off:
         await _insert(off.store, _event())
         assert await off.relay.run_once() == 1
-        assert off.publisher.batches == []
+        assert off.transport.batches == []
         assert (await off.store.stats()).pending_rows == 0
 
     async with _resources(
@@ -199,20 +207,20 @@ async def test_flag_off_deletes_and_unknown_keeps_rows(dsn: str) -> None:
     ) as unknown:
         await _insert(unknown.store, _event())
         assert await unknown.relay.run_once() == 0
-        assert unknown.publisher.batches == []
+        assert unknown.transport.batches == []
         assert (await unknown.store.stats()).pending_rows == 1
 
 
 async def test_two_relays_claim_disjoint_rows(dsn: str) -> None:
     async with _resources(dsn) as first:
-        second_publisher = RecordingPublisher()
-        second = OutboxRelay(first.store, second_publisher, Flags(_ON), first.metrics)
+        second_transport = RecordingTransport()
+        second = OutboxRelay(first.store, second_transport, Flags(_ON), first.metrics)
         events = [_event() for _ in range(6)]
         await _insert(first.store, *events)
 
         await asyncio.gather(first.relay.run_once(), second.run_once())
 
-        ids = first.publisher.ids + second_publisher.ids
+        ids = first.transport.ids + second_transport.ids
         assert sorted(ids) == sorted(str(event.id) for event in events)
         assert await _row_count(first.pool) == 0
 
@@ -228,7 +236,7 @@ async def test_a_lapsed_lease_is_reclaimed_after_a_crash(dsn: str) -> None:
         await asyncio.sleep(1.2)
         assert await resources.relay.run_once() == 1
 
-        assert resources.publisher.ids == [str(item.id)]
+        assert resources.transport.ids == [str(item.id)]
         assert await _row_count(resources.pool) == 0
 
 
@@ -264,15 +272,20 @@ async def test_stop_hands_a_claim_back(
     async with _resources(dsn) as resources:
         started = asyncio.Event()
 
-        class BlockingPublisher:
-            async def publish(self, _events: list[dict[str, Any]]) -> None:
+        class BlockingTransport:
+            request_overhead_bytes = 0
+
+            async def send(
+                self, _company_id: str, _events: list[dict[str, Any]]
+            ) -> Delivery:
                 started.set()
                 await asyncio.Event().wait()
+                return Delivered()
 
         item = _event()
         await _insert(resources.store, item)
         relay = OutboxRelay(
-            resources.store, BlockingPublisher(), Flags(_ON), resources.metrics
+            resources.store, BlockingTransport(), Flags(_ON), resources.metrics
         )
         await relay.start()
         await asyncio.wait_for(started.wait(), 1)

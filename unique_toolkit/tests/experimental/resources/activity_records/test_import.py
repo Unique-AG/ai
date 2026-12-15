@@ -13,7 +13,7 @@ def test_package_imports_without_activity_records_dependencies() -> None:
 import importlib.abc
 import sys
 
-blocked = {"aio_pika", "asyncpg", "prometheus_client"}
+blocked = {"asyncpg", "prometheus_client"}
 
 class BlockedImports(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
@@ -44,7 +44,6 @@ enqueue(
 installs = {
     "store": "activity-records",
     "metrics": "activity-records",
-    "publishers.amqp_publisher": "activity-records-amqp",
 }
 for name, extra in installs.items():
     module_name = f"unique_toolkit.experimental.resources.activity_records.{name}"
