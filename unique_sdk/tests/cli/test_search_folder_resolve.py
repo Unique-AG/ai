@@ -1,0 +1,315 @@
+"""``search --folder`` name resolution: normalization, scope-folder fallback and errors.
+
+See UN-30503. ``Folder.get_info`` and ``Folder.get_folder_path`` are mocked
+with a small synthetic folder tree.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+import unique_sdk
+from unique_sdk.cli.commands._search_fit import SearchFailure
+from unique_sdk.cli.commands.search import (
+    SEARCH_ERROR_PREFIX,
+    _normalize_folder,
+    _resolve_folder_to_scope_id,
+    cmd_search,
+    search_knowledge_base,
+)
+from unique_sdk.cli.config import Config
+from unique_sdk.cli.state import ShellState
+
+_FOLDERS = {
+    "/Reports": "scope_reports",
+    "/Reports/Q1": "scope_q1",
+    "/Speed benchmark": "scope_bench",
+    "/Speed benchmark/Policy library": "scope_policy",
+    "/Other team": "scope_other",
+    "/Other team/Policy library": "scope_policy_other",
+}
+_PATHS = {scope_id: path for path, scope_id in _FOLDERS.items()}
+
+
+def _state(
+    path: str = "/",
+    scope_id: str | None = None,
+    workspace_scope_ids: list[str] | None = None,
+) -> ShellState:
+    s = ShellState(
+        Config(
+            user_id="u1",
+            company_id="c1",
+            api_key="key",
+            app_id="app",
+            api_base="https://example.com",
+        )
+    )
+    s._path = path
+    s._scope_id = scope_id
+    s.workspace_scope_ids = workspace_scope_ids or []
+    return s
+
+
+def _info_returning_empty(**kw: Any) -> dict[str, Any]:
+    """A missing folder comes back as an object without an ``id``."""
+    scope_id = _FOLDERS.get(kw["folderPath"])
+    return {"id": scope_id} if scope_id else {}
+
+
+def _info_raising_not_found(**kw: Any) -> dict[str, Any]:
+    """A missing folder raises ``InvalidRequestError``, as the backend does."""
+    scope_id = _FOLDERS.get(kw["folderPath"])
+    if scope_id is None:
+        raise unique_sdk.InvalidRequestError(
+            f"Folder with id or path {kw['folderPath']} not found", "folderPath"
+        )
+    return {"id": scope_id}
+
+
+def _folder_path(**kw: Any) -> dict[str, Any]:
+    return {"folderPath": _PATHS.get(kw["scope_id"], "")}
+
+
+def _paths_asked(mock: MagicMock) -> list[str]:
+    return [call.kwargs["folderPath"] for call in mock.call_args_list]
+
+
+@pytest.fixture(autouse=True)
+def _isolate_refs_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+
+class TestNormalizeFolder:
+    @pytest.mark.parametrize(
+        ("given", "expected"),
+        [
+            ("Speed benchmark / Policy library", "Speed benchmark/Policy library"),
+            ("/Speed benchmark // Policy library/", "/Speed benchmark/Policy library"),
+            ("  Reports  ", "Reports"),
+            ("/", "/"),
+            (" scope_abc ", "scope_abc"),
+        ],
+    )
+    def test_normalizes(self, given: str, expected: str) -> None:
+        assert _normalize_folder(given) == expected
+
+
+@pytest.mark.parametrize(
+    "get_info",
+    [_info_returning_empty, _info_raising_not_found],
+    ids=["no-id", "raises"],
+)
+class TestResolveFolder:
+    @patch("unique_sdk.Folder.get_info")
+    def test_scope_id_makes_no_call(
+        self, mock_info: MagicMock, get_info: Callable[..., Any]
+    ) -> None:
+        mock_info.side_effect = get_info
+        assert _resolve_folder_to_scope_id(_state(), "scope_abc") == "scope_abc"
+        mock_info.assert_not_called()
+
+    @patch("unique_sdk.Folder.get_info")
+    def test_absolute_path_makes_one_call(
+        self, mock_info: MagicMock, get_info: Callable[..., Any]
+    ) -> None:
+        mock_info.side_effect = get_info
+        assert _resolve_folder_to_scope_id(_state(), "/Reports") == "scope_reports"
+        assert _paths_asked(mock_info) == ["/Reports"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_top_level_name_makes_one_call(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        """A name found under the cwd costs no more than before, even with scopeIds set."""
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench"])
+        assert _resolve_folder_to_scope_id(state, "Reports") == "scope_reports"
+        assert _paths_asked(mock_info) == ["/Reports"]
+        mock_path.assert_not_called()
+
+    @patch("unique_sdk.Folder.get_info")
+    def test_name_under_cwd(
+        self, mock_info: MagicMock, get_info: Callable[..., Any]
+    ) -> None:
+        mock_info.side_effect = get_info
+        state = _state("/Reports", "scope_reports")
+        assert _resolve_folder_to_scope_id(state, "Q1") == "scope_q1"
+        assert _paths_asked(mock_info) == ["/Reports/Q1"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_nested_name_found_under_scope_folder(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench"])
+        assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
+        assert _paths_asked(mock_info) == [
+            "/Policy library",
+            "/Speed benchmark/Policy library",
+        ]
+
+    @patch("unique_sdk.Folder.get_info")
+    def test_display_path_with_spaced_slashes(
+        self, mock_info: MagicMock, get_info: Callable[..., Any]
+    ) -> None:
+        mock_info.side_effect = get_info
+        result = _resolve_folder_to_scope_id(
+            _state(), "Speed benchmark / Policy library"
+        )
+        assert result == "scope_policy"
+        assert _paths_asked(mock_info) == ["/Speed benchmark/Policy library"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_name_in_two_scope_folders_lists_both(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench", "scope_other"])
+        with pytest.raises(ValueError) as exc:
+            _resolve_folder_to_scope_id(state, "Policy library")
+        message = str(exc.value)
+        assert "matches 2 folders" in message
+        assert "/Speed benchmark/Policy library" in message
+        assert "/Other team/Policy library" in message
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_unknown_name_names_accepted_forms_and_scope(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench"])
+        with pytest.raises(ValueError) as exc:
+            _resolve_folder_to_scope_id(state, "Nope")
+        assert str(exc.value) == (
+            "Could not resolve folder: Nope (not found). Pass a scope id (scope_…) "
+            'or an absolute path starting with "/". In scope: folders: /Speed benchmark.'
+        )
+
+    @patch("unique_sdk.Folder.get_info")
+    def test_unknown_name_without_scope_omits_scope(
+        self, mock_info: MagicMock, get_info: Callable[..., Any]
+    ) -> None:
+        mock_info.side_effect = get_info
+        with pytest.raises(ValueError) as exc:
+            _resolve_folder_to_scope_id(_state(), "Nope")
+        assert "In scope" not in str(exc.value)
+        assert _paths_asked(mock_info) == ["/Nope"]
+
+    @patch("unique_sdk.Folder.get_info")
+    def test_unknown_absolute_path_has_no_fallback(
+        self, mock_info: MagicMock, get_info: Callable[..., Any]
+    ) -> None:
+        mock_info.side_effect = get_info
+        state = _state(workspace_scope_ids=["scope_bench"])
+        with patch("unique_sdk.Folder.get_folder_path", side_effect=_folder_path):
+            with pytest.raises(ValueError, match="Could not resolve folder: /Nope"):
+                _resolve_folder_to_scope_id(state, "/Nope")
+        assert _paths_asked(mock_info) == ["/Nope"]
+
+
+class TestResolveFolderErrors:
+    @patch("unique_sdk.Folder.get_info")
+    def test_connection_error_propagates(self, mock_info: MagicMock) -> None:
+        """A failed connection is not reported as a missing folder."""
+        mock_info.side_effect = unique_sdk.APIConnectionError("connection refused")
+        with pytest.raises(unique_sdk.APIConnectionError):
+            _resolve_folder_to_scope_id(_state(), "Reports")
+
+
+class TestResolveFolderWithMetadataFilter:
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_name_found_under_navigable_folder(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """With a per-message filter, its navigable folders are the fallback roots."""
+        mock_info.side_effect = _info_returning_empty
+        mock_path.side_effect = _folder_path
+        state = _state()
+        state.workspace_metadata_filter = {
+            "path": ["folderIdPath"],
+            "operator": "contains",
+            "value": "uniquepathid://scope_bench",
+        }
+        assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
+
+
+class TestSearchWithFolderName:
+    @patch("unique_sdk.Search.create")
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_fallback_match_narrows_search(
+        self, mock_info: MagicMock, mock_path: MagicMock, mock_search: MagicMock
+    ) -> None:
+        mock_info.side_effect = _info_raising_not_found
+        mock_path.side_effect = _folder_path
+        mock_search.return_value = []
+        state = _state(workspace_scope_ids=["scope_bench"])
+        cmd_search(state, "q", folder="Policy library")
+        assert mock_search.call_args.kwargs["scopeIds"] == ["scope_policy"]
+
+    @patch("unique_sdk.Search.create")
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_fallback_match_still_passes_the_scope_check(
+        self, mock_info: MagicMock, mock_path: MagicMock, mock_search: MagicMock
+    ) -> None:
+        """A folder found by the fallback is still checked against scopeIds.
+
+        Here the folder's own path (asked by the scope check) lies outside the
+        scope folder, as when it moved between the two lookups.
+        """
+        mock_info.side_effect = _info_returning_empty
+        mock_path.side_effect = lambda **kw: {
+            "scope_bench": {"folderPath": "/Speed benchmark"},
+            "scope_policy": {"folderPath": "/Moved/Policy library"},
+        }.get(kw["scope_id"], {"folderPath": ""})
+        state = _state(workspace_scope_ids=["scope_bench"])
+        out = cmd_search(state, "q", folder="Policy library")
+        assert out.startswith(f"{SEARCH_ERROR_PREFIX} permission denied")
+        mock_search.assert_not_called()
+
+    @patch("unique_sdk.Search.create")
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_unresolved_name_is_a_search_failure(
+        self, mock_info: MagicMock, mock_path: MagicMock, mock_search: MagicMock
+    ) -> None:
+        mock_info.side_effect = _info_raising_not_found
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench"])
+        result = search_knowledge_base(
+            state, ["q"], max_output_size=10_000, folder="Nope"
+        )
+        assert isinstance(result, SearchFailure)
+        assert result.text.startswith(f"{SEARCH_ERROR_PREFIX} Could not resolve folder")
+        assert "scope_…" in result.text
+        assert 'starting with "/"' in result.text
+        assert "/Speed benchmark" in result.text
+        mock_search.assert_not_called()

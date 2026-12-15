@@ -1,0 +1,7 @@
+component: SDK
+kind: Fixed
+body: A relative `unique-cli search --folder` name that is not under the current folder is looked up under each folder in the search scope, and one match is used; several matches fail with the matching paths. Spaces around slashes and a trailing slash are ignored. A folder that cannot be found fails with a message that names the accepted forms (a `scope_` id or an absolute path) and the folders in scope.
+time: 2026-12-15T09:06:57.018387+01:00
+custom:
+    Audience: developer
+    Ticket: UN-30503

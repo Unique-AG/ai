@@ -15,6 +15,7 @@ this CLI command.
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
@@ -139,23 +140,107 @@ def _build_metadata_filter(
     return {UQLCombinator.AND: conditions}
 
 
+_SLASH_RUN = re.compile(r"\s*/[\s/]*")
+
+# Errors that say nothing about whether the folder exists: they propagate
+# instead of being read as "no such folder".
+_TRANSPORT_ERRORS = (
+    unique_sdk.APIConnectionError,
+    unique_sdk.AuthenticationError,
+    unique_sdk.RateLimitError,
+)
+
+
+def _normalize_folder(folder: str) -> str:
+    """Trim *folder*, collapse `` / `` and repeated slashes, drop a trailing slash.
+
+    ``Speed benchmark / Policy library/`` becomes ``Speed benchmark/Policy library``.
+    A ``scope_`` id is only trimmed.
+    """
+    folder = folder.strip()
+    if folder.startswith("scope_"):
+        return folder
+    folder = _SLASH_RUN.sub("/", folder)
+    return folder.rstrip("/") or folder
+
+
+def _folder_id_at(state: ShellState, path: str) -> str | None:
+    """The scope id of the folder at absolute *path*, or ``None`` when there is none.
+
+    A missing folder may come back without an ``id`` or as an API error; both
+    mean ``None``. Connection, authentication and rate-limit errors propagate.
+    """
+    try:
+        info = unique_sdk.Folder.get_info(
+            user_id=state.config.user_id,
+            company_id=state.config.company_id,
+            folderPath=path,
+        )
+    except _TRANSPORT_ERRORS:
+        raise
+    except unique_sdk.UniqueError:
+        return None
+    return info.get("id") or None
+
+
+def _scope_root_paths(state: ShellState) -> list[str]:
+    """Absolute paths of the folders the active scope grants.
+
+    The per-message metadata filter's navigable folders when one is set (it is
+    the scope authority for the turn), otherwise the static ``scopeIds`` folders.
+    """
+    if state.workspace_metadata_filter is not None:
+        folders, _, _ = state.metadata_filter_navigable_scope()
+        return [f.rstrip("/") for f in folders if f.rstrip("/")]
+    return state._resolve_workspace_scope_paths()
+
+
 def _resolve_folder_to_scope_id(state: ShellState, folder: str) -> str:
-    """Resolve a folder path or scope ID to a scope ID."""
+    """Resolve a folder path, a name or a scope id to a scope id.
+
+    Order: a ``scope_`` id as given; an absolute path; a relative name under
+    the cwd. When a relative name is not under the cwd, it is looked up under
+    each scope folder (see ``_scope_root_paths``); exactly one match wins.
+    Only that fallback costs extra API calls. See UN-30503.
+
+    Raises ``ValueError`` when nothing or more than one folder matches.
+    """
+    folder = _normalize_folder(folder)
     if folder.startswith("scope_"):
         return folder
 
-    if not folder.startswith("/"):
-        folder = f"{state.cwd.rstrip('/')}/{folder}"
+    if folder.startswith("/"):
+        tried = folder
+    else:
+        tried = f"{state.cwd.rstrip('/')}/{folder}"
+    scope_id = _folder_id_at(state, tried)
+    if scope_id:
+        return scope_id
 
-    info = unique_sdk.Folder.get_info(
-        user_id=state.config.user_id,
-        company_id=state.config.company_id,
-        folderPath=folder,
+    if not folder.startswith("/"):
+        matches: dict[str, str] = {}
+        for root in _scope_root_paths(state):
+            candidate = f"{root}/{folder}"
+            if candidate == tried:
+                continue
+            found = _folder_id_at(state, candidate)
+            if found and found not in matches:
+                matches[found] = candidate
+        if len(matches) == 1:
+            return next(iter(matches))
+        if matches:
+            raise ValueError(
+                f"Folder {folder} matches {len(matches)} folders: "
+                f"{', '.join(matches.values())}. Pass one of these paths."
+            )
+
+    message = (
+        f"Could not resolve folder: {folder} (not found). Pass a scope id (scope_…) "
+        'or an absolute path starting with "/".'
     )
-    scope_id = info.get("id")
-    if not scope_id:
-        raise ValueError(f"Could not resolve folder: {folder}")
-    return scope_id
+    if state.workspace_scope_ids or state.workspace_metadata_filter is not None:
+        message += f" In scope: {state.scope_denial_hint()}."
+    raise ValueError(message)
 
 
 def _result_to_chunk_payload(result: Any) -> dict[str, Any]:
