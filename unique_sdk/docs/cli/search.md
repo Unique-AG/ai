@@ -38,7 +38,7 @@ search "growth" --folder Q1
 search "growth" --folder scope_abc123
 ```
 
-Spaces around slashes and a trailing slash are ignored, so `Company / Reports / Q1` reads as `Company/Reports/Q1`. A relative name that is not under the current directory is looked up under each folder of the search scope (the `scopeIds` folders, or the folders a per-message filter lets you browse). One match is used. When several folders match, the error lists their paths; when none does, the error names the accepted forms and the folders in scope. A folder found this way must still lie inside the scope.
+Spaces around slashes and a trailing slash are ignored, so `Company / Reports / Q1` reads as `Company/Reports/Q1`. A relative name that is not under the current directory, or is there but outside the `scopeIds` folders, is looked up under each folder of the search scope (the `scopeIds` folders, or the folders a per-message filter lets you browse). One match is used. When several folders match, the error lists their paths; when none does, the error names the accepted forms and the folders in scope. A folder found this way must still lie inside the scope.
 
 When no `--folder` is given and you are inside a folder (not at root), the search is scoped to the current directory.
 

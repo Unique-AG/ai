@@ -195,13 +195,55 @@ def _scope_root_paths(state: ShellState) -> list[str]:
     return state._resolve_workspace_scope_paths()
 
 
+def _outside_static_scope(state: ShellState, scope_id: str, path: str) -> bool:
+    """True when ``search`` would deny the folder at *path* for the ``scopeIds`` boundary.
+
+    Mirrors the check in ``_search_params``, which applies only without a
+    per-message filter. A folder listed in ``scopeIds`` is in scope with no
+    call; otherwise the path is compared with the scope folders' paths, which
+    that check resolves anyway (cached), so a folder in scope costs no extra call.
+    """
+    if state.workspace_metadata_filter is not None or not state.workspace_scope_ids:
+        return False
+    if scope_id in state.workspace_scope_ids:
+        return False
+    return not state.is_folder_target_within_workspace(path)
+
+
+def _find_under_scope_roots(
+    state: ShellState, folder: str, tried: str
+) -> dict[str, str]:
+    """Scope id to path of each folder named *folder* directly under a scope folder.
+
+    Skips *tried*, the path the cwd lookup already asked for.
+    """
+    matches: dict[str, str] = {}
+    for root in _scope_root_paths(state):
+        candidate = f"{root}/{folder}"
+        if candidate == tried:
+            continue
+        found = _folder_id_at(state, candidate)
+        if found and found not in matches:
+            matches[found] = candidate
+    return matches
+
+
+def _ambiguous(folder: str, matches: dict[str, str]) -> ValueError:
+    return ValueError(
+        f"Folder {folder} matches {len(matches)} folders: "
+        f"{', '.join(matches.values())}. Pass one of these paths."
+    )
+
+
 def _resolve_folder_to_scope_id(state: ShellState, folder: str) -> str:
     """Resolve a folder path, a name or a scope id to a scope id.
 
     Order: a ``scope_`` id as given; an absolute path; a relative name under
-    the cwd. When a relative name is not under the cwd, it is looked up under
-    each scope folder (see ``_scope_root_paths``); exactly one match wins.
-    Only that fallback costs extra API calls. See UN-30503.
+    the cwd. A relative name is also looked up under each scope folder (see
+    ``_scope_root_paths``) when it is not under the cwd, or when the folder
+    under the cwd lies outside the ``scopeIds`` boundary, as a top-level folder
+    can share a name with one inside the scope. Exactly one match there wins.
+    Only those cases cost extra API calls. See UN-30503.
 
     Raises ``ValueError`` when nothing or more than one folder matches.
     """
@@ -214,25 +256,21 @@ def _resolve_folder_to_scope_id(state: ShellState, folder: str) -> str:
     else:
         tried = f"{state.cwd.rstrip('/')}/{folder}"
     scope_id = _folder_id_at(state, tried)
-    if scope_id:
-        return scope_id
-
-    if not folder.startswith("/"):
-        matches: dict[str, str] = {}
-        for root in _scope_root_paths(state):
-            candidate = f"{root}/{folder}"
-            if candidate == tried:
-                continue
-            found = _folder_id_at(state, candidate)
-            if found and found not in matches:
-                matches[found] = candidate
-        if len(matches) == 1:
-            return next(iter(matches))
+    if folder.startswith("/"):
+        if scope_id:
+            return scope_id
+    else:
+        if scope_id and not _outside_static_scope(state, scope_id, tried):
+            return scope_id
+        # Not under the cwd, or there but outside the scope: look inside the scope.
+        matches = _find_under_scope_roots(state, folder, tried)
+        if len(matches) > 1:
+            raise _ambiguous(folder, matches)
         if matches:
-            raise ValueError(
-                f"Folder {folder} matches {len(matches)} folders: "
-                f"{', '.join(matches.values())}. Pass one of these paths."
-            )
+            return next(iter(matches))
+        if scope_id:
+            # Only the out-of-scope folder exists: search reports the denial.
+            return scope_id
 
     message = (
         f"Could not resolve folder: {folder} (not found). Pass a scope id (scope_…) "

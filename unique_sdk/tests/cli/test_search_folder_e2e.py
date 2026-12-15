@@ -32,6 +32,8 @@ _FOLDERS = {
     "/Other team": "scope_other",
     "/Other team/Policy library": "scope_policy_other",
     "/Excluded": "scope_excluded",
+    "/Handbook": "scope_handbook_top",
+    "/Speed benchmark/Handbook": "scope_handbook",
 }
 _PATHS = {scope_id: path for path, scope_id in _FOLDERS.items()}
 
@@ -218,6 +220,45 @@ class TestSearchFolderEndToEnd:
         assert 'absolute path starting with "/"' in out
         assert "In scope: folders: /Speed benchmark" in out
         assert "Traceback" not in out
+        assert backend.search_bodies() == []
+
+    def test_name_inside_scope_folder_costs_what_it_did(
+        self, backend: _Backend, tmp_path: Path
+    ) -> None:
+        """cwd ``/`` plus a scope-relative display path: one folder lookup and
+        the two path lookups the scope check always made."""
+        result = _run_search(
+            backend,
+            tmp_path,
+            "Speed benchmark/Policy library",
+            scope_ids=["scope_bench"],
+        )
+        assert "Could not resolve" not in _output(result)
+        assert [p for _, p, _ in backend.requests] == [
+            "/folder/info",
+            "/folder/scope_bench/path",
+            "/folder/scope_policy/path",
+            "/search/search",
+        ]
+
+    def test_out_of_scope_top_level_name_yields_to_scope_folder(
+        self, backend: _Backend, tmp_path: Path
+    ) -> None:
+        result = _run_search(backend, tmp_path, "Handbook", scope_ids=["scope_bench"])
+        assert "permission denied" not in _output(result)
+        assert backend.folder_paths_asked() == [
+            "/Handbook",
+            "/Speed benchmark/Handbook",
+        ]
+        assert backend.search_bodies()[0]["scopeIds"] == ["scope_handbook"]
+
+    def test_out_of_scope_name_still_denied(
+        self, backend: _Backend, tmp_path: Path
+    ) -> None:
+        result = _run_search(backend, tmp_path, "Excluded", scope_ids=["scope_bench"])
+        assert "search: permission denied: Excluded is outside your task scope" in (
+            _output(result)
+        )
         assert backend.search_bodies() == []
 
     def test_folder_outside_scope_still_denied(

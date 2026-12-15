@@ -32,6 +32,8 @@ _FOLDERS = {
     "/Speed benchmark/Policy library": "scope_policy",
     "/Other team": "scope_other",
     "/Other team/Policy library": "scope_policy_other",
+    "/Handbook": "scope_handbook_top",
+    "/Speed benchmark/Handbook": "scope_handbook",
 }
 _PATHS = {scope_id: path for path, scope_id in _FOLDERS.items()}
 
@@ -130,12 +132,77 @@ class TestResolveFolder:
         mock_path: MagicMock,
         get_info: Callable[..., Any],
     ) -> None:
-        """A name found under the cwd costs no more than before, even with scopeIds set."""
+        """A name under the cwd that scopeIds lists costs one call, as before."""
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench"])
+        assert _resolve_folder_to_scope_id(state, "Speed benchmark") == "scope_bench"
+        assert _paths_asked(mock_info) == ["/Speed benchmark"]
+        mock_path.assert_not_called()
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_name_under_cwd_inside_scope_folder_has_no_fallback(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        """A name under the cwd inside a scope folder asks only the scope folder's
+        path, which the search's scope check asks for anyway (cached)."""
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state("/Speed benchmark", "scope_bench", ["scope_bench"])
+        assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
+        assert _paths_asked(mock_info) == ["/Speed benchmark/Policy library"]
+        assert [c.kwargs["scope_id"] for c in mock_path.call_args_list] == [
+            "scope_bench"
+        ]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_out_of_scope_top_level_name_yields_to_scope_folder(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        """A top-level folder outside the scope does not hide one inside it."""
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench"])
+        assert _resolve_folder_to_scope_id(state, "Handbook") == "scope_handbook"
+        assert _paths_asked(mock_info) == ["/Handbook", "/Speed benchmark/Handbook"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_out_of_scope_name_with_no_scope_match_is_returned(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        """With nothing inside the scope, the cwd match is returned for the
+        search's scope check to deny, as before."""
         mock_info.side_effect = get_info
         mock_path.side_effect = _folder_path
         state = _state(workspace_scope_ids=["scope_bench"])
         assert _resolve_folder_to_scope_id(state, "Reports") == "scope_reports"
-        assert _paths_asked(mock_info) == ["/Reports"]
+        assert _paths_asked(mock_info) == ["/Reports", "/Speed benchmark/Reports"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_out_of_scope_name_without_static_scope_has_no_fallback(
+        self,
+        mock_info: MagicMock,
+        mock_path: MagicMock,
+        get_info: Callable[..., Any],
+    ) -> None:
+        """Without scopeIds every folder is in scope: the cwd match wins."""
+        mock_info.side_effect = get_info
+        mock_path.side_effect = _folder_path
+        assert _resolve_folder_to_scope_id(_state(), "Handbook") == "scope_handbook_top"
+        assert _paths_asked(mock_info) == ["/Handbook"]
         mock_path.assert_not_called()
 
     @patch("unique_sdk.Folder.get_info")
