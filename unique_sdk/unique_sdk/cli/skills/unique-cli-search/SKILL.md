@@ -86,12 +86,18 @@ Restrict search to a specific folder:
 # By absolute path
 unique-cli search "growth" --folder /Reports/Q1
 
-# By folder name (relative to current dir in interactive mode)
+# By folder name: under the current dir, else under each task-scope folder
 unique-cli search "growth" -f Q1
 
 # By scope ID
 unique-cli search "growth" -f scope_abc123
 ```
+
+A folder name is looked up under the current directory first. If it is not
+there, or is there but outside the task scope, it is looked up under each
+folder of the task scope, and one match is used. If several folders match,
+the error lists their paths: pass one of them. If none matches, pass a scope
+ID or an absolute path starting with `/`.
 
 When no `--folder` is given:
 - If the task defines a scope (a per-message scope filter): that scope is the

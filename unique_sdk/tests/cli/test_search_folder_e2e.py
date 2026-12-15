@@ -1,14 +1,4 @@
-"""``unique-cli search --folder`` end to end against a local stub backend (UN-30503).
-
-Runs the real CLI in a subprocess: click parsing, env config, ``ShellState``
-loading ``.unique-search.json``, the HTTP requestor and its error mapping. Only
-the backend is a stub, a small HTTP server on 127.0.0.1 holding a synthetic
-folder tree. A missing folder path answers 404 with the backend's message, which
-the requestor turns into ``InvalidRequestError``, as the real gateway does.
-
-Each test records the requests the CLI sent, so it can assert how many folder
-lookups a call cost and which ``scopeIds`` the search carried.
-"""
+"""``unique-cli search --folder`` run in a subprocess against a local stub backend."""
 
 from __future__ import annotations
 
@@ -225,8 +215,7 @@ class TestSearchFolderEndToEnd:
     def test_name_inside_scope_folder_costs_what_it_did(
         self, backend: _Backend, tmp_path: Path
     ) -> None:
-        """cwd ``/`` plus a scope-relative display path: one folder lookup and
-        the two path lookups the scope check always made."""
+        """One folder lookup plus the two path lookups the scope check always made."""
         result = _run_search(
             backend,
             tmp_path,

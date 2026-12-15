@@ -240,11 +240,16 @@ class ShellState:
     def workspace_restricted(self) -> bool:
         return bool(self.workspace_scope_ids)
 
-    def _resolve_workspace_scope_paths(self) -> list[str]:
-        """Lazily resolve workspace scope IDs to folder paths (one API call per scope, cached)."""
+    def _resolve_workspace_scope_paths(self, *, strict: bool = False) -> list[str]:
+        """Workspace scope ids as folder paths (one API call per scope), cached once all resolve.
+
+        A failed lookup is not cached, so a later call retries; ``strict`` raises it.
+        A scope folder that no longer exists is skipped.
+        """
         if self._workspace_scope_paths is not None:
             return self._workspace_scope_paths
         paths: list[str] = []
+        failure: Exception | None = None
         for scope_id in self.workspace_scope_ids:
             try:
                 resp = unique_sdk.Folder.get_folder_path(
@@ -252,12 +257,18 @@ class ShellState:
                     company_id=self.config.company_id,
                     scope_id=scope_id,
                 )
-                p = resp.get("folderPath", "").rstrip("/")
-                if p:  # empty after rstrip means the API returned "/" (root) — skip
-                    paths.append(p)
-            except Exception:
-                pass
-        self._workspace_scope_paths = paths
+            except unique_sdk.InvalidRequestError:
+                continue
+            except Exception as exc:
+                failure = failure or exc
+                continue
+            p = resp.get("folderPath", "").rstrip("/")
+            if p:  # empty after rstrip means the API returned "/" (root) — skip
+                paths.append(p)
+        if failure is None:
+            self._workspace_scope_paths = paths
+        elif strict:
+            raise failure
         return paths
 
     def is_within_workspace(self) -> bool:

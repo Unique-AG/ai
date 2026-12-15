@@ -1,8 +1,4 @@
-"""``search --folder`` name resolution: normalization, scope-folder fallback and errors.
-
-See UN-30503. ``Folder.get_info`` and ``Folder.get_folder_path`` are mocked
-with a small synthetic folder tree.
-"""
+"""``search --folder`` resolution against a mocked synthetic folder tree."""
 
 from __future__ import annotations
 
@@ -148,8 +144,7 @@ class TestResolveFolder:
         mock_path: MagicMock,
         get_info: Callable[..., Any],
     ) -> None:
-        """A name under the cwd inside a scope folder asks only the scope folder's
-        path, which the search's scope check asks for anyway (cached)."""
+        """Only the scope folder's path is asked, which the scope check needs anyway."""
         mock_info.side_effect = get_info
         mock_path.side_effect = _folder_path
         state = _state("/Speed benchmark", "scope_bench", ["scope_bench"])
@@ -182,8 +177,7 @@ class TestResolveFolder:
         mock_path: MagicMock,
         get_info: Callable[..., Any],
     ) -> None:
-        """With nothing inside the scope, the cwd match is returned for the
-        search's scope check to deny, as before."""
+        """With no match inside the scope, the cwd match is returned for search to deny."""
         mock_info.side_effect = get_info
         mock_path.side_effect = _folder_path
         state = _state(workspace_scope_ids=["scope_bench"])
@@ -324,6 +318,41 @@ class TestResolveFolderErrors:
         with pytest.raises(unique_sdk.APIConnectionError):
             _resolve_folder_to_scope_id(_state(), "Reports")
 
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_server_error_on_cwd_lookup_propagates(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """A 500 is not read as a missing folder, so no other folder is tried."""
+        mock_info.side_effect = unique_sdk.APIError("server error", http_status=500)
+        mock_path.side_effect = _folder_path
+        state = _state(workspace_scope_ids=["scope_bench"])
+        with pytest.raises(unique_sdk.APIError):
+            _resolve_folder_to_scope_id(state, "Policy library")
+        assert _paths_asked(mock_info) == ["/Policy library"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_failed_scope_folder_lookup_raises_then_retries(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """No match is picked from a partial scope list, and the failure is not cached."""
+        mock_info.side_effect = _info_raising_not_found
+
+        def path_failing_for_other(**kw: Any) -> dict[str, Any]:
+            if kw["scope_id"] == "scope_other":
+                raise unique_sdk.APIConnectionError("connection reset")
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path_failing_for_other
+        state = _state(workspace_scope_ids=["scope_bench", "scope_other"])
+        with pytest.raises(unique_sdk.APIConnectionError):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
+        mock_path.side_effect = _folder_path
+        with pytest.raises(ValueError, match="matches 2 folders"):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
 
 class TestResolveFolderWithMetadataFilter:
     @patch("unique_sdk.Folder.get_folder_path")
@@ -341,6 +370,34 @@ class TestResolveFolderWithMetadataFilter:
             "value": "uniquepathid://scope_bench",
         }
         assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_folder_the_filter_excludes_is_not_a_match(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """A folder the filter excludes is neither used nor named in an error."""
+        mock_info.side_effect = _info_returning_empty
+        mock_path.side_effect = _folder_path
+        state = _state()
+        state.workspace_metadata_filter = {
+            "or": [
+                {
+                    "path": ["folderIdPath"],
+                    "operator": "contains",
+                    "value": f"uniquepathid://{scope_id}",
+                }
+                for scope_id in ("scope_bench", "scope_other")
+            ]
+        }
+        allowed = {"scope_policy_other": False}
+        with patch.object(
+            state,
+            "folder_allowed_by_metadata_filter",
+            side_effect=lambda scope_id: allowed.get(scope_id, True),
+        ):
+            result = _resolve_folder_to_scope_id(state, "Policy library")
+        assert result == "scope_policy"
 
 
 class TestSearchWithFolderName:
@@ -363,11 +420,7 @@ class TestSearchWithFolderName:
     def test_fallback_match_still_passes_the_scope_check(
         self, mock_info: MagicMock, mock_path: MagicMock, mock_search: MagicMock
     ) -> None:
-        """A folder found by the fallback is still checked against scopeIds.
-
-        Here the folder's own path (asked by the scope check) lies outside the
-        scope folder, as when it moved between the two lookups.
-        """
+        """The scope check still runs: here the folder moved out between the lookups."""
         mock_info.side_effect = _info_returning_empty
         mock_path.side_effect = lambda **kw: {
             "scope_bench": {"folderPath": "/Speed benchmark"},

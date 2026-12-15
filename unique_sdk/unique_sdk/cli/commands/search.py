@@ -142,21 +142,9 @@ def _build_metadata_filter(
 
 _SLASH_RUN = re.compile(r"\s*/[\s/]*")
 
-# Errors that say nothing about whether the folder exists: they propagate
-# instead of being read as "no such folder".
-_TRANSPORT_ERRORS = (
-    unique_sdk.APIConnectionError,
-    unique_sdk.AuthenticationError,
-    unique_sdk.RateLimitError,
-)
-
 
 def _normalize_folder(folder: str) -> str:
-    """Trim *folder*, collapse `` / `` and repeated slashes, drop a trailing slash.
-
-    ``Speed benchmark / Policy library/`` becomes ``Speed benchmark/Policy library``.
-    A ``scope_`` id is only trimmed.
-    """
+    """Trim *folder*, collapse `` / `` and ``//`` to ``/``, drop a trailing ``/``."""
     folder = folder.strip()
     if folder.startswith("scope_"):
         return folder
@@ -165,44 +153,28 @@ def _normalize_folder(folder: str) -> str:
 
 
 def _folder_id_at(state: ShellState, path: str) -> str | None:
-    """The scope id of the folder at absolute *path*, or ``None`` when there is none.
-
-    A missing folder may come back without an ``id`` or as an API error; both
-    mean ``None``. Connection, authentication and rate-limit errors propagate.
-    """
+    """Scope id of the folder at absolute *path*; ``None`` only when it does not exist."""
     try:
         info = unique_sdk.Folder.get_info(
             user_id=state.config.user_id,
             company_id=state.config.company_id,
             folderPath=path,
         )
-    except _TRANSPORT_ERRORS:
-        raise
-    except unique_sdk.UniqueError:
+    except unique_sdk.InvalidRequestError:
         return None
     return info.get("id") or None
 
 
 def _scope_root_paths(state: ShellState) -> list[str]:
-    """Absolute paths of the folders the active scope grants.
-
-    The per-message metadata filter's navigable folders when one is set (it is
-    the scope authority for the turn), otherwise the static ``scopeIds`` folders.
-    """
+    """Paths of the scope folders: the per-message filter's navigable ones, else ``scopeIds``."""
     if state.workspace_metadata_filter is not None:
         folders, _, _ = state.metadata_filter_navigable_scope()
         return [f.rstrip("/") for f in folders if f.rstrip("/")]
-    return state._resolve_workspace_scope_paths()
+    return state._resolve_workspace_scope_paths(strict=True)
 
 
 def _outside_static_scope(state: ShellState, scope_id: str, path: str) -> bool:
-    """True when ``search`` would deny the folder at *path* for the ``scopeIds`` boundary.
-
-    Mirrors the check in ``_search_params``, which applies only without a
-    per-message filter. A folder listed in ``scopeIds`` is in scope with no
-    call; otherwise the path is compared with the scope folders' paths, which
-    that check resolves anyway (cached), so a folder in scope costs no extra call.
-    """
+    """True when the ``scopeIds`` check in ``_search_params`` would deny this folder."""
     if state.workspace_metadata_filter is not None or not state.workspace_scope_ids:
         return False
     if scope_id in state.workspace_scope_ids:
@@ -213,18 +185,18 @@ def _outside_static_scope(state: ShellState, scope_id: str, path: str) -> bool:
 def _find_under_scope_roots(
     state: ShellState, folder: str, tried: str
 ) -> dict[str, str]:
-    """Scope id to path of each folder named *folder* directly under a scope folder.
-
-    Skips *tried*, the path the cwd lookup already asked for.
-    """
+    """Scope id to path of each allowed folder *folder* under a scope folder, skipping *tried*."""
     matches: dict[str, str] = {}
     for root in _scope_root_paths(state):
         candidate = f"{root}/{folder}"
         if candidate == tried:
             continue
         found = _folder_id_at(state, candidate)
-        if found and found not in matches:
-            matches[found] = candidate
+        if not found or found in matches:
+            continue
+        if not state.folder_allowed_by_metadata_filter(found):
+            continue
+        matches[found] = candidate
     return matches
 
 
@@ -236,17 +208,7 @@ def _ambiguous(folder: str, matches: dict[str, str]) -> ValueError:
 
 
 def _resolve_folder_to_scope_id(state: ShellState, folder: str) -> str:
-    """Resolve a folder path, a name or a scope id to a scope id.
-
-    Order: a ``scope_`` id as given; an absolute path; a relative name under
-    the cwd. A relative name is also looked up under each scope folder (see
-    ``_scope_root_paths``) when it is not under the cwd, or when the folder
-    under the cwd lies outside the ``scopeIds`` boundary, as a top-level folder
-    can share a name with one inside the scope. Exactly one match there wins.
-    Only those cases cost extra API calls. See UN-30503.
-
-    Raises ``ValueError`` when nothing or more than one folder matches.
-    """
+    """Resolve a folder path, name or scope id to a scope id; ``ValueError`` if none or several match."""
     folder = _normalize_folder(folder)
     if folder.startswith("scope_"):
         return folder
