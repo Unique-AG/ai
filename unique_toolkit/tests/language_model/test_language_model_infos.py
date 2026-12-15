@@ -163,6 +163,18 @@ class TestLanguageModelInfos:
             LanguageModelName.VERTEX_CLAUDE_OPUS_5,
             LanguageModelName.VERTEX_CLAUDE_OPUS_5_5,
             LanguageModelName.VERTEX_CLAUDE_FABLE_5,
+            LanguageModelName.NATIVE_CLAUDE_HAIKU_4_5_20251001,
+            LanguageModelName.NATIVE_CLAUDE_HAIKU_5_5,
+            LanguageModelName.NATIVE_CLAUDE_SONNET_4_6,
+            LanguageModelName.NATIVE_CLAUDE_SONNET_5,
+            LanguageModelName.NATIVE_CLAUDE_SONNET_5_5,
+            LanguageModelName.NATIVE_CLAUDE_OPUS_4_5_20251101,
+            LanguageModelName.NATIVE_CLAUDE_OPUS_4_6,
+            LanguageModelName.NATIVE_CLAUDE_OPUS_4_7,
+            LanguageModelName.NATIVE_CLAUDE_OPUS_4_8,
+            LanguageModelName.NATIVE_CLAUDE_OPUS_5,
+            LanguageModelName.NATIVE_CLAUDE_OPUS_5_5,
+            LanguageModelName.NATIVE_CLAUDE_FABLE_5,
             LanguageModelName.VERTEX_GEMINI_3_8_FLASH,
             LanguageModelName.VERTEX_GEMINI_4_ARGON,
             LanguageModelName.VERTEX_GEMINI_4_CARBON,
@@ -555,6 +567,79 @@ class TestLanguageModelInfos:
             "max",
         ]
         assert model.supports_forced_tool_choice is True
+
+    @pytest.mark.ai
+    @pytest.mark.parametrize(
+        ("native_name", "alias_name"),
+        [
+            (
+                LanguageModelName.NATIVE_CLAUDE_HAIKU_4_5_20251001,
+                LanguageModelName.ANTHROPIC_CLAUDE_HAIKU_4_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_HAIKU_5_5,
+                LanguageModelName.ANTHROPIC_CLAUDE_HAIKU_5_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_SONNET_4_6,
+                LanguageModelName.ANTHROPIC_CLAUDE_SONNET_4_6,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_SONNET_5,
+                LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_SONNET_5_5,
+                LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_OPUS_4_5_20251101,
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_OPUS_4_6,
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_6,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_OPUS_4_7,
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_7,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_OPUS_4_8,
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_8,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_OPUS_5,
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_OPUS_5_5,
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_FABLE_5,
+                LanguageModelName.ANTHROPIC_CLAUDE_FABLE_5,
+            ),
+        ],
+    )
+    def test_from_name__native_claude_id__matches_anthropic_alias(
+        self, native_name, alias_name
+    ):
+        """
+        Purpose: An upstream Claude model id resolves to the same registry facts as
+        its anthropic- alias, including the corrected input token limit.
+        Why this matters: An unknown id falls back to a custom model, and a space
+        that defines the model itself skips the Anthropic token-limit multiplier.
+        A turn then keeps far more search context than the same model gets under
+        its alias name.
+        Setup summary: Load both infos from their string values and compare every
+        field except the name.
+        """
+        native = LanguageModelInfo.from_name(native_name.value)
+        alias = LanguageModelInfo.from_name(alias_name.value)
+
+        assert native.name == native_name
+        assert native.model_dump(exclude={"name"}) == alias.model_dump(exclude={"name"})
 
 
 class TestLoadLanguageModelInfosFromEnv:

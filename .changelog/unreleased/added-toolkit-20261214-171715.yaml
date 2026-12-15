@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Added
+body: The language model registry includes the upstream Claude model ids that LiteLLM serves next to the `anthropic-` and `vertex-` names, for example `litellm:claude-sonnet-5-5` and `litellm:claude-opus-5-5`. They resolve to the same model info and input token limit as `litellm:anthropic-claude-sonnet-5-5` and its siblings, instead of falling back to a custom model.
+time: 2026-12-14T17:17:15.105431+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31661
