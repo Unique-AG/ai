@@ -439,6 +439,57 @@ class TestResolveFolderFilterChecks:
 
     @patch("unique_sdk.Folder.get_folder_path")
     @patch("unique_sdk.Folder.get_info")
+    def test_failed_path_lookup_of_cwd_match_raises(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """A failed path lookup is not read as "excluded" and does not send search elsewhere."""
+        mock_info.side_effect = _info_returning_empty
+
+        def path_failing_for_policy(**kw: Any) -> dict[str, Any]:
+            if kw["scope_id"] == "scope_policy":
+                raise unique_sdk.APIError("server error", http_status=500)
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path_failing_for_policy
+        state = _state("/Speed benchmark", "scope_bench")
+        state.workspace_metadata_filter = _filter_on("scope_bench", "scope_other")
+        with pytest.raises(unique_sdk.APIError):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_failed_path_lookup_of_fallback_candidate_raises(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        mock_info.side_effect = _info_returning_empty
+
+        def path_failing_for_candidate(**kw: Any) -> dict[str, Any]:
+            if kw["scope_id"] == "scope_policy_other":
+                raise unique_sdk.APIError("server error", http_status=500)
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path_failing_for_candidate
+        state = _state()
+        state.workspace_metadata_filter = _filter_on("scope_bench", "scope_other")
+        with pytest.raises(unique_sdk.APIError):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_allowed_cwd_match_asks_each_path_once(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """The checked path is cached, so the filter's own check does not ask again."""
+        mock_info.side_effect = _info_returning_empty
+        mock_path.side_effect = _folder_path
+        state = _state("/Speed benchmark", "scope_bench")
+        state.workspace_metadata_filter = _filter_on("scope_bench")
+        _resolve_folder_to_scope_id(state, "Policy library")
+        asked = [c.kwargs["scope_id"] for c in mock_path.call_args_list]
+        assert sorted(asked) == sorted(set(asked))
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
     def test_filter_folder_that_no_longer_exists_is_skipped(
         self, mock_info: MagicMock, mock_path: MagicMock
     ) -> None:

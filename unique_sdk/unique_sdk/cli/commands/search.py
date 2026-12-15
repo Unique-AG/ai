@@ -175,6 +175,7 @@ def _scope_root_paths(state: ShellState) -> list[str]:
 def _outside_scope(state: ShellState, scope_id: str, path: str) -> bool:
     """True when the active scope (per-message filter, else ``scopeIds``) excludes this folder."""
     if state.workspace_metadata_filter is not None:
+        state.scope_path_strict(scope_id)  # a failed lookup raises, not "excluded"
         return not state.folder_allowed_by_metadata_filter(scope_id)
     if not state.workspace_scope_ids or scope_id in state.workspace_scope_ids:
         return False
@@ -193,6 +194,8 @@ def _find_under_scope_roots(
         found = _folder_id_at(state, candidate)
         if not found or found in matches:
             continue
+        if state.workspace_metadata_filter is not None:
+            state.scope_path_strict(found)
         if not state.folder_allowed_by_metadata_filter(found):
             continue
         matches[found] = candidate
