@@ -400,6 +400,84 @@ class TestResolveFolderWithMetadataFilter:
         assert result == "scope_policy"
 
 
+def _filter_on(*scope_ids: str) -> dict[str, Any]:
+    leaves = [
+        {
+            "path": ["folderIdPath"],
+            "operator": "contains",
+            "value": f"uniquepathid://{scope_id}",
+        }
+        for scope_id in scope_ids
+    ]
+    return leaves[0] if len(leaves) == 1 else {"or": leaves}
+
+
+class TestResolveFolderFilterChecks:
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_cwd_match_the_filter_excludes_yields_to_navigable_folder(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        mock_info.side_effect = _info_returning_empty
+        mock_path.side_effect = _folder_path
+        state = _state()
+        state.workspace_metadata_filter = _filter_on("scope_bench")
+        assert _resolve_folder_to_scope_id(state, "Handbook") == "scope_handbook"
+        assert _paths_asked(mock_info) == ["/Handbook", "/Speed benchmark/Handbook"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_cwd_match_the_filter_allows_is_used(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        mock_info.side_effect = _info_returning_empty
+        mock_path.side_effect = _folder_path
+        state = _state("/Speed benchmark", "scope_bench")
+        state.workspace_metadata_filter = _filter_on("scope_bench")
+        assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
+        assert _paths_asked(mock_info) == ["/Speed benchmark/Policy library"]
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_filter_folder_that_no_longer_exists_is_skipped(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        mock_info.side_effect = _info_raising_not_found
+
+        def path_missing_for_gone(**kw: Any) -> dict[str, Any]:
+            if kw["scope_id"] == "scope_gone":
+                raise unique_sdk.InvalidRequestError("Folder not found", "scopeId")
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path_missing_for_gone
+        state = _state()
+        state.workspace_metadata_filter = _filter_on("scope_bench", "scope_gone")
+        assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_failed_filter_folder_lookup_raises_then_retries(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """No match is picked when a filter folder's path failed, and the failure is not kept."""
+        mock_info.side_effect = _info_raising_not_found
+
+        def path_failing_for_other(**kw: Any) -> dict[str, Any]:
+            if kw["scope_id"] == "scope_other":
+                raise unique_sdk.APIError("server error", http_status=500)
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path_failing_for_other
+        state = _state()
+        state.workspace_metadata_filter = _filter_on("scope_bench", "scope_other")
+        with pytest.raises(unique_sdk.APIError):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
+        mock_path.side_effect = _folder_path
+        with pytest.raises(ValueError, match="matches 2 folders"):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
+
 class TestSearchWithFolderName:
     @patch("unique_sdk.Search.create")
     @patch("unique_sdk.Folder.get_folder_path")

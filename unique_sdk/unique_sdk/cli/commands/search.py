@@ -168,16 +168,15 @@ def _folder_id_at(state: ShellState, path: str) -> str | None:
 def _scope_root_paths(state: ShellState) -> list[str]:
     """Paths of the scope folders: the per-message filter's navigable ones, else ``scopeIds``."""
     if state.workspace_metadata_filter is not None:
-        folders, _, _ = state.metadata_filter_navigable_scope()
-        return [f.rstrip("/") for f in folders if f.rstrip("/")]
+        return state.navigable_folder_paths_strict()
     return state._resolve_workspace_scope_paths(strict=True)
 
 
-def _outside_static_scope(state: ShellState, scope_id: str, path: str) -> bool:
-    """True when the ``scopeIds`` check in ``_search_params`` would deny this folder."""
-    if state.workspace_metadata_filter is not None or not state.workspace_scope_ids:
-        return False
-    if scope_id in state.workspace_scope_ids:
+def _outside_scope(state: ShellState, scope_id: str, path: str) -> bool:
+    """True when the active scope (per-message filter, else ``scopeIds``) excludes this folder."""
+    if state.workspace_metadata_filter is not None:
+        return not state.folder_allowed_by_metadata_filter(scope_id)
+    if not state.workspace_scope_ids or scope_id in state.workspace_scope_ids:
         return False
     return not state.is_folder_target_within_workspace(path)
 
@@ -222,7 +221,7 @@ def _resolve_folder_to_scope_id(state: ShellState, folder: str) -> str:
         if scope_id:
             return scope_id
     else:
-        if scope_id and not _outside_static_scope(state, scope_id, tried):
+        if scope_id and not _outside_scope(state, scope_id, tried):
             return scope_id
         # Not under the cwd, or there but outside the scope: look inside the scope.
         matches = _find_under_scope_roots(state, folder, tried)

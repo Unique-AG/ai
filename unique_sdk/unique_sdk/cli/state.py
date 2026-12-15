@@ -482,6 +482,29 @@ class ShellState:
             return []
         return self._metadata_filter.navigable_folder_ids()
 
+    def navigable_folder_paths_strict(self) -> list[str]:
+        """Paths of the filter's navigable folders; a failed lookup raises instead of being dropped.
+
+        A folder that no longer exists is skipped. A resolved path is cached for the filter's checks.
+        """
+        paths: list[str] = []
+        for scope_id in self.navigable_folder_ids():
+            path = self._scope_path_cache.get(scope_id)
+            if path is None:
+                try:
+                    resp = unique_sdk.Folder.get_folder_path(
+                        user_id=self.config.user_id,
+                        company_id=self.config.company_id,
+                        scope_id=scope_id,
+                    )
+                except unique_sdk.InvalidRequestError:
+                    continue
+                path = (resp.get("folderPath") or "").rstrip("/") or None
+                self._scope_path_cache[scope_id] = path
+            if path:
+                paths.append(path)
+        return paths
+
     def folder_allowed_by_metadata_filter(self, scope_id: str) -> bool:
         """True if *scope_id* is inside one of the filter's navigable scopes.
 

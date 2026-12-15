@@ -104,8 +104,8 @@ When no `--folder` is given:
   search boundary, regardless of the current directory. `cd`/cwd does **not**
   narrow further — only an explicit `--folder` ANDs an additional constraint.
   **You do not need `--folder` here** — just run `unique-cli search "<query>"`.
-  Passing a folder *path* that isn't navigable to your user errors with
-  `Folder ... not found`; only narrow within the scope via a `scope_` id.
+  To narrow within the scope, pass `--folder` with a folder name, an absolute
+  path or a `scope_` id; a name is looked up inside the scope (see above).
 - Otherwise, in interactive mode: searches within the current directory
 - Otherwise, at root `/`: searches the entire knowledge base
 
