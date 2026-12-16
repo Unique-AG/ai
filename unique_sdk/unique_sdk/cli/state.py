@@ -154,13 +154,15 @@ class ShellState:
         self._path = "/"
         self._scope_id: str | None = None
         self._workspace_scope_paths: list[str] | None = None
+        self._workspace_scope_paths_incomplete = False
         # Per-turn caches for per-message metadata-filter content gating. Keyed
         # by id; populated lazily so repeated reads/cites of the same document
         # cost at most one resolution per turn. Initialised before the filter
         # below because the setter wires these cached lookups into it.
         # See UN-21780.
         self._scope_path_cache: dict[str, str | None] = {}
-        self._scope_path_failure: Exception | None = None
+        # Scope ids whose cached ``None`` comes from a failed lookup, not a missing folder.
+        self._scope_path_failed: set[str] = set()
         self._content_owner_path_cache: dict[str, str | None] = {}
         self._chat_file_content_ids_cache: set[str] | None = None
         # Raw ``Content.get_info`` item per content id, shared by the scope
@@ -242,12 +244,14 @@ class ShellState:
         return bool(self.workspace_scope_ids)
 
     def _resolve_workspace_scope_paths(self, *, strict: bool = False) -> list[str]:
-        """Workspace scope ids as folder paths (one API call per scope), cached once all resolve.
+        """Workspace scope ids as folder paths (one API call per scope, cached).
 
-        A failed lookup is not cached, so a later call retries; ``strict`` raises it.
-        A scope folder that no longer exists is skipped.
+        A scope folder that no longer exists is skipped. After any other failure the
+        partial list is cached; ``strict`` retries it and raises the failure.
         """
-        if self._workspace_scope_paths is not None:
+        if self._workspace_scope_paths is not None and not (
+            strict and self._workspace_scope_paths_incomplete
+        ):
             return self._workspace_scope_paths
         paths: list[str] = []
         failure: Exception | None = None
@@ -266,9 +270,9 @@ class ShellState:
             p = resp.get("folderPath", "").rstrip("/")
             if p:  # empty after rstrip means the API returned "/" (root) — skip
                 paths.append(p)
-        if failure is None:
-            self._workspace_scope_paths = paths
-        elif strict:
+        self._workspace_scope_paths = paths
+        self._workspace_scope_paths_incomplete = failure is not None
+        if failure is not None and strict:
             raise failure
         return paths
 
@@ -390,9 +394,15 @@ class ShellState:
             self._chat_file_content_ids_cache = _load_chat_file_content_ids()
         return self._chat_file_content_ids_cache
 
-    def _resolve_scope_path(self, scope_id: str) -> str | None:
-        """Resolve a folder scope id to its absolute folder path (cached)."""
-        if scope_id in self._scope_path_cache:
+    def _resolve_scope_path(self, scope_id: str, *, strict: bool = False) -> str | None:
+        """Resolve a folder scope id to its absolute folder path (cached).
+
+        A failed lookup is cached as ``None`` (denied). ``strict`` retries a
+        cached failure and raises a new one; a missing folder is ``None`` either way.
+        """
+        if scope_id in self._scope_path_cache and not (
+            strict and scope_id in self._scope_path_failed
+        ):
             return self._scope_path_cache[scope_id]
         path: str | None = None
         try:
@@ -403,12 +413,15 @@ class ShellState:
             )
             stripped = (resp.get("folderPath") or "").rstrip("/")
             path = stripped or None
+            self._scope_path_failed.discard(scope_id)
         except unique_sdk.InvalidRequestError:
             path = None
-        except Exception as exc:
-            # Denies this time but is not cached, so a later call retries.
-            self._scope_path_failure = self._scope_path_failure or exc
-            return None
+            self._scope_path_failed.discard(scope_id)
+        except Exception:
+            if strict:
+                raise
+            path = None
+            self._scope_path_failed.add(scope_id)
         self._scope_path_cache[scope_id] = path
         return path
 
@@ -487,29 +500,15 @@ class ShellState:
             return []
         return self._metadata_filter.navigable_folder_ids()
 
-    def scope_path_strict(self, scope_id: str) -> str | None:
-        """Path of folder *scope_id* (cached); ``None`` if it no longer exists, any other failure raises."""
-        if scope_id in self._scope_path_cache:
-            return self._scope_path_cache[scope_id]
-        try:
-            resp = unique_sdk.Folder.get_folder_path(
-                user_id=self.config.user_id,
-                company_id=self.config.company_id,
-                scope_id=scope_id,
-            )
-        except unique_sdk.InvalidRequestError:
-            return None
-        path = (resp.get("folderPath") or "").rstrip("/") or None
-        self._scope_path_cache[scope_id] = path
-        return path
-
     def navigable_folder_paths_strict(self) -> list[str]:
         """Paths of the filter's navigable folders; a failed lookup raises, a vanished folder is skipped."""
-        self._scope_path_failure = None
         folder_ids = self.navigable_folder_ids()
-        if self._scope_path_failure is not None:
-            raise self._scope_path_failure
-        paths = (self.scope_path_strict(sid) for sid in folder_ids)
+        if self._scope_path_failed:
+            # The filter may have dropped a folder whose lookup failed: retry, then recompute.
+            for scope_id in sorted(self._scope_path_failed):
+                self._resolve_scope_path(scope_id, strict=True)
+            folder_ids = self.navigable_folder_ids()
+        paths = (self._resolve_scope_path(sid, strict=True) for sid in folder_ids)
         return [p for p in paths if p]
 
     def folder_allowed_by_metadata_filter(self, scope_id: str) -> bool:

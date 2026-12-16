@@ -353,6 +353,10 @@ class TestResolveFolderErrors:
         with pytest.raises(ValueError, match="matches 2 folders"):
             _resolve_folder_to_scope_id(state, "Policy library")
 
+    def test_empty_folder_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="Folder is empty"):
+            _resolve_folder_to_scope_id(_state(), "   ")
+
 
 class TestResolveFolderWithMetadataFilter:
     @patch("unique_sdk.Folder.get_folder_path")
@@ -551,6 +555,34 @@ class TestResolveFolderFilterChecks:
         mock_path.side_effect = _folder_path
         with pytest.raises(ValueError, match="matches 2 folders"):
             _resolve_folder_to_scope_id(state, "Policy library")
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_repeated_filter_checks_do_not_retry_a_failed_lookup(
+        self, mock_path: MagicMock
+    ) -> None:
+        """The access checks keep a failed lookup, so 50 checks cost what one does."""
+        mock_path.side_effect = unique_sdk.APIError("server error", http_status=500)
+        state = _state()
+        state.workspace_metadata_filter = _filter_on("scope_bench")
+        assert not state.folder_allowed_by_metadata_filter("scope_policy")
+        calls_for_one_check = mock_path.call_count
+        for _ in range(49):
+            assert not state.folder_allowed_by_metadata_filter("scope_policy")
+        assert mock_path.call_count == calls_for_one_check
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_name_lookup_retries_a_failure_an_access_check_cached(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        mock_info.side_effect = _info_raising_not_found
+        mock_path.side_effect = unique_sdk.APIError("server error", http_status=500)
+        state = _state()
+        state.workspace_metadata_filter = _filter_on("scope_bench")
+        assert not state.folder_allowed_by_metadata_filter("scope_policy")
+
+        mock_path.side_effect = _folder_path
+        assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
 
 
 class TestSearchWithFolderName:
