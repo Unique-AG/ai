@@ -502,10 +502,14 @@ class ShellState:
 
     def navigable_folder_paths_strict(self) -> list[str]:
         """Paths of the filter's navigable folders; a failed lookup raises, a vanished folder is skipped."""
+        if self._metadata_filter is None:
+            return []
         folder_ids = self.navigable_folder_ids()
-        if self._scope_path_failed:
-            # The filter may have dropped a folder whose lookup failed: retry, then recompute.
-            for scope_id in sorted(self._scope_path_failed):
+        # The filter may have dropped a folder whose lookup failed: retry the
+        # failures among its own folders, then recompute.
+        failed = self._scope_path_failed & self._metadata_filter.referenced_folder_ids()
+        if failed:
+            for scope_id in sorted(failed):
                 self._resolve_scope_path(scope_id, strict=True)
             folder_ids = self.navigable_folder_ids()
         paths = (self._resolve_scope_path(sid, strict=True) for sid in folder_ids)

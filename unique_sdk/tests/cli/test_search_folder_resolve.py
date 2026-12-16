@@ -584,6 +584,30 @@ class TestResolveFolderFilterChecks:
         mock_path.side_effect = _folder_path
         assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
 
+    def test_no_filter_has_no_navigable_folder_paths(self) -> None:
+        assert _state().navigable_folder_paths_strict() == []
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_failure_for_a_folder_outside_the_filter_is_not_retried(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """A failed lookup the active filter does not depend on does not block the name lookup."""
+        mock_info.side_effect = _info_raising_not_found
+
+        def path_failing_for_unrelated(**kw: Any) -> dict[str, Any]:
+            if kw["scope_id"] == "scope_unrelated":
+                raise unique_sdk.APIError("server error", http_status=500)
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path_failing_for_unrelated
+        state = _state()
+        state.workspace_metadata_filter = _filter_on("scope_bench")
+        assert state._resolve_scope_path("scope_unrelated") is None
+        assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
+        asked = [c.kwargs["scope_id"] for c in mock_path.call_args_list]
+        assert asked.count("scope_unrelated") == 1
+
 
 class TestSearchWithFolderName:
     @patch("unique_sdk.Search.create")
