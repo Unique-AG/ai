@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+import unique_sdk
 from unique_sdk.cli.config import Config
 from unique_sdk.cli.metadata_filter import (
     _collect_filter_targets,
@@ -511,6 +512,96 @@ class TestWorkspaceScopes:
         assert paths1 == ["/Company/Reports"]
         assert paths2 == ["/Company/Reports"]
         mock_path.assert_called_once()
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_failed_scope_path_lookup_is_cached_until_a_strict_retry(
+        self, mock_path: MagicMock
+    ) -> None:
+        """Access checks reuse the failed result, as on main; a strict caller retries it."""
+        mock_path.side_effect = [
+            unique_sdk.APIConnectionError("connection reset"),
+            {"folderPath": "/Company/Reports"},
+        ]
+        s = ShellState(_config())
+        s.workspace_scope_ids = ["scope_abc"]
+        s._workspace_scope_paths = None
+        assert s._resolve_workspace_scope_paths() == []
+        assert s._resolve_workspace_scope_paths() == []
+        assert mock_path.call_count == 1
+        assert s._resolve_workspace_scope_paths(strict=True) == ["/Company/Reports"]
+        assert s._resolve_workspace_scope_paths() == ["/Company/Reports"]
+        assert mock_path.call_count == 2
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_repeated_scope_checks_do_not_retry_a_failed_lookup(
+        self, mock_path: MagicMock
+    ) -> None:
+        """Under a rate limit, 50 checks cost one lookup per scope folder."""
+        mock_path.side_effect = unique_sdk.RateLimitError("slow down")
+        s = ShellState(_config())
+        s.workspace_scope_ids = ["scope_a", "scope_b"]
+        s._workspace_scope_paths = None
+        for _ in range(50):
+            assert not s.is_folder_target_within_workspace("/Company/Reports")
+        assert mock_path.call_count == 2
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_failed_folder_path_lookup_is_cached_until_a_strict_retry(
+        self, mock_path: MagicMock
+    ) -> None:
+        mock_path.side_effect = [
+            unique_sdk.APIError("server error", http_status=500),
+            {"folderPath": "/Company/Reports/"},
+        ]
+        s = ShellState(_config())
+        for _ in range(50):
+            assert s._resolve_scope_path("scope_abc") is None
+        assert mock_path.call_count == 1
+        assert s._resolve_scope_path("scope_abc", strict=True) == "/Company/Reports"
+        assert s._resolve_scope_path("scope_abc") == "/Company/Reports"
+        assert mock_path.call_count == 2
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_strict_folder_path_lookup_raises_and_missing_folder_is_none(
+        self, mock_path: MagicMock
+    ) -> None:
+        mock_path.side_effect = [
+            unique_sdk.APIError("server error", http_status=500),
+            unique_sdk.InvalidRequestError("Folder not found", "scopeId"),
+        ]
+        s = ShellState(_config())
+        with pytest.raises(unique_sdk.APIError):
+            s._resolve_scope_path("scope_abc", strict=True)
+        assert s._resolve_scope_path("scope_abc", strict=True) is None
+        assert s._resolve_scope_path("scope_abc", strict=True) is None
+        assert mock_path.call_count == 2
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_strict_scope_path_lookup_raises_the_failure(
+        self, mock_path: MagicMock
+    ) -> None:
+        mock_path.side_effect = unique_sdk.APIConnectionError("connection reset")
+        s = ShellState(_config())
+        s.workspace_scope_ids = ["scope_abc"]
+        s._workspace_scope_paths = None
+        with pytest.raises(unique_sdk.APIConnectionError):
+            s._resolve_workspace_scope_paths(strict=True)
+
+    @patch("unique_sdk.Folder.get_folder_path")
+    def test_missing_scope_folder_is_skipped_and_cached(
+        self, mock_path: MagicMock
+    ) -> None:
+        def folder_path(**kw: str) -> dict[str, str]:
+            if kw["scope_id"] == "scope_gone":
+                raise unique_sdk.InvalidRequestError("Folder not found", "scopeId")
+            return {"folderPath": "/Company/Reports"}
+
+        mock_path.side_effect = folder_path
+        s = ShellState(_config())
+        s.workspace_scope_ids = ["scope_abc", "scope_gone"]
+        s._workspace_scope_paths = None
+        assert s._resolve_workspace_scope_paths(strict=True) == ["/Company/Reports"]
+        assert s._workspace_scope_paths == ["/Company/Reports"]
 
 
 class TestFolderTargetWithinWorkspace:

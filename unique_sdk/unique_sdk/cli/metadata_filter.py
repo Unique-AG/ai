@@ -565,6 +565,11 @@ class MetadataFilter:
     def _excluded_scope_ids(self) -> list[str]:
         return _collect_excluded_folder_ids(self._tree)
 
+    def referenced_folder_ids(self) -> set[str]:
+        """Every folder scope id in the tree, granted or excluded."""
+        named, _ = _collect_filter_targets(self._tree)
+        return {*named, *self._excluded_scope_ids()}
+
     def _resolved_exclusion_paths(self) -> list[str] | None:
         """Exclusion paths, or ``None`` when any exclusion failed to resolve."""
         paths: list[str] = []

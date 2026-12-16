@@ -623,10 +623,10 @@ class TestCmdSearchCallShapes:
         # error escaped cmd_search as an uncaught traceback (exit 1). It must
         # surface as a clean "search:" error string instead.
         mock.side_effect = unique_sdk.InvalidRequestError(
-            "Folder with id or path /Anupriya Test/Answer Library not found",
+            "Folder with id or path /Speed benchmark/Answer library not found",
             "folderPath",
         )
-        out = cmd_search(_state(), "q", folder="/Anupriya Test/Answer Library")
+        out = cmd_search(_state(), "q", folder="/Speed benchmark/Answer library")
         assert out.startswith(SEARCH_ERROR_PREFIX)
         assert "not found" in out
 
