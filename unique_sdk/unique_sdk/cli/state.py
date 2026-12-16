@@ -506,9 +506,11 @@ class ShellState:
             return []
         folder_ids = self.navigable_folder_ids()
         # The filter may have dropped a folder whose lookup failed: retry the
-        # failures among its own folders, then recompute.
-        failed = self._scope_path_failed & self._metadata_filter.referenced_folder_ids()
-        if failed:
+        # failures among its own folders and recompute, until none is left. A
+        # strict retry succeeds or raises, and each folder fails at most once
+        # non-strictly (it is cached after), so this ends.
+        referenced = self._metadata_filter.referenced_folder_ids()
+        while failed := self._scope_path_failed & referenced:
             for scope_id in sorted(failed):
                 self._resolve_scope_path(scope_id, strict=True)
             folder_ids = self.navigable_folder_ids()

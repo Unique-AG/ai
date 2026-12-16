@@ -584,6 +584,42 @@ class TestResolveFolderFilterChecks:
         mock_path.side_effect = _folder_path
         assert _resolve_folder_to_scope_id(state, "Policy library") == "scope_policy"
 
+    @patch("unique_sdk.Folder.get_folder_path")
+    @patch("unique_sdk.Folder.get_info")
+    def test_failure_found_while_recomputing_raises(
+        self, mock_info: MagicMock, mock_path: MagicMock
+    ) -> None:
+        """A lookup that first fails after the retry still raises, so no duplicate is hidden."""
+        mock_info.side_effect = _info_raising_not_found
+        failed_once: set[str] = set()
+
+        def path(**kw: Any) -> dict[str, Any]:
+            scope_id = kw["scope_id"]
+            if scope_id == "scope_excl" and scope_id not in failed_once:
+                failed_once.add(scope_id)
+                raise unique_sdk.APIError("server error", http_status=500)
+            if scope_id == "scope_other":
+                raise unique_sdk.APIError("server error", http_status=500)
+            if scope_id == "scope_excl":
+                return {"folderPath": "/Excluded"}
+            return _folder_path(**kw)
+
+        mock_path.side_effect = path
+        state = _state()
+        state.workspace_space_scoped = True
+        content_leaf = {"path": ["contentId"], "operator": "in", "value": ["cont_x"]}
+        exclusion = {
+            "path": ["folderIdPath"],
+            "operator": "notContains",
+            "value": "uniquepathid://scope_excl",
+        }
+        granted = _filter_on("scope_bench", "scope_other")
+        state.workspace_metadata_filter = {
+            "and": [{"or": [*granted["or"], content_leaf]}, exclusion]
+        }
+        with pytest.raises(unique_sdk.APIError):
+            _resolve_folder_to_scope_id(state, "Policy library")
+
     def test_no_filter_has_no_navigable_folder_paths(self) -> None:
         assert _state().navigable_folder_paths_strict() == []
 
