@@ -15,6 +15,7 @@ this CLI command.
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
@@ -139,23 +140,114 @@ def _build_metadata_filter(
     return {UQLCombinator.AND: conditions}
 
 
+_SLASH_RUN = re.compile(r"\s*/[\s/]*")
+
+
+def _normalize_folder(folder: str) -> str:
+    """Trim *folder*, collapse `` / `` and ``//`` to ``/``, drop a trailing ``/``."""
+    folder = folder.strip()
+    if folder.startswith("scope_"):
+        return folder
+    folder = _SLASH_RUN.sub("/", folder)
+    return folder.rstrip("/") or folder
+
+
+def _folder_id_at(state: ShellState, path: str) -> str | None:
+    """Scope id of the folder at absolute *path*; ``None`` only when it does not exist."""
+    try:
+        info = unique_sdk.Folder.get_info(
+            user_id=state.config.user_id,
+            company_id=state.config.company_id,
+            folderPath=path,
+        )
+    except unique_sdk.InvalidRequestError:
+        return None
+    return info.get("id") or None
+
+
+def _scope_root_paths(state: ShellState) -> list[str]:
+    """Paths of the scope folders: the per-message filter's navigable ones, else ``scopeIds``."""
+    if state.workspace_metadata_filter is not None:
+        return state.navigable_folder_paths_strict()
+    return state._resolve_workspace_scope_paths(strict=True)
+
+
+def _outside_scope(state: ShellState, scope_id: str, path: str) -> bool:
+    """True when the active scope (per-message filter, else ``scopeIds``) excludes this folder."""
+    if state.workspace_metadata_filter is not None:
+        state._resolve_scope_path(scope_id, strict=True)  # a failed lookup raises
+        return not state.folder_allowed_by_metadata_filter(scope_id)
+    if not state.workspace_scope_ids or scope_id in state.workspace_scope_ids:
+        return False
+    return not state.is_folder_target_within_workspace(path)
+
+
+def _find_under_scope_roots(
+    state: ShellState, folder: str, tried: str
+) -> dict[str, str]:
+    """Scope id to path of each allowed folder *folder* under a scope folder, skipping *tried*."""
+    matches: dict[str, str] = {}
+    for root in _scope_root_paths(state):
+        candidate = f"{root}/{folder}"
+        if candidate == tried:
+            continue
+        found = _folder_id_at(state, candidate)
+        if not found or found in matches:
+            continue
+        if state.workspace_metadata_filter is not None:
+            state._resolve_scope_path(found, strict=True)
+        if not state.folder_allowed_by_metadata_filter(found):
+            continue
+        matches[found] = candidate
+    return matches
+
+
+def _ambiguous(folder: str, matches: dict[str, str]) -> ValueError:
+    return ValueError(
+        f"Folder {folder} matches {len(matches)} folders: "
+        f"{', '.join(matches.values())}. Pass one of these paths."
+    )
+
+
 def _resolve_folder_to_scope_id(state: ShellState, folder: str) -> str:
-    """Resolve a folder path or scope ID to a scope ID."""
+    """Resolve a folder path, name or scope id to a scope id; ``ValueError`` if none or several match."""
+    folder = _normalize_folder(folder)
+    if not folder:
+        raise ValueError(
+            'Folder is empty. Pass a folder name, an absolute path starting with "/" '
+            "or a scope id (scope_…), or leave the folder out."
+        )
     if folder.startswith("scope_"):
         return folder
 
-    if not folder.startswith("/"):
-        folder = f"{state.cwd.rstrip('/')}/{folder}"
+    if folder.startswith("/"):
+        tried = folder
+    else:
+        tried = f"{state.cwd.rstrip('/')}/{folder}"
+    scope_id = _folder_id_at(state, tried)
+    if folder.startswith("/"):
+        if scope_id:
+            return scope_id
+    else:
+        if scope_id and not _outside_scope(state, scope_id, tried):
+            return scope_id
+        # Not under the cwd, or there but outside the scope: look inside the scope.
+        matches = _find_under_scope_roots(state, folder, tried)
+        if len(matches) > 1:
+            raise _ambiguous(folder, matches)
+        if matches:
+            return next(iter(matches))
+        if scope_id:
+            # Only the out-of-scope folder exists: search reports the denial.
+            return scope_id
 
-    info = unique_sdk.Folder.get_info(
-        user_id=state.config.user_id,
-        company_id=state.config.company_id,
-        folderPath=folder,
+    message = (
+        f"Could not resolve folder: {folder} (not found). Pass a scope id (scope_…) "
+        'or an absolute path starting with "/".'
     )
-    scope_id = info.get("id")
-    if not scope_id:
-        raise ValueError(f"Could not resolve folder: {folder}")
-    return scope_id
+    if state.workspace_scope_ids or state.workspace_metadata_filter is not None:
+        message += f" In scope: {state.scope_denial_hint()}."
+    raise ValueError(message)
 
 
 def _result_to_chunk_payload(result: Any) -> dict[str, Any]:
