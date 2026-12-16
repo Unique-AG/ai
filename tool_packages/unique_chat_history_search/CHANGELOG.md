@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.50.2](https://github.com/Unique-AG/ai/compare/unique-chat-history-search-v2026.50.1...unique-chat-history-search-v2026.50.2) (2026-12-16)
+
+
+### Miscellaneous
+
+* **unique-chat-history-search:** Synchronize ai versions
+
 ## [2026.50.1](https://github.com/Unique-AG/ai/compare/unique-chat-history-search-v2026.50.0...unique-chat-history-search-v2026.50.1) (2026-12-11)
 
 

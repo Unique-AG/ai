@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.50.2](https://github.com/Unique-AG/ai/compare/uqadm-v2026.50.1...uqadm-v2026.50.2) (2026-12-16)
+
+
+### Miscellaneous
+
+* **uqadm:** Synchronize ai versions
+
 ## [2026.50.1](https://github.com/Unique-AG/ai/compare/uqadm-v2026.50.0...uqadm-v2026.50.1) (2026-12-11)
 
 

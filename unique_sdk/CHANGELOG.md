@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.50.2](https://github.com/Unique-AG/ai/compare/unique-sdk-v2026.50.1...unique-sdk-v2026.50.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cli:** resolve search --folder names inside the search scope [UN-30503] ([#2967](https://github.com/Unique-AG/ai/issues/2967)) ([f53cb2c](https://github.com/Unique-AG/ai/commit/f53cb2c81369b4aa4b8860df7f502a71c7881544))
+
 ## [2026.50.1](https://github.com/Unique-AG/ai/compare/unique-sdk-v2026.50.0...unique-sdk-v2026.50.1) (2026-12-11)
 
 
