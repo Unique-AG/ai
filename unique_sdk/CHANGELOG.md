@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-sdk-v2026.50.0...unique-sdk-v2026.52.0) (2026-12-17)
+
+
+### Features
+
+* **sdk:** create harness subagent chats and write their prompt [UN-31414] ([#2947](https://github.com/Unique-AG/ai/issues/2947)) ([eab1494](https://github.com/Unique-AG/ai/commit/eab14945eec94505ccc09ca99d08d147420e051a))
+* **sdk:** manage space scope rules from the SDK and uqadm [UN-31374] ([#2955](https://github.com/Unique-AG/ai/issues/2955)) ([bf63bef](https://github.com/Unique-AG/ai/commit/bf63bef7838b9d1927031573989492562e0ed937))
+* **toolkit:** wait for row reruns in wait_for_run [UN-30867] ([#2902](https://github.com/Unique-AG/ai/issues/2902)) ([3c7a423](https://github.com/Unique-AG/ai/commit/3c7a4239e3d9df6de475200f962c34762fae00d3))
+
+
+### Bug Fixes
+
+* **cli:** resolve search --folder names inside the search scope [UN-30503] ([#2967](https://github.com/Unique-AG/ai/issues/2967)) ([508b64d](https://github.com/Unique-AG/ai/commit/508b64dd6a98938324e8011863ab7349106a7d14))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-sdk-v2026.48.0...unique-sdk-v2026.50.0) (2026-12-04)
 
 

@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-orchestrator-v2026.50.0...unique-orchestrator-v2026.52.0) (2026-12-17)
+
+
+### Features
+
+* **chat-history-search:** link cited chats as unique://chat/&lt;chat_id&gt; [UN-31424] ([#2945](https://github.com/Unique-AG/ai/issues/2945)) ([e504a53](https://github.com/Unique-AG/ai/commit/e504a538aca648c65cb23827a25c891541b68771))
+* **toolkit:** add gpt-6.3-astra model info [UN-31738] ([#2960](https://github.com/Unique-AG/ai/issues/2960)) ([f078b7d](https://github.com/Unique-AG/ai/commit/f078b7d95af3b547e0048559caa52388e22ec54b))
+* **toolkit:** add project memory fields to debug_info analytics [UN-31063] ([#2958](https://github.com/Unique-AG/ai/issues/2958)) ([b6d7de6](https://github.com/Unique-AG/ai/commit/b6d7de63786c1c8bfbd55cfcb70750081b46924c))
+
+
+### Bug Fixes
+
+* **orchestrator:** send project and customised-space instructions as a user message after the system prompt [UN-31549] ([#2950](https://github.com/Unique-AG/ai/issues/2950)) ([e6beaac](https://github.com/Unique-AG/ai/commit/e6beaac00e9244b9b297610bc8a67e577c6b741a))
+* **orchestrator:** title the user memory config User Memory [UN-31272] ([#2941](https://github.com/Unique-AG/ai/issues/2941)) ([2f547fa](https://github.com/Unique-AG/ai/commit/2f547fa2ad5ad5d1e4039d2d632defbbc59afeaf))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-orchestrator-v2026.48.0...unique-orchestrator-v2026.50.0) (2026-12-04)
 
 
