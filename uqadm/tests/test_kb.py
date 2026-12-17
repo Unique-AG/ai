@@ -117,13 +117,63 @@ def test_ingestion_set_from_file(mock_uic: MagicMock, tmp_path: Path) -> None:
     )
 
 
-def test_access_grant_requires_groups() -> None:
+@patch("uqadm.kb.access.Folder.add_access")
+def test_access_grant_users_and_groups(
+    mock_aa: MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cmd_access_grant(
+        _cfg(),
+        folder_path="/Docs",
+        scope_id=None,
+        group_ids=("g1",),
+        user_ids=("usr1", "usr2"),
+        permission="READ",
+        apply_to_subfolders=True,
+    )
+    mock_aa.assert_called_once_with(
+        "u1",
+        "c1",
+        folderPath="/Docs",
+        scopeAccesses=[
+            {"entityId": "g1", "entityType": "GROUP", "type": "READ"},
+            {"entityId": "usr1", "entityType": "USER", "type": "READ"},
+            {"entityId": "usr2", "entityType": "USER", "type": "READ"},
+        ],
+        applyToSubScopes=True,
+    )
+    assert "1 group(s) and 2 user(s)" in capsys.readouterr().out
+
+
+@patch("uqadm.kb.access.Folder.add_access")
+def test_access_grant_users_only(mock_aa: MagicMock) -> None:
+    cmd_access_grant(
+        _cfg(),
+        folder_path=None,
+        scope_id="sc1",
+        group_ids=(),
+        user_ids=("usr1",),
+        permission="WRITE",
+        apply_to_subfolders=False,
+    )
+    mock_aa.assert_called_once_with(
+        "u1",
+        "c1",
+        scopeId="sc1",
+        scopeAccesses=[
+            {"entityId": "usr1", "entityType": "USER", "type": "WRITE"},
+        ],
+        applyToSubScopes=False,
+    )
+
+
+def test_access_grant_requires_groups_or_users() -> None:
     with pytest.raises(SystemExit) as ei:
         cmd_access_grant(
             _cfg(),
             folder_path="/Docs",
             scope_id=None,
             group_ids=(),
+            user_ids=(),
             permission="READ",
             apply_to_subfolders=True,
         )
