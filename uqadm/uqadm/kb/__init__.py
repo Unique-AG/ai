@@ -22,7 +22,7 @@ kb_app = typer.Typer(
     help=(
         "Knowledge-base folder administration: create paths (Folder.create_paths), "
         "sync/download files, remove folders/files (Folder.delete, Content.delete), "
-        "grant group access (Folder.add_access), read ingestion config "
+        "grant user or group access (Folder.add_access), read ingestion config "
         "(Folder.get_info), set it and replace models in it "
         "(Folder.update_ingestion_config)."
     ),
@@ -30,7 +30,7 @@ kb_app = typer.Typer(
 )
 
 _ACCESS_SUBHELP = (
-    "Grant READ/WRITE to groups on folder scopes. Wraps Folder.add_access; "
+    "Grant READ/WRITE to users or groups on folder scopes. Wraps Folder.add_access; "
     "by default applies to subfolders (see grant --no-subfolders)."
 )
 _INGESTION_SUBHELP = (
@@ -385,14 +385,14 @@ def kb_rm(
 
 access_app = typer.Typer(
     help=_ACCESS_SUBHELP,
-    short_help="Grant group access on KB folders (Folder.add_access).",
+    short_help="Grant user or group access on KB folders (Folder.add_access).",
     no_args_is_help=True,
 )
 
 
 @access_app.command(
     "grant",
-    short_help="Grant group READ/WRITE on a folder (subfolders included by default).",
+    short_help="Grant user or group READ/WRITE on a folder (subfolders included by default).",
 )
 def kb_access_grant(
     ctx: typer.Context,
@@ -418,11 +418,18 @@ def kb_access_grant(
             help="Group id (repeatable).",
         ),
     ] = None,
+    user: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--user",
+            help="User id (repeatable).",
+        ),
+    ] = None,
     permission: Annotated[
         Literal["READ", "WRITE"],
         typer.Option(
             "--permission",
-            help="Group access level for the folder scope(s).",
+            help="Access level for the folder scope(s).",
             show_default=True,
         ),
     ] = "READ",
@@ -434,10 +441,10 @@ def kb_access_grant(
         ),
     ] = False,
 ) -> None:
-    """Grant one or more groups access to a folder scope.
+    """Grant one or more users or groups access to a folder scope.
 
-    Requires exactly one of ``--folder-path`` or ``--scope-id``. Repeating ``--group``
-    adds multiple groups in one call. Unless ``--no-subfolders`` is set, the API
+    Requires exactly one of ``--folder-path`` or ``--scope-id``, and at least one
+    ``--group`` or ``--user``. Repeating either adds multiple entries in one call. Unless ``--no-subfolders`` is set, the API
     applies the same access to descendant folders (``applyToSubScopes``).
 
     Examples:
@@ -445,6 +452,7 @@ def kb_access_grant(
       uqadm kb access grant --folder-path /Dept/HR --group grp_1
       uqadm kb access grant --folder-path /Dept/HR --group grp_1 --group grp_2 --permission WRITE
       uqadm kb access grant --scope-id scope_abc --group grp_1 --slot qa
+      uqadm kb access grant --folder-path /Dept/HR --user user_1 --permission WRITE
       uqadm kb access grant --folder-path /Dept/HR --group grp_1 --no-subfolders
     """
     resolved_slot = _resolve(slot)
@@ -454,6 +462,7 @@ def kb_access_grant(
         folder_path=folder_path,
         scope_id=scope_id,
         group_ids=tuple(group or []),
+        user_ids=tuple(user or []),
         permission=permission,
         apply_to_subfolders=not no_subfolders,
     )

@@ -54,7 +54,7 @@ uqadm env show prod                # resolved credentials for one slot
 | kb | `sync DIR --folder-path P [-r] [--no-version] [--no-inherit-access] [--skip-ingestion]` | Upload/replace files by name; never deletes remote files. `--skip-ingestion` stores them as uploaded, not searchable. |
 | kb | `download DIR --folder-path P [-r]` | Download folder contents. |
 | kb | `rm --folder-path P [--file F] [-r] [-y]` | Delete folders/files (**can't be undone**). `-r` empties the tree bottom-up; a non-empty folder needs it. |
-| kb | `access grant --folder-path P --group G --permission READ\|WRITE` | Grant folder access (applies to subfolders by default). |
+| kb | `access grant --folder-path P --group G / --user U --permission READ\|WRITE` | Grant folder access (applies to subfolders by default). |
 | kb | `ingestion get / set / model-replace` | Read/write a folder's ingestion config. |
 | chat | `send ID --text "..." [--chat-id C]`, `history CHAT_ID` | Talk to an assistant. |
 

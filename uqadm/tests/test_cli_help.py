@@ -168,6 +168,7 @@ def test_kb_access_grant_help() -> None:
     result_output = invoke_help(["kb", "access", "grant", "--help"])
     assert "--folder-path" in result_output
     assert "--group" in result_output
+    assert "--user" in result_output
     assert "applyToSubScopes" in result_output or "subfolders" in result_output
     assert "Examples:" in result_output
     assert "uqadm kb access grant" in result_output

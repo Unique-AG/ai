@@ -1,4 +1,4 @@
-"""Grant group access on knowledge-base folders."""
+"""Grant user or group access on knowledge-base folders."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ def cmd_access_grant(
     folder_path: str | None,
     scope_id: str | None,
     group_ids: tuple[str, ...],
+    user_ids: tuple[str, ...] = (),
     permission: FolderPerm,
     apply_to_subfolders: bool,
 ) -> None:
@@ -29,17 +30,27 @@ def cmd_access_grant(
             err=True,
         )
         sys.exit(2)
-    if not group_ids:
-        typer.echo("Provide at least one --group.", err=True)
+    if not group_ids and not user_ids:
+        typer.echo("Provide at least one --group and/or --user.", err=True)
         sys.exit(2)
 
     accesses = [
-        {
-            "entityId": gid,
-            "entityType": "GROUP",
-            "type": permission,
-        }
-        for gid in group_ids
+        *(
+            {
+                "entityId": gid,
+                "entityType": "GROUP",
+                "type": permission,
+            }
+            for gid in group_ids
+        ),
+        *(
+            {
+                "entityId": uid,
+                "entityType": "USER",
+                "type": permission,
+            }
+            for uid in user_ids
+        ),
     ]
     payload: dict[str, Any] = {
         "scopeAccesses": accesses,
@@ -62,7 +73,8 @@ def cmd_access_grant(
         sys.exit(1)
 
     typer.echo(
-        f"Granted {permission} to {len(group_ids)} group(s)"
+        f"Granted {permission} to {len(group_ids)} group(s) "
+        f"and {len(user_ids)} user(s)"
         + (
             " (including subfolders)."
             if apply_to_subfolders

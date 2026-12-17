@@ -189,6 +189,10 @@ def test_kb_access_grant_cli(
             "/HR",
             "--group",
             "g1",
+            "--user",
+            "usr1",
+            "--user",
+            "usr2",
             "--permission",
             "WRITE",
         ],
@@ -198,6 +202,7 @@ def test_kb_access_grant_cli(
     kw = mock_grant.call_args.kwargs
     assert kw["folder_path"] == "/HR"
     assert kw["group_ids"] == ("g1",)
+    assert kw["user_ids"] == ("usr1", "usr2")
     assert kw["permission"] == "WRITE"
 
 

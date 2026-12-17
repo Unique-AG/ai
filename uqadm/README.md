@@ -3,7 +3,7 @@
 Admin CLI for the Unique platform. It groups these command families:
 
 - **`space`** — list, export, diff, migrate, upsert, model replacement, access grants, ingestion settings, and delete assistant spaces.
-- **`kb`** — knowledge-base folders: create paths, sync/download/remove files and folders, grant group access, read/set folder ingestion config, replace models in ingestion config.
+- **`kb`** — knowledge-base folders: create paths, sync/download/remove files and folders, grant user or group access, read/set folder ingestion config, replace models in ingestion config.
 - **`chat`** — send messages to an assistant and inspect chat history.
 - **`env`** — manage named credential slots stored in `~/.uqadm/envs/`.
 - **`install`** — one-time bootstrap: create directories, install shell completion, set up your first slot.
@@ -550,7 +550,7 @@ uqadm space delete space_old123 --dry-run
 ## `uqadm kb`
 
 Manage **knowledge-base folders**: create paths, sync/download/remove files and
-folders, grant group access, and read or set folder ingestion config (via
+folders, grant user or group access, and read or set folder ingestion config (via
 ``unique_sdk.Folder`` and ``Content.delete`` for targeted file removal).
 
 ```bash
@@ -672,12 +672,23 @@ uqadm kb rm --scope-id scope_abc -r --slot qa -y
 
 ### `kb access grant`
 
-Grant **group** ``READ`` or ``WRITE`` on a folder. By default the change **applies to subfolders** (``applyToSubScopes``); pass ``--no-subfolders`` for this folder only.
+Grant **user or group** ``READ`` or ``WRITE`` on a folder via ``Folder.add_access``. Pass at least one ``--group`` or ``--user``; both are repeatable and can be combined. By default the change **applies to subfolders** (``applyToSubScopes``); pass ``--no-subfolders`` for this folder only.
 
 ```bash
 uqadm kb access grant --folder-path /Dept/HR --group grp_1 --permission READ
 uqadm kb access grant --scope-id scope_abc --group grp_1 --group grp_2 --permission WRITE --no-subfolders
+uqadm kb access grant --folder-path /Dept/HR --user user_1 --permission WRITE --slot qa
 ```
+
+| Option | Description |
+|--------|-------------|
+| `--folder-path` | Target KB folder path (mutually exclusive with ``--scope-id``). |
+| `--scope-id` | Target folder scope id (mutually exclusive with ``--folder-path``). |
+| `--group ID` | Repeat for each group. |
+| `--user ID` | Repeat for each user. |
+| `--permission` | `READ` (default) or `WRITE`. |
+| `--no-subfolders` | Apply to this folder only. |
+| `--slot SLOT` | Credential slot. |
 
 ### `kb ingestion get`
 

@@ -1,0 +1,6 @@
+component: uqadm
+kind: Added
+body: '`uqadm kb access grant` accepts a repeatable `--user` option, so folder access can be granted to individual users as well as groups.'
+time: 2026-12-17T15:19:24.983201+01:00
+custom:
+    Audience: admin
