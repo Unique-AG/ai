@@ -27,9 +27,9 @@ def _print_notice(_connection: object, message: object) -> None:
     print(f"{severity}:  {getattr(message, 'message', '')}", flush=True)
 
 
-async def run_sql(database_url: str | WorkloadIdentityLogin, sql: str) -> None:
+async def run_sql(login: str | WorkloadIdentityLogin, sql: str) -> None:
     connection = await connect_database(
-        database_url, command_timeout=RUN_SQL_COMMAND_TIMEOUT_SECONDS
+        login, command_timeout=RUN_SQL_COMMAND_TIMEOUT_SECONDS
     )
     connection.add_log_listener(_print_notice)
     try:

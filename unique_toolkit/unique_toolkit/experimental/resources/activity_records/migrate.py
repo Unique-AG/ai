@@ -23,12 +23,12 @@ class OutboxTableMismatch(Exception):
     """The table exists but a column is missing or has a wrong type."""
 
 
-async def migrate(database_url: str | WorkloadIdentityLogin) -> bool:
+async def migrate(login: str | WorkloadIdentityLogin) -> bool:
     """Returns True when the table was created, False when it already existed.
 
     Raises ``OutboxTableMismatch`` when the table does not have the expected columns."""
     connection = await connect_database(
-        database_url, command_timeout=MIGRATION_COMMAND_TIMEOUT_SECONDS
+        login, command_timeout=MIGRATION_COMMAND_TIMEOUT_SECONDS
     )
     try:
         await connection.execute("BEGIN")

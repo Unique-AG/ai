@@ -1154,3 +1154,41 @@ async def test_a_missing_workload_identity_variable_fails_start_before_any_resou
 
     assert logins == [] and wiring.relays == []
     assert not enqueue_module.is_running()
+
+
+async def test_missing_webhook_variables_fail_start_before_any_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("azure.identity.aio")
+    wiring = patch_runtime(monkeypatch, Store())
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    for name, value in TOKEN_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("AZURE_TENANT_ID", "TOPSECRET-TENANT")
+    monkeypatch.delenv("AZURE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("AZURE_FEDERATED_TOKEN_FILE", raising=False)
+
+    with pytest.raises(store_module.DatabaseConfigError) as error:
+        await new_outbox(Metrics()).start()
+
+    assert "AZURE_FEDERATED_TOKEN_FILE" in str(error.value)
+    assert "TOPSECRET" not in str(error.value)
+    assert wiring.relays == []
+    assert not enqueue_module.is_running()
+
+
+async def test_an_unknown_auth_mode_fails_start_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wiring = patch_runtime(monkeypatch, Store())
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:TOPSECRET@h/db")
+    monkeypatch.setenv("DATABASE_AUTH_MODE", "")
+
+    with pytest.raises(store_module.DatabaseConfigError) as error:
+        await new_outbox(Metrics()).start()
+
+    assert str(error.value) == (
+        "DATABASE_AUTH_MODE must be password or workload_identity"
+    )
+    assert wiring.relays == []
+    assert not enqueue_module.is_running()

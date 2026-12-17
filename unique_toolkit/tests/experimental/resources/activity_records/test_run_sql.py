@@ -96,6 +96,42 @@ class TestMain:
         assert run_sql_module.main([str(sql_file)]) == 1
         assert "POSTGRESQL_HOST" in capsys.readouterr().err
 
+    def test_missing_webhook_variables_print_the_message_without_values(
+        self,
+        clean_env: pytest.MonkeyPatch,
+        sql_file: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        pytest.importorskip("azure.identity.aio")
+        for name, value in TOKEN_ENV.items():
+            clean_env.setenv(name, value)
+        clean_env.setenv("AZURE_TENANT_ID", "TOPSECRET-TENANT")
+        clean_env.delenv("AZURE_CLIENT_ID", raising=False)
+        clean_env.delenv("AZURE_FEDERATED_TOKEN_FILE", raising=False)
+
+        assert run_sql_module.main([str(sql_file)]) == 1
+        captured = capsys.readouterr()
+        assert captured.err.strip() == (
+            "workload_identity needs AZURE_CLIENT_ID, AZURE_TENANT_ID and "
+            "AZURE_FEDERATED_TOKEN_FILE from the workload identity webhook; check the "
+            "service account annotation, the pod label and workloadIdentity.azure.enabled"
+        )
+        assert "TOPSECRET" not in captured.out + captured.err
+
+    def test_an_unknown_auth_mode_exits_non_zero_naming_the_variable(
+        self,
+        clean_env: pytest.MonkeyPatch,
+        sql_file: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        clean_env.setenv("DATABASE_URL", "postgresql://u:TOPSECRET@h/db")
+        clean_env.setenv("DATABASE_AUTH_MODE", "Workload_Identity")
+
+        assert run_sql_module.main([str(sql_file)]) == 1
+        err = capsys.readouterr().err
+        assert "DATABASE_AUTH_MODE must be password or workload_identity" in err
+        assert "TOPSECRET" not in err
+
     def test_a_url_mode_failure_prints_the_class_name_only(
         self,
         clean_env: pytest.MonkeyPatch,

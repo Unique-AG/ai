@@ -7,7 +7,7 @@ import logging
 import os
 import ssl as ssl_module
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Final, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -98,9 +98,7 @@ def normalize_database_url(database_url: str) -> tuple[str, int | None]:
 WORKLOAD_IDENTITY_AUTH_MODE: Final = "workload_identity"
 DATABASE_TOKEN_SCOPE: Final = "https://ossrdbms-aad.database.windows.net/.default"
 _DEFAULT_PORT: Final = "5432"
-_SSL_MODES: Final = frozenset(
-    {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
-)
+PASSWORD_AUTH_MODE: Final = "password"
 
 
 class DatabaseConfigError(ValueError):
@@ -131,39 +129,56 @@ def _workload_identity_credential() -> TokenCredentialLike:
         ) from error
     # Reads AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_FEDERATED_TOKEN_FILE from the webhook;
     # no fallback to other credentials such as the node's managed identity.
-    return WorkloadIdentityCredential()
+    try:
+        return WorkloadIdentityCredential()
+    except ValueError:
+        # Dropped from the chain: it could carry values of those variables.
+        raise DatabaseConfigError(
+            "workload_identity needs AZURE_CLIENT_ID, AZURE_TENANT_ID and "
+            "AZURE_FEDERATED_TOKEN_FILE from the workload identity webhook; check the "
+            "service account annotation, the pod label and workloadIdentity.azure.enabled"
+        ) from None
+
+
+def _verified_ssl_context() -> ssl_module.SSLContext:
+    # asyncpg's verify modes need ~/.postgresql/root.crt; the system CA store verifies the same.
+    return ssl_module.create_default_context()
 
 
 @dataclass(frozen=True, slots=True)
 class WorkloadIdentityLogin:
-    """Log in as ``user`` with a Microsoft Entra token as the password."""
+    """Log in as ``user`` with a Microsoft Entra token as the password.
+
+    ``ssl`` verifies the server certificate and host name against the system CA store, built
+    once. Tests that talk to a local server without TLS pass another value."""
 
     host: str
     port: int
     database: str
     user: str
-    ssl: str
     credential: TokenCredentialLike
+    ssl: ssl_module.SSLContext | str = field(default_factory=_verified_ssl_context)
 
     async def password(self) -> str:
         # asyncpg calls this for every new connection; the credential caches and renews the token.
         access_token = await self.credential.get_token(DATABASE_TOKEN_SCOPE)
         return access_token.token
 
-    def ssl_argument(self) -> str | ssl_module.SSLContext:
-        # asyncpg's verify modes need ~/.postgresql/root.crt; the system CA store verifies the same.
-        if self.ssl not in ("verify-ca", "verify-full"):
-            return self.ssl
-        context = ssl_module.create_default_context()
-        context.check_hostname = self.ssl == "verify-full"
-        return context
+    def ssl_argument(self) -> ssl_module.SSLContext | str:
+        return self.ssl
 
     async def close(self) -> None:
         await self.credential.close()
 
 
 def _uses_workload_identity(env: Mapping[str, str]) -> bool:
-    return env.get("DATABASE_AUTH_MODE") == WORKLOAD_IDENTITY_AUTH_MODE
+    """Unset means password; any value other than the two modes is an error, as in Node."""
+    mode = env.get("DATABASE_AUTH_MODE", PASSWORD_AUTH_MODE)
+    if mode not in (PASSWORD_AUTH_MODE, WORKLOAD_IDENTITY_AUTH_MODE):
+        raise DatabaseConfigError(
+            "DATABASE_AUTH_MODE must be password or workload_identity"
+        )
+    return mode == WORKLOAD_IDENTITY_AUTH_MODE
 
 
 def database_configured(env: Mapping[str, str] | None = None) -> bool:
@@ -204,20 +219,11 @@ def resolve_database_login(
         port = 0
     if not 1 <= port <= 65535:
         raise DatabaseConfigError("POSTGRESQL_PORT must be a port number")
-    ssl = env.get("POSTGRESQL_SSL_MODE") or "verify-full"
-    # The chart's "verify" is asyncpg's "verify-full", as in DATABASE_URL.
-    ssl = "verify-full" if ssl == "verify" else ssl
-    if ssl not in _SSL_MODES:
-        raise DatabaseConfigError(
-            "POSTGRESQL_SSL_MODE must be one of verify, "
-            + ", ".join(sorted(_SSL_MODES))
-        )
     return WorkloadIdentityLogin(
         host=host,
         port=port,
         database=database,
         user=username,
-        ssl=ssl,
         credential=(credential_factory or _workload_identity_credential)(),
     )
 
@@ -229,10 +235,9 @@ async def close_database_login(login: str | WorkloadIdentityLogin | None) -> Non
 
 
 async def connect_database(
-    database_url: str | WorkloadIdentityLogin, *, command_timeout: float | None = None
+    login: str | WorkloadIdentityLogin, *, command_timeout: float | None = None
 ) -> asyncpg.Connection:
-    if isinstance(database_url, WorkloadIdentityLogin):
-        login = database_url
+    if isinstance(login, WorkloadIdentityLogin):
         return await asyncpg.connect(
             host=login.host,
             port=login.port,
@@ -242,7 +247,7 @@ async def connect_database(
             ssl=login.ssl_argument(),
             command_timeout=command_timeout,
         )
-    dsn, timeout = normalize_database_url(database_url)
+    dsn, timeout = normalize_database_url(login)
     if timeout is None:
         return await asyncpg.connect(dsn, command_timeout=command_timeout)
     return await asyncpg.connect(dsn, timeout=timeout, command_timeout=command_timeout)
@@ -254,10 +259,9 @@ POOL_CONNECT_TIMEOUT_SECONDS: Final = 10.0
 
 
 async def create_pool(
-    database_url: str | WorkloadIdentityLogin, *, min_size: int, max_size: int
+    login: str | WorkloadIdentityLogin, *, min_size: int, max_size: int
 ) -> asyncpg.Pool:
-    if isinstance(database_url, WorkloadIdentityLogin):
-        login = database_url
+    if isinstance(login, WorkloadIdentityLogin):
         return await asyncpg.create_pool(
             host=login.host,
             port=login.port,
@@ -270,7 +274,7 @@ async def create_pool(
             command_timeout=POOL_COMMAND_TIMEOUT_SECONDS,
             timeout=POOL_CONNECT_TIMEOUT_SECONDS,
         )
-    dsn, dsn_timeout = normalize_database_url(database_url)
+    dsn, dsn_timeout = normalize_database_url(login)
     return await asyncpg.create_pool(
         dsn,
         min_size=min_size,

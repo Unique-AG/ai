@@ -53,27 +53,35 @@ such as `RaiseError`, because a message can carry a connection string or a token
 The outbox, the migration and `run_sql` read the variables the base chart's
 `postgresql` block sets, like `@unique/prisma-lib`:
 
-- Without `DATABASE_AUTH_MODE=workload_identity`, `DATABASE_URL` is required. asyncpg
+- `DATABASE_AUTH_MODE` is `password` or `workload_identity`; unset means `password`. Any
+  other value, including an empty one or another case such as `Workload_Identity`, fails
+  at startup with `DATABASE_AUTH_MODE must be password or workload_identity`, as in Node.
+- In `password` mode `DATABASE_URL` is required. asyncpg
   reads its query parameters. `sslmode=verify` becomes `verify-full` and
   `connect_timeout` becomes the connect timeout. `application_name` is kept. Any other
   parameter asyncpg does not read, such as Prisma's `schema=` or `connection_limit=`, is
-  dropped and only its name is logged once.
+  dropped and only its name is logged once. `sslmode=verify` and `verify-full` need the
+  root certificate in `~/.postgresql/root.crt`, as asyncpg reads it.
 - With `DATABASE_AUTH_MODE=workload_identity` the login uses `POSTGRESQL_HOST`,
-  `POSTGRESQL_DATABASE`, `POSTGRESQL_USERNAME` (required), `POSTGRESQL_PORT` (default
-  5432) and `POSTGRESQL_SSL_MODE` (default and `verify`: `verify-full`) and ignores
-  `DATABASE_URL`. The password is a Microsoft Entra token for
+  `POSTGRESQL_DATABASE`, `POSTGRESQL_USERNAME` (required) and `POSTGRESQL_PORT` (default
+  5432) and ignores `DATABASE_URL`. The password is a Microsoft Entra token for
   `https://ossrdbms-aad.database.windows.net/.default` from
   `azure.identity.aio.WorkloadIdentityCredential`, which reads `AZURE_CLIENT_ID`,
   `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE` from the workload identity webhook.
   There is no fallback to other credentials. asyncpg asks for the token on every new
   connection; the credential caches it and renews it before it expires, so open
-  connections keep working and new ones get a fresh token. `verify-full` and
-  `verify-ca` check the server certificate against the system CA store. A missing or
-  invalid variable fails with an error that names the variables, never their values.
-  `stop()` closes the credential.
+  connections keep working and new ones get a fresh token. The connection always
+  verifies the server certificate and host name, like Node's pool, against the system CA
+  store (`ssl.create_default_context()`), so the image needs `ca-certificates`.
+  `POSTGRESQL_SSL_MODE` and `PGSSLROOTCERT` are not read in this mode. A missing or
+  invalid variable fails with an error that names the variables, never their values; if
+  the webhook variables are missing, the message points at the service account
+  annotation, the pod label and `workloadIdentity.azure.enabled`. `stop()` closes the
+  credential.
 
 `store.database_configured()` tells a service whether either login is set without
-connecting, for example to skip starting the outbox.
+connecting, for example to skip starting the outbox. It raises the same
+`DatabaseConfigError` for an invalid `DATABASE_AUTH_MODE`.
 
 ## Configuration
 
@@ -376,8 +384,6 @@ retry at the cap comes after 7.5 to 15 minutes.
   before inserting; Node decides synchronously from its own cache, records on unknown and
   refreshes in the background.
 - `sslmode=verify` in `DATABASE_URL` is translated to asyncpg's `verify-full`.
-- The workload identity login takes `POSTGRESQL_SSL_MODE` into account; Node's pool always
-  verifies the certificate in that mode.
 - The migration connection has a 60 second command timeout, so a held advisory lock or a
   stuck DDL statement fails the Helm hook instead of waiting forever. Node has none.
 - `prepare_rows` rejects a company id that sanitization would change and an event of
