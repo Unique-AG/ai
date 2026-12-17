@@ -35,7 +35,7 @@ _EXPECTED_CONFIG_BASES: dict[
 
 
 def test_search_engine_registry__autodiscover__registers_all_engines() -> None:
-    assert len(SEARCH_ENGINE_REGISTRY.specs) == 7
+    assert len(SEARCH_ENGINE_REGISTRY.specs) == 8
 
 
 def test_search_engine_registry__enum_coverage__includes_all_discriminators() -> None:
