@@ -26,6 +26,7 @@ class TestHealthEndpoints:
         assert body["status"] == "ready"
         assert body["httpClient"] == "ok"
         assert body["searchEngines"] == [
+            "aws",
             "brave",
             "custom_api",
             "firecrawl",

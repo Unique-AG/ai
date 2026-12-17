@@ -157,7 +157,7 @@ Core registers the **discriminator ids** and config models. Runtime registration
 
 | Kind | IDs | Config model |
 |------|-----|--------------|
-| Search engines | `google`, `brave`, `perplexity`, `firecrawl` | `GoogleConfig`, `BraveConfig`, `PerplexityConfig`, `FirecrawlSearchConfig` |
+| Search engines | `google`, `brave`, `perplexity`, `firecrawl`, `aws` | `GoogleConfig`, `BraveConfig`, `PerplexityConfig`, `FirecrawlSearchConfig`, `AwsConfig` |
 | Agent engines | `bing`, `vertexai` | `BingAgentConfig`, `VertexAIAgentConfig` |
 | Crawlers | `Basic`, `Tavily`, `Jina`, `Firecrawl` | `BasicConfig`, `TavilyConfig`, … → `BasicCrawlRequest`, … |
 

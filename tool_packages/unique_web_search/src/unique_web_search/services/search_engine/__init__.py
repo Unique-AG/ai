@@ -20,6 +20,10 @@ from unique_search_proxy_core.search_engines import (  # noqa: E402
     SearchEngineType,
 )
 
+from unique_web_search.services.search_engine.aws import (  # noqa: E402
+    AwsSearch,
+    AwsSearchConfig,
+)
 from unique_web_search.services.search_engine.bing import (  # noqa: E402
     BingSearch,
     BingSearchConfig,
@@ -54,6 +58,7 @@ SearchEngineTypes = (
     | PerplexitySearch
     | FirecrawlSearch
     | VertexAI
+    | AwsSearch
 )
 SearchEngineConfigTypes = (
     GoogleConfig
@@ -63,6 +68,7 @@ SearchEngineConfigTypes = (
     | PerplexitySearchConfig
     | FirecrawlSearchConfig
     | VertexAIConfig
+    | AwsSearchConfig
 )
 
 ENGINE_NAME_TO_CONFIG = SEARCH_ENGINE_REGISTRY.name_to_config()
@@ -103,4 +109,6 @@ __all__ = [
     "get_default_search_engine_config",
     "VertexAIConfig",
     "VertexAI",
+    "AwsSearch",
+    "AwsSearchConfig",
 ]

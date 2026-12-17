@@ -127,6 +127,7 @@ The usage line goes through its own logger (`unique_search_proxy_core.usage`) wi
 | Brave | Search | Brave Search API | `BRAVE_SEARCH_API_KEY` |
 | Perplexity | Search | Perplexity API | `PERPLEXITY_SEARCH_API_KEY` |
 | Firecrawl | Search | Firecrawl search API | `FIRECRAWL_API_KEY`, optional `FIRECRAWL_ZERO_DATA_RETENTION` |
+| AWS AgentCore | Search | InvokeWebSearch | Default AWS credential chain (`AWS_SEARCH_REGION`) |
 | Bing | Agent | Azure AI Projects grounding | `BING_AGENT_*` |
 | VertexAI | Agent | Google GenAI + grounding | `VERTEXAI_AGENT_*` or ADC |
 | Basic | Crawl | Direct httpx + HTML/PDF processors | (none) |
@@ -324,6 +325,7 @@ Settings use pydantic-settings with per-provider env vars. Copy `.env.example` t
 | Google search | (none) | `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_ENGINE_ID` |
 | Brave search | (none) | `BRAVE_SEARCH_API_KEY`, `BRAVE_SEARCH_API_ENDPOINT` |
 | Perplexity | (none) | `PERPLEXITY_SEARCH_API_KEY` |
+| AWS AgentCore | `AWS_SEARCH_` | `AWS_SEARCH_REGION`, `AWS_SEARCH_API_ENDPOINT` |
 | Tavily | `TAVILY_` | `TAVILY_API_KEY` |
 | Jina | `JINA_` | `JINA_API_KEY`, `JINA_DEPLOYMENT` |
 | Firecrawl (crawl and search) | `FIRECRAWL_` | `FIRECRAWL_API_KEY`, `FIRECRAWL_API_VERSION`, `FIRECRAWL_ZERO_DATA_RETENTION` |
@@ -370,6 +372,8 @@ uv run python -m unique_search_proxy_client.web.app
 # or
 uv run uvicorn unique_search_proxy_client.web.app:app --reload --port 2349
 ```
+
+AWS AgentCore uses the default AWS credential chain. Set both `AWS_SEARCH_REGION` and `AWS_SEARCH_API_ENDPOINT` (`https://bedrock-agentcore.<region>.amazonaws.com`, or a PrivateLink endpoint in that region); there is no default region, and searches fail with `ENGINE_NOT_CONFIGURED` until both are set. Locally that is a short-lived `aws login` session, which needs the `awscrt` extra (`uv run --with "botocore[crt]"`). There is no static key. The identity needs `bedrock-agentcore:InvokeWebSearch` on `arn:aws:bedrock-agentcore:<region>:aws:tool/web-search.v1`; without it, searches fail with `ENGINE_NOT_CONFIGURED`. AWS errors are reported with their HTTP status and AWS error code only, since AWS's error text can quote the query.
 
 Call from Python via the [SDK](../unique_search_proxy_sdk/README.md):
 

@@ -2422,6 +2422,58 @@
         }
       ]
     },
+    "awsSearch": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "AWS AgentCore Web Search configuration. Generated from _AwsSearchCredentials (AWS_SEARCH_* env vars).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "connection": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "description": "Maps to env var AWS_SEARCH_REGION.",
+              "$ref": "#/$defs/valueSourceString"
+            },
+            "apiEndpoint": {
+              "description": "Maps to env var AWS_SEARCH_API_ENDPOINT.",
+              "$ref": "#/$defs/valueSourceString"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "connection"
+            ],
+            "properties": {
+              "connection": {
+                "required": [
+                  "region",
+                  "apiEndpoint"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "bingAgent": {
       "type": "object",
       "additionalProperties": false,

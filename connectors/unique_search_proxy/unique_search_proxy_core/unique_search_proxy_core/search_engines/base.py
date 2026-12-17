@@ -38,6 +38,7 @@ class SearchEngineType(StrEnum):
     PERPLEXITY = "perplexity"
     FIRECRAWL = "firecrawl"
     CUSTOM_API = "custom_api"
+    AWS = "aws"
 
 
 _SEARCH_ENGINE_MODE_MAP: dict[SearchEngineType, SearchEngineMode] = {
@@ -46,6 +47,7 @@ _SEARCH_ENGINE_MODE_MAP: dict[SearchEngineType, SearchEngineMode] = {
     SearchEngineType.PERPLEXITY: SearchEngineMode.STANDARD,
     SearchEngineType.FIRECRAWL: SearchEngineMode.STANDARD,
     SearchEngineType.CUSTOM_API: SearchEngineMode.STANDARD,
+    SearchEngineType.AWS: SearchEngineMode.STANDARD,
 }
 
 

@@ -26,6 +26,8 @@ search-proxy has no caller authentication. It is internal-only: do not add an In
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | autoscaling.enabled | bool | `false` |  |
+| awsSearch.connection | object | `{}` |  |
+| awsSearch.enabled | bool | `false` |  |
 | bingAgent.connection.azureIdentityCredentialType | string | `"default"` |  |
 | bingAgent.connection.azureIdentityValidateTokenUrl | string | `"https://management.azure.com/.default"` |  |
 | bingAgent.connection.cleanupOnStart | bool | `false` |  |

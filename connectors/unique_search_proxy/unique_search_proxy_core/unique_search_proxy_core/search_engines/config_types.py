@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 from unique_search_proxy_core.param_policy.exposable_config import (
     ExposableParamsConfig,
 )
+from unique_search_proxy_core.search_engines.aws.schema import AwsConfig
 from unique_search_proxy_core.search_engines.base import SearchEngineType
 from unique_search_proxy_core.search_engines.brave.schema import BraveConfig
 from unique_search_proxy_core.search_engines.custom_api.schema import CustomApiConfig
@@ -24,6 +25,7 @@ SearchEngineConfigTypes: TypeAlias = (
     | PerplexityConfig
     | FirecrawlSearchConfig
     | CustomApiConfig
+    | AwsConfig
 )
 
 ENGINE_NAME_TO_CONFIG: dict[str, type[ExposableParamsConfig]] = {
@@ -32,6 +34,7 @@ ENGINE_NAME_TO_CONFIG: dict[str, type[ExposableParamsConfig]] = {
     SearchEngineType.PERPLEXITY.value: PerplexityConfig,
     SearchEngineType.FIRECRAWL.value: FirecrawlSearchConfig,
     SearchEngineType.CUSTOM_API.value: CustomApiConfig,
+    SearchEngineType.AWS.value: AwsConfig,
 }
 
 _search_engine_config_adapter: TypeAdapter[SearchEngineConfigTypes] = TypeAdapter(

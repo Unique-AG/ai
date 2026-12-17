@@ -24,6 +24,7 @@ CHART_DIR = Path(__file__).resolve().parents[1] / "deploy" / "helm-chart"
 def test_all_registry_groups_have_helm_keys() -> None:
     keys = {group.helm_key for group in helm_generated_groups()}
     assert keys == {
+        "awsSearch",
         "bingAgent",
         "braveSearch",
         "firecrawl",

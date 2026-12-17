@@ -1,0 +1,7 @@
+component: Web Search
+kind: Added
+body: Web search can use AWS AgentCore through the Search Proxy.
+time: 2026-11-17T14:16:54.759236+01:00
+custom:
+    Audience: admin
+    Ticket: UN-29329

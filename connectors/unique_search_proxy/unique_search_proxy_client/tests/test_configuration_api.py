@@ -41,6 +41,7 @@ class TestConfigurationEndpoints:
         resp = client.get("/v1/configuration/providers")
         assert resp.status_code == 200
         body = resp.json()
+        assert "aws" in body["searchEngines"]
         assert "google" in body["searchEngines"]
         assert "brave" in body["searchEngines"]
         assert "perplexity" in body["searchEngines"]

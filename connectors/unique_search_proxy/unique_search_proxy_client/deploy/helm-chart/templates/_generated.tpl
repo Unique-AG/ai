@@ -34,6 +34,12 @@ library extension hooks (base.externalService.*.ext).
 - name: PERPLEXITY_SEARCH_API_ENDPOINT
   value: {{ .Values.perplexitySearch.connection.apiEndpoint | quote }}
 {{- end }}
+{{- if and .Values.awsSearch .Values.awsSearch.enabled }}
+- name: AWS_SEARCH_REGION
+  value: {{ required "awsSearch.connection.region is required when awsSearch.enabled is true. Set it in your environment overlay." .Values.awsSearch.connection.region | quote }}
+- name: AWS_SEARCH_API_ENDPOINT
+  value: {{ required "awsSearch.connection.apiEndpoint is required when awsSearch.enabled is true. Set it in your environment overlay." .Values.awsSearch.connection.apiEndpoint | quote }}
+{{- end }}
 {{- if and .Values.bingAgent .Values.bingAgent.enabled }}
 {{- if not .Values.bingAgent.connection.endpoint }}
 {{- fail "bingAgent.connection.endpoint is required when bingAgent.enabled is true. Set it in your environment overlay." }}
@@ -228,6 +234,12 @@ library extension hooks (base.externalService.*.ext).
 {{ include "base.valueSource.env" (dict "name" "PERPLEXITY_SEARCH_API_KEY" "src" .ctx.Values.perplexitySearch.connection.apiKey "ctx" .ctx) }}
 - name: PERPLEXITY_SEARCH_API_ENDPOINT
   value: {{ .ctx.Values.perplexitySearch.connection.apiEndpoint | quote }}
+{{- end }}
+{{- if and .ctx.Values.awsSearch .ctx.Values.awsSearch.enabled }}
+- name: AWS_SEARCH_REGION
+  value: {{ required "awsSearch.connection.region is required when awsSearch.enabled is true. Set it in your environment overlay." .ctx.Values.awsSearch.connection.region | quote }}
+- name: AWS_SEARCH_API_ENDPOINT
+  value: {{ required "awsSearch.connection.apiEndpoint is required when awsSearch.enabled is true. Set it in your environment overlay." .ctx.Values.awsSearch.connection.apiEndpoint | quote }}
 {{- end }}
 {{- if and .ctx.Values.bingAgent .ctx.Values.bingAgent.enabled }}
 {{- if not .ctx.Values.bingAgent.connection.endpoint }}
@@ -443,6 +455,21 @@ library extension hooks (base.externalService.*.ext).
     - port: {{ $port | quote }}
       protocol: TCP
 {{- end }}
+{{ if and .Values.awsSearch .Values.awsSearch.enabled }}
+{{- $endpoint := required "awsSearch.connection.apiEndpoint is required when awsSearch.enabled is true. Set it in your environment overlay." .Values.awsSearch.connection.apiEndpoint -}}
+{{- $parsed := urlParse $endpoint -}}
+{{- $hostParts := $parsed.host | splitList ":" -}}
+{{- $host := first $hostParts -}}
+{{- $port := "443" -}}
+{{- if eq $parsed.scheme "http" -}}{{- $port = "80" -}}{{- end -}}
+{{- if gt (len $hostParts) 1 -}}{{- $port = last $hostParts -}}{{- end -}}
+- toFQDNs:
+  - matchName: {{ $host | quote }}
+  toPorts:
+  - ports:
+    - port: {{ $port | quote }}
+      protocol: TCP
+{{- end }}
 {{ if and .Values.tavily .Values.tavily.enabled }}
 {{- $endpoint := required "tavily.connection.apiEndpoint is required when tavily.enabled is true. Set it in your environment overlay." .Values.tavily.connection.apiEndpoint -}}
 {{- $parsed := urlParse $endpoint -}}
@@ -525,7 +552,7 @@ library extension hooks (base.externalService.*.ext).
 {{- end -}}
 
 {{- define "base.externalService.networkPolicy.cilium.egress.hasRules.ext" -}}
-{{- if or (and .Values.googleSearch .Values.googleSearch.enabled) (and .Values.braveSearch .Values.braveSearch.enabled) (and .Values.perplexitySearch .Values.perplexitySearch.enabled) (and .Values.tavily .Values.tavily.enabled) (and .Values.jina .Values.jina.enabled) (and .Values.firecrawl .Values.firecrawl.enabled) (and .Values.httpClient.connection.proxyHost .Values.httpClient.connection.proxyPort) (include "searchProxy.hooks.enabledServices" . | fromJson) -}}true{{- end -}}
+{{- if or (and .Values.googleSearch .Values.googleSearch.enabled) (and .Values.braveSearch .Values.braveSearch.enabled) (and .Values.perplexitySearch .Values.perplexitySearch.enabled) (and .Values.awsSearch .Values.awsSearch.enabled) (and .Values.tavily .Values.tavily.enabled) (and .Values.jina .Values.jina.enabled) (and .Values.firecrawl .Values.firecrawl.enabled) (and .Values.httpClient.connection.proxyHost .Values.httpClient.connection.proxyPort) (include "searchProxy.hooks.enabledServices" . | fromJson) -}}true{{- end -}}
 {{- end -}}
 
 {{- define "base.externalService.networkPolicy.kubernetes.egress.validation.ext" -}}
