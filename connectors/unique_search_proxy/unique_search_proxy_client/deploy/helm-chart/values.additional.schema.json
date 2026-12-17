@@ -181,12 +181,38 @@
             },
             "apiEndpoint": {
               "description": "Maps to env var AWS_SEARCH_API_ENDPOINT.",
-              "type": "string",
-              "format": "uri"
+              "$ref": "#/$defs/valueSourceString"
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "connection"
+            ],
+            "properties": {
+              "connection": {
+                "required": [
+                  "region",
+                  "apiEndpoint"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "bingAgent": {
       "type": "object",
@@ -593,23 +619,6 @@
             "maxTimeoutSeconds": {
               "description": "Maps to env var REQUEST_LIMITS_MAX_TIMEOUT_SECONDS.",
               "$ref": "#/$defs/valueSourceInteger"
-            }
-          }
-        }
-      }
-    },
-    "crawl": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Crawl configuration. Generated from CrawlSettings (CRAWL_* env vars).",
-      "properties": {
-        "connection": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "description": "Maps to env var CRAWL_ENABLED.",
-              "$ref": "#/$defs/valueSourceBoolean"
             }
           }
         }

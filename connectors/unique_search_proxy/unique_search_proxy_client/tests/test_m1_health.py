@@ -33,7 +33,6 @@ class TestHealthEndpoints:
             "google",
             "perplexity",
         ]
-        assert body["crawling"] == "enabled"
         assert body["crawlers"] == [
             CrawlerType.BASIC.value,
             CrawlerType.FIRECRAWL.value,

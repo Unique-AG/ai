@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import logging
+import os
+import socket
 import threading
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -11,6 +16,7 @@ import httpx
 import pytest
 from botocore.credentials import Credentials
 from botocore.exceptions import ClientError, MissingDependencyException
+from pydantic import SecretStr
 from unique_search_proxy_core.errors import (
     EmptySearchResultsError,
     EngineNotConfiguredError,
@@ -29,6 +35,10 @@ from unique_search_proxy_client.web.core.search_engines.aws.service import (
     AwsSearchService,
     resolve_aws_credentials,
 )
+from unique_search_proxy_client.web.settings.client import HttpClientSettings
+from unique_search_proxy_client.web.settings.secret_str import NOT_PROVIDED
+
+_REAL_GETADDRINFO = socket.getaddrinfo
 
 
 @pytest.fixture(autouse=True)
@@ -172,6 +182,72 @@ class TestAwsSearchService:
             with pytest.raises(ValidationProxyError) as exc_info:
                 await AwsSearchService(http_client=client).search(_request())
         assert exc_info.value.retryable is False
+        assert exc_info.value.message == (
+            "AWS AgentCore Web Search returned HTTP 400 (ValidationException)"
+        )
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_error_message_keeps_the_code_and_drops_aws_text(
+        self, aws_env: None
+    ) -> None:
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(
+                500,
+                json={
+                    "__type": "com.amazon.coral.service#InternalServerException",
+                    "message": "Failed on query Swiss National Bank",
+                },
+            ),
+        )
+        async with httpx.AsyncClient(transport=transport) as client:
+            with pytest.raises(UpstreamError) as exc_info:
+                await AwsSearchService(http_client=client).search(_request())
+        assert exc_info.value.message == (
+            "AWS AgentCore Web Search returned HTTP 500 (InternalServerException)"
+        )
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_unusual_error_type_is_left_out(self, aws_env: None) -> None:
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(
+                502,
+                text="Swiss National Bank",
+                headers={"x-amzn-ErrorType": "Swiss National Bank"},
+            ),
+        )
+        async with httpx.AsyncClient(transport=transport) as client:
+            with pytest.raises(UpstreamError) as exc_info:
+                await AwsSearchService(http_client=client).search(_request())
+        assert exc_info.value.message == "AWS AgentCore Web Search returned HTTP 502"
+
+    @pytest.mark.ai
+    @pytest.mark.asyncio
+    async def test_missing_region_and_endpoint_are_not_configured(
+        self, monkeypatch: pytest.MonkeyPatch, aws_env: None
+    ) -> None:
+        monkeypatch.setattr(
+            service,
+            "credentials",
+            service.credentials.model_copy(
+                update={"region": NOT_PROVIDED, "api_endpoint": NOT_PROVIDED}
+            ),
+        )
+        sent: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request)
+            return httpx.Response(200, json={"results": []})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(EngineNotConfiguredError) as exc_info:
+                await AwsSearchService(http_client=client).search(_request())
+        assert exc_info.value.missing_env_vars == [
+            "AWS_SEARCH_REGION",
+            "AWS_SEARCH_API_ENDPOINT",
+        ]
+        assert sent == []
 
     @pytest.mark.ai
     @pytest.mark.asyncio
@@ -266,6 +342,7 @@ class TestAwsSearchService:
     async def test_credentials_are_resolved_off_the_event_loop(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        aws_env: None,
     ) -> None:
         threads: list[threading.Thread] = []
 
@@ -466,6 +543,99 @@ class TestAwsSearchService:
         resolve_aws_credentials()
         resolve_aws_credentials()
         assert len(created) == 1
+
+    @pytest.mark.ai
+    def test_sts_exchange_goes_through_the_egress_proxy(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        seen: list[str] = []
+        server = socket.create_server(("127.0.0.1", 0))
+        port = server.getsockname()[1]
+
+        def serve() -> None:
+            while True:
+                try:
+                    conn, _ = server.accept()
+                except OSError:
+                    return
+                with conn:
+                    seen.extend(conn.recv(4096).decode().splitlines())
+                    conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+
+        threading.Thread(target=serve, daemon=True).start()
+        # conftest resolves every dotted host to a public IP, 127.0.0.1 included.
+        monkeypatch.setattr(socket, "getaddrinfo", _REAL_GETADDRINFO)
+        token = tmp_path / "token"
+        token.write_text("oidc-token")
+        for name in [key for key in os.environ if key.startswith("AWS_")]:
+            monkeypatch.delenv(name)
+        monkeypatch.setenv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/search")
+        monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_FILE", str(token))
+        monkeypatch.setenv("AWS_REGION", "eu-west-1")
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
+        monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
+        monkeypatch.setattr(
+            service,
+            "http_client_settings",
+            HttpClientSettings(
+                proxy_auth_mode="username_password",
+                proxy_host="127.0.0.1",
+                proxy_port=port,
+                proxy_username=SecretStr("search proxy"),
+                proxy_password=SecretStr("p@ss:word"),
+            ),
+        )
+
+        with pytest.raises(EngineNotConfiguredError):
+            resolve_aws_credentials()
+        server.close()
+
+        assert seen[0].startswith("CONNECT sts.")
+        assert seen[0].endswith(".amazonaws.com:443 HTTP/1.1")
+        expected = base64.b64encode(b"search proxy:p@ss:word").decode()
+        assert f"Proxy-Authorization: Basic {expected}" in seen
+
+    @pytest.mark.ai
+    def test_sts_exchange_stays_direct_without_a_proxy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(service, "http_client_settings", HttpClientSettings())
+        assert service._aws_session().get_default_client_config() is None
+
+    @pytest.mark.ai
+    def test_sts_exchange_uses_the_proxy_tls_settings(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setattr(
+            service,
+            "http_client_settings",
+            HttpClientSettings(
+                proxy_auth_mode="ssl_tls",
+                proxy_host="proxy.corp",
+                proxy_port=3128,
+                proxy_ssl_ca_bundle_path="/etc/proxy/ca.pem",
+                proxy_ssl_cert_path="/etc/proxy/client.pem",
+                proxy_ssl_key_path="/etc/proxy/client.key",
+                proxy_headers={"X-Tenant": SecretStr("acme")},
+            ),
+        )
+        monkeypatch.setattr(
+            logging.getLogger("unique_search_proxy_client"), "propagate", True
+        )
+        caplog.set_level(logging.WARNING)
+        session = service._aws_session()
+        config = session.get_default_client_config()
+        assert config.proxies == {
+            "http": "http://proxy.corp:3128",
+            "https": "http://proxy.corp:3128",
+        }
+        assert config.client_cert == ("/etc/proxy/client.pem", "/etc/proxy/client.key")
+        assert session.get_config_variable("ca_bundle") == "/etc/proxy/ca.pem"
+        assert "HTTP_CLIENT_PROXY_HEADERS" in caplog.text
 
     @pytest.mark.ai
     def test_missing_credentials_are_looked_up_again(

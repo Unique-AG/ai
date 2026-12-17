@@ -8,14 +8,16 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
+from botocore.config import Config
 from botocore.credentials import Credentials
 from botocore.exceptions import BotoCoreError, ClientError
 from botocore.session import Session, get_session
+from unique_search_proxy_core.context import RequestContext
 from unique_search_proxy_core.errors import (
     EmptySearchResultsError,
     EngineNotConfiguredError,
@@ -38,19 +40,25 @@ from unique_search_proxy_core.search_engines.base import (
     get_search_engine_mode,
 )
 
+from unique_search_proxy_client.web.core.client import (
+    ProxiedRoute,
+    SettingsProxyCredentials,
+    build_route,
+)
 from unique_search_proxy_client.web.core.provider_response import (
     transport_error_raw,
-    upstream_error_message,
     upstream_response_raw,
 )
 from unique_search_proxy_client.web.core.search_engines.service_base import (
     SearchEngineService,
 )
+from unique_search_proxy_client.web.settings.client import http_client_settings
 from unique_search_proxy_client.web.settings.providers.aws import (
     aws_search_credentials as credentials,
 )
 
 _LOGGER = logging.getLogger(__name__)
+_SERVICE_CONTEXT = RequestContext(company_id="local", user_id="local", chat_id="local")
 _PROVIDER_LABEL = "AWS AgentCore Web Search"
 _SIGNING_SERVICE = "bedrock-agentcore"
 _WEB_SEARCH_ID = "web-search.v1"
@@ -71,13 +79,52 @@ _AGENTCORE_HOST = re.compile(
     r"^(?:bedrock-agentcore(?:-fips)?\.(?P<regional>[a-z0-9-]+)"
     r"|[a-z0-9-]+\.bedrock-agentcore\.(?P<private>[a-z0-9-]+)\.vpce)\.amazonaws\.com$"
 )
+_AWS_ERROR_CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,63}")
 
 
 @cache
 def _aws_session() -> Session:
     # One session per process: it keeps the loaded credentials and refreshes
     # them before expiry, so web identity does not call STS on every search.
-    return get_session()
+    session = get_session()
+    _route_through_egress_proxy(session)
+    return session
+
+
+def _route_through_egress_proxy(session: Session) -> None:
+    # botocore has its own HTTP client, so without this the STS exchange skips
+    # the egress proxy. STS runs as the service, so it uses the settings-level
+    # proxy identity, never a per-user one.
+    credentials = SettingsProxyCredentials(http_client_settings).resolve(
+        _SERVICE_CONTEXT
+    )
+    route = build_route(http_client_settings, credentials)
+    if not isinstance(route, ProxiedRoute):
+        return
+    if route.headers:
+        _LOGGER.warning(
+            "botocore cannot send HTTP_CLIENT_PROXY_HEADERS; the AWS credential "
+            "exchange goes through the proxy without them"
+        )
+    if isinstance(route.verify, str):
+        session.set_config_variable("ca_bundle", route.verify)
+    proxy_url = _botocore_proxy_url(route.proxy)
+    session.set_default_client_config(
+        Config(
+            proxies={"http": proxy_url, "https": proxy_url},
+            client_cert=route.cert,
+        )
+    )
+
+
+def _botocore_proxy_url(proxy: httpx.Proxy) -> str:
+    url = proxy.url
+    netloc = url.netloc.decode()
+    if proxy.auth is None:
+        return f"{url.scheme}://{netloc}"
+    username, password = proxy.auth
+    userinfo = f"{quote(username, safe='')}:{quote(password, safe='')}"
+    return f"{url.scheme}://{userinfo}@{netloc}"
 
 
 _STS_SETUP_ERROR_CODES = frozenset(
@@ -185,6 +232,7 @@ class AwsSearchService(SearchEngineService[AwsSearchRequest]):
         if client is None:
             raise RuntimeError("HTTP client is required for AWS search")
 
+        credentials.check_credentials()
         url = _invoke_url(credentials.api_endpoint, credentials.region)
         body = _request_body(request, query)
         payload = body.encode()
@@ -323,7 +371,7 @@ def _raise_for_aws_response(response: httpx.Response) -> None:
     if response.is_success:
         return
     raw = upstream_response_raw(response)
-    message = upstream_error_message(response, provider_label=_PROVIDER_LABEL)
+    message = _aws_error_message(response)
     if response.status_code in {401, 403}:
         raise EngineNotConfiguredError()
     if response.status_code == 429:
@@ -333,6 +381,26 @@ def _raise_for_aws_response(response: httpx.Response) -> None:
     if response.status_code == 400:
         raise ValidationProxyError(message, upstream_raw=raw)
     raise UpstreamError(message, upstream_raw=raw)
+
+
+def _aws_error_message(response: httpx.Response) -> str:
+    # The message is logged, and AWS's own error text can quote the query.
+    code = _aws_error_code(response)
+    suffix = f" ({code})" if code else ""
+    return f"{_PROVIDER_LABEL} returned HTTP {response.status_code}{suffix}"
+
+
+def _aws_error_code(response: httpx.Response) -> str:
+    # x-amzn-ErrorType is "Code:namespace-url"; the body's __type is "namespace#Code".
+    error_type = response.headers.get("x-amzn-ErrorType", "").split(":", 1)[0]
+    if not error_type:
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict) and isinstance(body.get("__type"), str):
+            error_type = body["__type"].rsplit("#", 1)[-1]
+    return error_type if _AWS_ERROR_CODE.fullmatch(error_type) else ""
 
 
 def _extract_results(payload: dict[str, Any]) -> list[WebSearchResult]:

@@ -36,9 +36,9 @@ library extension hooks (base.externalService.*.ext).
 {{- end }}
 {{- if and .Values.awsSearch .Values.awsSearch.enabled }}
 - name: AWS_SEARCH_REGION
-  value: {{ .Values.awsSearch.connection.region | quote }}
+  value: {{ required "awsSearch.connection.region is required when awsSearch.enabled is true. Set it in your environment overlay." .Values.awsSearch.connection.region | quote }}
 - name: AWS_SEARCH_API_ENDPOINT
-  value: {{ .Values.awsSearch.connection.apiEndpoint | quote }}
+  value: {{ required "awsSearch.connection.apiEndpoint is required when awsSearch.enabled is true. Set it in your environment overlay." .Values.awsSearch.connection.apiEndpoint | quote }}
 {{- end }}
 {{- if and .Values.bingAgent .Values.bingAgent.enabled }}
 {{- if not .Values.bingAgent.connection.endpoint }}
@@ -161,8 +161,6 @@ library extension hooks (base.externalService.*.ext).
   value: {{ .Values.requestLimits.crawl.maxConcurrentUrlChecks | quote }}
 - name: REQUEST_LIMITS_MAX_TIMEOUT_SECONDS
   value: {{ .Values.requestLimits.timeouts.maxTimeoutSeconds | quote }}
-- name: CRAWL_ENABLED
-  value: {{ .Values.crawl.connection.enabled | quote }}
 - name: PDF_EXTRACTOR
   value: {{ .Values.pdfProcessing.connection.extractor | quote }}
 - name: PDF_MAX_PDF_PAGES
@@ -239,9 +237,9 @@ library extension hooks (base.externalService.*.ext).
 {{- end }}
 {{- if and .ctx.Values.awsSearch .ctx.Values.awsSearch.enabled }}
 - name: AWS_SEARCH_REGION
-  value: {{ .ctx.Values.awsSearch.connection.region | quote }}
+  value: {{ required "awsSearch.connection.region is required when awsSearch.enabled is true. Set it in your environment overlay." .ctx.Values.awsSearch.connection.region | quote }}
 - name: AWS_SEARCH_API_ENDPOINT
-  value: {{ .ctx.Values.awsSearch.connection.apiEndpoint | quote }}
+  value: {{ required "awsSearch.connection.apiEndpoint is required when awsSearch.enabled is true. Set it in your environment overlay." .ctx.Values.awsSearch.connection.apiEndpoint | quote }}
 {{- end }}
 {{- if and .ctx.Values.bingAgent .ctx.Values.bingAgent.enabled }}
 {{- if not .ctx.Values.bingAgent.connection.endpoint }}
@@ -364,8 +362,6 @@ library extension hooks (base.externalService.*.ext).
   value: {{ .ctx.Values.requestLimits.crawl.maxConcurrentUrlChecks | quote }}
 - name: REQUEST_LIMITS_MAX_TIMEOUT_SECONDS
   value: {{ .ctx.Values.requestLimits.timeouts.maxTimeoutSeconds | quote }}
-- name: CRAWL_ENABLED
-  value: {{ .ctx.Values.crawl.connection.enabled | quote }}
 - name: PDF_EXTRACTOR
   value: {{ .ctx.Values.pdfProcessing.connection.extractor | quote }}
 - name: PDF_MAX_PDF_PAGES

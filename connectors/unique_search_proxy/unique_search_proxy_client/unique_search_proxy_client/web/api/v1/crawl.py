@@ -7,7 +7,6 @@ import time
 from fastapi import APIRouter, Body, Request
 from unique_search_proxy_core.crawlers.config_types import CrawlRequest
 from unique_search_proxy_core.errors import (
-    CrawlingDisabledError,
     ProxyError,
     UpstreamTimeoutError,
     ValidationProxyError,
@@ -41,7 +40,6 @@ from unique_search_proxy_client.web.monitoring.metrics import (
     record_crawl_success,
     record_crawl_url_outcomes,
 )
-from unique_search_proxy_client.web.settings.crawl import crawl_enabled
 from unique_search_proxy_client.web.settings.request_limits import (
     request_limits_settings,
 )
@@ -119,11 +117,6 @@ async def crawl(
     )
 
     try:
-        if not crawl_enabled():
-            raise _crawl_request_context(
-                CrawlingDisabledError("Crawling is disabled"),
-                crawler_id=crawler_id,
-            )
         _enforce_url_limits(body.urls)
         # Hooks must see what the caller sent, unchanged: they decide on it.
         await run_hooks(

@@ -2796,12 +2796,6 @@
             "type": "array",
             "title": "Crawlers",
             "description": "Registered crawler ids (config discriminator values)"
-          },
-          "crawlingEnabled": {
-            "type": "boolean",
-            "title": "Crawling Enabled",
-            "description": "Whether POST /v1/crawl accepts requests. False fetches nothing.",
-            "default": true
           }
         },
         "type": "object",

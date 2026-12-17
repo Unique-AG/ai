@@ -37,14 +37,10 @@ class TestProviderConfigSchemaCore:
 
 class TestConfigurationEndpoints:
     @pytest.mark.ai
-    def test_list_providers(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("CRAWL_ENABLED", "true")
+    def test_list_providers(self, client: TestClient) -> None:
         resp = client.get("/v1/configuration/providers")
         assert resp.status_code == 200
         body = resp.json()
-        assert body["crawlingEnabled"] is True
         assert "aws" in body["searchEngines"]
         assert "google" in body["searchEngines"]
         assert "brave" in body["searchEngines"]
