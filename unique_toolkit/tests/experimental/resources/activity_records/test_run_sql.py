@@ -65,6 +65,17 @@ class TestMain:
         assert run_sql_module.main([str(missing)]) == 1
         assert "FileNotFoundError" in capsys.readouterr().err
 
+    def test_a_file_that_is_not_utf8_exits_non_zero_without_a_traceback(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        latin1 = tmp_path / "latin1.sql"
+        latin1.write_bytes(b"SELECT '\xe9';")
+
+        assert run_sql_module.main([str(latin1)]) == 1
+        err = capsys.readouterr().err
+        assert f"Could not read {latin1}: UnicodeDecodeError" in err
+        assert "Traceback" not in err
+
     def test_url_mode_without_database_url_exits_non_zero(
         self,
         clean_env: pytest.MonkeyPatch,

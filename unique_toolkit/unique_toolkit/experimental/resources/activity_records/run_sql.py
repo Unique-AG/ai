@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     path = args[0]
     try:
         sql = Path(path).read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
         print(f"Could not read {path}: {type(error).__name__}", file=sys.stderr)
         return 1
     try:
