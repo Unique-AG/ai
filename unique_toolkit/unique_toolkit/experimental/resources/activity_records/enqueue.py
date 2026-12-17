@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import functools
 import logging
-import os
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
@@ -43,7 +42,10 @@ if TYPE_CHECKING:
     from unique_toolkit.experimental.resources.activity_records.metrics import (
         ActivityEventOutboxMetrics,
     )
-    from unique_toolkit.experimental.resources.activity_records.store import OutboxStore
+    from unique_toolkit.experimental.resources.activity_records.store import (
+        OutboxStore,
+        WorkloadIdentityLogin,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,16 @@ async def _close_pool(pool: asyncpg.Pool) -> None:
         await asyncio.wait_for(pool.close(), POOL_CLOSE_TIMEOUT_SECONDS)
     except TimeoutError:
         pool.terminate()
+
+
+async def _close_database_login(login: str | WorkloadIdentityLogin | None) -> None:
+    if login is None:
+        return
+    from unique_toolkit.experimental.resources.activity_records.store import (
+        close_database_login,
+    )
+
+    await close_database_login(login)
 
 
 async def _flag_is_off(write: _EnqueueContext, company_id: str) -> bool:
@@ -240,6 +252,7 @@ class ActivityRecordsOutbox:
         self.metric_name = metric_name
         self.pool: asyncpg.Pool | None = None
         self.relay: OutboxRelay | None = None
+        self._database_login: str | WorkloadIdentityLogin | None = None
         self._write: _EnqueueContext | None = None
         self._stop_lock = asyncio.Lock()
 
@@ -261,36 +274,39 @@ class ActivityRecordsOutbox:
                 "the active trace. Install it with: uv add opentelemetry-api"
             )
         settings = ActivityRecordsConfig()
-        database_url = os.environ.get("DATABASE_URL")
-        if not database_url:
-            raise ValueError("DATABASE_URL is required for the Activity Records outbox")
         from unique_toolkit.experimental.resources.activity_records.metrics import (
             get_or_create_activity_event_outbox_metrics,
         )
         from unique_toolkit.experimental.resources.activity_records.store import (
             OutboxStore,
+            close_database_login,
             create_pool,
+            resolve_database_login,
         )
         from unique_toolkit.experimental.resources.feature_flags.client import (
             FeatureFlagClient,
         )
 
-        flag_client = self.flag_client or FeatureFlagClient.from_settings()
-        relay_flag_client = self.flag_client or _relay_flag_client()
-        metrics = self.metrics or get_or_create_activity_event_outbox_metrics(
-            metric_name=self.metric_name
-        )
-        write = _EnqueueContext(
-            metrics,
-            flag_client,
-            settings.max_data_size_bytes,
-            asyncio.get_running_loop().create_future(),
-        )
+        database_login = resolve_database_login()
+        if database_login is None:
+            raise ValueError("DATABASE_URL is required for the Activity Records outbox")
+        write = None
         pool = None
-        _active_context = self._write = write
-        _last_metrics = metrics
         try:
-            pool = await create_pool(database_url, min_size=0, max_size=4)
+            flag_client = self.flag_client or FeatureFlagClient.from_settings()
+            relay_flag_client = self.flag_client or _relay_flag_client()
+            metrics = self.metrics or get_or_create_activity_event_outbox_metrics(
+                metric_name=self.metric_name
+            )
+            write = _EnqueueContext(
+                metrics,
+                flag_client,
+                settings.max_data_size_bytes,
+                asyncio.get_running_loop().create_future(),
+            )
+            _active_context = self._write = write
+            _last_metrics = metrics
+            pool = await create_pool(database_login, min_size=0, max_size=4)
             outbox_store = OutboxStore(pool)
             write.store_future.set_result(outbox_store)
             relay = OutboxRelay(
@@ -303,24 +319,31 @@ class ActivityRecordsOutbox:
             )
             await relay.start()
         except BaseException:
-            if _active_context is write:
+            if write is not None and _active_context is write:
                 _active_context = None
-            if self._write is write:
+            if write is not None and self._write is write:
                 self._write = None
-            if pool is not None:
-                await _close_pool(pool)
+            try:
+                if pool is not None:
+                    await _close_pool(pool)
+            finally:
+                await close_database_login(database_login)
             raise
         if _active_context is not write:  # stop() ran while we were starting
-            await relay.stop()
-            await _close_pool(pool)
+            try:
+                await relay.stop()
+                await _close_pool(pool)
+            finally:
+                await close_database_login(database_login)
             return
         self.pool, self.relay = pool, relay
+        self._database_login = database_login
 
     def is_ready(self) -> bool:
         return self.relay is not None and self.relay.is_ready()
 
     async def stop(self) -> None:
-        """Stop delivery, drain inserts, then close the database pool."""
+        """Stop delivery, drain inserts, then close the database pool and its credential."""
         global _active_context
         write = self._write
         async with self._stop_lock:
@@ -333,10 +356,13 @@ class ActivityRecordsOutbox:
                     await self.relay.stop()
                 await drain()
             finally:
+                database_login = self._database_login
                 try:
                     if self.pool is not None:
                         await _close_pool(self.pool)
                 finally:
                     self.pool = None
                     self.relay = None
+                    self._database_login = None
                     self._write = None
+                    await _close_database_login(database_login)

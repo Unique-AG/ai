@@ -6160,6 +6160,7 @@ dependencies = [
 [package.optional-dependencies]
 activity-records = [
     { name = "asyncpg" },
+    { name = "azure-identity" },
     { name = "prometheus-client" },
 ]
 fastapi = [
@@ -6196,6 +6197,7 @@ dev = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.12.0,<4" },
     { name = "asyncpg", marker = "extra == 'activity-records'", specifier = ">=0.30,<1" },
+    { name = "azure-identity", marker = "extra == 'activity-records'", specifier = ">=1.17.1,<2" },
     { name = "cachetools", specifier = ">=5.0,<6" },
     { name = "click", specifier = ">=8.1.0,<9" },
     { name = "deepdiff", specifier = ">=8.6.1,<9" },

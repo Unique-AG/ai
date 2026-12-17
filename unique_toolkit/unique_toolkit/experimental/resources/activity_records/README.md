@@ -19,7 +19,8 @@ branch: PR #33463 (merged), the follow-up #34009 and the GraphQL transport
 uv add 'unique-toolkit[activity-records]'
 ```
 
-The extra installs asyncpg and prometheus_client. `GraphqlTransport` needs nothing
+The extra installs asyncpg, azure-identity and prometheus_client. azure-identity is
+imported only for the workload identity login. `GraphqlTransport` needs nothing
 more. Also install `opentelemetry-api` (or the `otel` extra) so events get their
 correlationId from the active trace.
 
@@ -30,18 +31,51 @@ Run the idempotent migration before the application starts:
 python -m unique_toolkit.experimental.resources.activity_records.migrate
 ```
 
-`DATABASE_URL` is required. The command exits non-zero, with a message that names the
-table and no values, when the table exists but a column is missing or has a wrong
-type. Extra columns are allowed. Run this command from a Helm
+It logs in like the outbox (see Database login). The command exits non-zero, with a
+message that names the table and no values, when the table exists but a column is
+missing or has a wrong type. Extra columns are allowed. Run this command from a Helm
 `pre-install,pre-upgrade` hook, not from application startup.
 
-## Configuration
-Required database variable:
+## Running a SQL file
+The bundle images have no `psql`, so a hook that runs a SQL file, such as the base
+chart's `postgresql.ownerRole` hook, uses:
 
-- `DATABASE_URL`: asyncpg reads its query parameters. `sslmode=verify` becomes
-  `verify-full` and `connect_timeout` becomes the connect timeout. `application_name`
-  is kept. Any other parameter asyncpg does not read, such as Prisma's `schema=` or
-  `connection_limit=`, is dropped and only its name is logged once.
+```sh
+python -m unique_toolkit.experimental.resources.activity_records.run_sql <file>
+```
+
+It logs in like the outbox and sends the whole file as one simple query, so `BEGIN`,
+`COMMIT` and `DO` blocks work; psql meta-commands do not. Server notices are printed
+as `NOTICE:  <text>`. Any error exits non-zero and prints only the error class name,
+such as `RaiseError`, because a message can carry a connection string or a token.
+
+## Database login
+The outbox, the migration and `run_sql` read the variables the base chart's
+`postgresql` block sets, like `@unique/prisma-lib`:
+
+- Without `DATABASE_AUTH_MODE=workload_identity`, `DATABASE_URL` is required. asyncpg
+  reads its query parameters. `sslmode=verify` becomes `verify-full` and
+  `connect_timeout` becomes the connect timeout. `application_name` is kept. Any other
+  parameter asyncpg does not read, such as Prisma's `schema=` or `connection_limit=`, is
+  dropped and only its name is logged once.
+- With `DATABASE_AUTH_MODE=workload_identity` the login uses `POSTGRESQL_HOST`,
+  `POSTGRESQL_DATABASE`, `POSTGRESQL_USERNAME` (required), `POSTGRESQL_PORT` (default
+  5432) and `POSTGRESQL_SSL_MODE` (default and `verify`: `verify-full`) and ignores
+  `DATABASE_URL`. The password is a Microsoft Entra token for
+  `https://ossrdbms-aad.database.windows.net/.default` from
+  `azure.identity.aio.WorkloadIdentityCredential`, which reads `AZURE_CLIENT_ID`,
+  `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE` from the workload identity webhook.
+  There is no fallback to other credentials. asyncpg asks for the token on every new
+  connection; the credential caches it and renews it before it expires, so open
+  connections keep working and new ones get a fresh token. `verify-full` and
+  `verify-ca` check the server certificate against the system CA store. A missing or
+  invalid variable fails with an error that names the variables, never their values.
+  `stop()` closes the credential.
+
+`store.database_configured()` tells a service whether either login is set without
+connecting, for example to skip starting the outbox.
+
+## Configuration
 
 Size settings are `ACTIVITY_RECORDS_MAX_DATA_SIZE_BYTES` and
 `ACTIVITY_RECORDS_MAX_BATCH_SIZE_BYTES`, defaulting to 1 MiB and 8 MiB.
@@ -342,6 +376,8 @@ retry at the cap comes after 7.5 to 15 minutes.
   before inserting; Node decides synchronously from its own cache, records on unknown and
   refreshes in the background.
 - `sslmode=verify` in `DATABASE_URL` is translated to asyncpg's `verify-full`.
+- The workload identity login takes `POSTGRESQL_SSL_MODE` into account; Node's pool always
+  verifies the certificate in that mode.
 - The migration connection has a 60 second command timeout, so a held advisory lock or a
   stuck DDL statement fails the Helm hook instead of waiting forever. Node has none.
 - `prepare_rows` rejects a company id that sanitization would change and an event of

@@ -7,6 +7,8 @@ import subprocess
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -116,3 +118,44 @@ class Flags:
     async def evaluate(self, _flag: str, *, company_id: str) -> FlagEvaluation:
         assert company_id
         return self.evaluation
+
+
+TOKEN_ENV = {
+    "DATABASE_AUTH_MODE": "workload_identity",
+    "POSTGRESQL_HOST": "db.example.test",
+    "POSTGRESQL_DATABASE": "outbox",
+    "POSTGRESQL_USERNAME": "wid-service",
+}
+LOGIN_ENV_NAMES = (
+    "DATABASE_URL",
+    "DATABASE_AUTH_MODE",
+    "POSTGRESQL_HOST",
+    "POSTGRESQL_PORT",
+    "POSTGRESQL_DATABASE",
+    "POSTGRESQL_USERNAME",
+    "POSTGRESQL_SSL_MODE",
+)
+
+
+@dataclass
+class FakeCredential:
+    """Returns a new token per call, like an expired cache would, and records calls."""
+
+    token: str | None = None
+    scopes: list[tuple[str, ...]] = field(default_factory=list)
+    closed: int = 0
+
+    async def get_token(self, *scopes: str) -> SimpleNamespace:
+        self.scopes.append(scopes)
+        return SimpleNamespace(token=self.token or f"token-{len(self.scopes)}")
+
+    async def close(self) -> None:
+        self.closed += 1
+
+
+@pytest.fixture
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """No database login variables, so a test sets exactly the ones it needs."""
+    for name in LOGIN_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
