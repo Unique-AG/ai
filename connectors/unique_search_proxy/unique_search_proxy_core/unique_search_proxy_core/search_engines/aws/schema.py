@@ -22,7 +22,9 @@ AWS_MAX_RESULTS = 25
 AWS_MAX_QUERY_LENGTH = 200
 AWS_MAX_DOMAINS = 100
 
-DateTimeOrNone: TypeAlias = datetime | DeactivatedNone
+DateTimeOrNone: TypeAlias = (
+    Annotated[datetime, Field(title="Date and time")] | DeactivatedNone
+)
 ExposableDateTime = ExposableParam[DateTimeOrNone]
 
 _DOMAIN = re.compile(
