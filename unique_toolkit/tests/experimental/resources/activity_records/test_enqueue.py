@@ -31,7 +31,7 @@ from unique_toolkit.experimental.resources.activity_records.schemas import (
 )
 from unique_toolkit.experimental.resources.feature_flags.schemas import FlagEvaluation
 
-from .conftest import Metrics
+from .conftest import TOKEN_ENV, FakeCredential, Metrics
 
 pytestmark = pytest.mark.ai
 
@@ -1016,3 +1016,179 @@ async def test_missing_flag_settings_fail_start_with_a_clear_error(
         await outbox.start()
 
     assert wiring.relays == []
+
+
+def use_workload_identity(
+    monkeypatch: pytest.MonkeyPatch, wiring: Wiring, credential: FakeCredential
+) -> list[Any]:
+    """Switch to the token login and record what each pool is created from."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    for name, value in TOKEN_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(
+        store_module, "_workload_identity_credential", lambda: credential
+    )
+    logins: list[Any] = []
+
+    async def create_pool(login: Any, **_options: Any) -> Pool:
+        logins.append(login)
+        return Pool(wiring)
+
+    monkeypatch.setattr(store_module, "create_pool", create_pool)
+    return logins
+
+
+async def test_a_workload_identity_start_uses_the_login_and_stop_closes_its_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential = FakeCredential()
+    wiring = patch_runtime(monkeypatch, Store())
+    logins = use_workload_identity(monkeypatch, wiring, credential)
+    outbox = new_outbox(Metrics())
+
+    await outbox.start()
+
+    (login,) = logins
+    assert isinstance(login, store_module.WorkloadIdentityLogin)
+    assert login.credential is credential
+    assert credential.closed == 0
+    await outbox.stop()
+    assert credential.closed == 1
+    await outbox.stop()
+    assert credential.closed == 1
+
+
+async def test_a_failed_pool_closes_the_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential = FakeCredential()
+    wiring = patch_runtime(monkeypatch, Store())
+    use_workload_identity(monkeypatch, wiring, credential)
+
+    async def failing_pool(_login: Any, **_options: Any) -> Pool:
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr(store_module, "create_pool", failing_pool)
+
+    with pytest.raises(ConnectionError):
+        await new_outbox(Metrics()).start()
+
+    assert credential.closed == 1
+    assert not enqueue_module.is_running()
+
+
+async def test_a_failed_relay_start_closes_the_pool_and_the_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential = FakeCredential()
+    wiring = patch_runtime(monkeypatch, Store(), relay_error=RuntimeError("relay"))
+    use_workload_identity(monkeypatch, wiring, credential)
+
+    with pytest.raises(RuntimeError):
+        await new_outbox(Metrics()).start()
+
+    assert wiring.pools_closed == 1
+    assert credential.closed == 1
+
+
+async def test_missing_flag_settings_after_the_login_close_the_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unique_toolkit.experimental.resources.feature_flags.client import (
+        FeatureFlagClient,
+    )
+
+    monkeypatch.delenv("CONFIGURATION_BACKEND_URL", raising=False)
+    monkeypatch.delenv("FEATURE_FLAG_SERVICE_ID", raising=False)
+    monkeypatch.setattr(FeatureFlagClient, "_instance", None)
+    credential = FakeCredential()
+    wiring = patch_runtime(monkeypatch, Store())
+    logins = use_workload_identity(monkeypatch, wiring, credential)
+    outbox = ActivityRecordsOutbox(transport=AsyncMock(), metrics=Metrics().metrics)
+    _started.append(outbox)
+
+    with pytest.raises(ValueError, match="CONFIGURATION_BACKEND_URL"):
+        await outbox.start()
+
+    assert logins == []
+    assert credential.closed == 1
+    assert not enqueue_module.is_running()
+
+
+async def test_stop_while_starting_closes_the_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential = FakeCredential()
+    pool_gate = asyncio.Event()
+    wiring = patch_runtime(monkeypatch, Store())
+    use_workload_identity(monkeypatch, wiring, credential)
+
+    async def gated_pool(_login: Any, **_options: Any) -> Pool:
+        await pool_gate.wait()
+        return Pool(wiring)
+
+    monkeypatch.setattr(store_module, "create_pool", gated_pool)
+    outbox = new_outbox(Metrics())
+    starting = asyncio.create_task(outbox.start())
+    await asyncio.sleep(0)
+
+    await outbox.stop()
+    pool_gate.set()
+    await starting
+
+    assert not enqueue_module.is_running()
+    assert wiring.pools_closed == 1
+    assert credential.closed == 1
+
+
+async def test_a_missing_workload_identity_variable_fails_start_before_any_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential = FakeCredential()
+    wiring = patch_runtime(monkeypatch, Store())
+    logins = use_workload_identity(monkeypatch, wiring, credential)
+    monkeypatch.delenv("POSTGRESQL_USERNAME")
+
+    with pytest.raises(store_module.DatabaseConfigError, match="POSTGRESQL_USERNAME"):
+        await new_outbox(Metrics()).start()
+
+    assert logins == [] and wiring.relays == []
+    assert not enqueue_module.is_running()
+
+
+async def test_missing_webhook_variables_fail_start_before_any_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("azure.identity.aio")
+    wiring = patch_runtime(monkeypatch, Store())
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    for name, value in TOKEN_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("AZURE_TENANT_ID", "TOPSECRET-TENANT")
+    monkeypatch.delenv("AZURE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("AZURE_FEDERATED_TOKEN_FILE", raising=False)
+
+    with pytest.raises(store_module.DatabaseConfigError) as error:
+        await new_outbox(Metrics()).start()
+
+    assert "AZURE_FEDERATED_TOKEN_FILE" in str(error.value)
+    assert "TOPSECRET" not in str(error.value)
+    assert wiring.relays == []
+    assert not enqueue_module.is_running()
+
+
+async def test_an_unknown_auth_mode_fails_start_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wiring = patch_runtime(monkeypatch, Store())
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:TOPSECRET@h/db")
+    monkeypatch.setenv("DATABASE_AUTH_MODE", "")
+
+    with pytest.raises(store_module.DatabaseConfigError) as error:
+        await new_outbox(Metrics()).start()
+
+    assert str(error.value) == (
+        "DATABASE_AUTH_MODE must be password or workload_identity"
+    )
+    assert wiring.relays == []
+    assert not enqueue_module.is_running()

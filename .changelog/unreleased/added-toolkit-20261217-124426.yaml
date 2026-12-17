@@ -1,0 +1,19 @@
+component: Toolkit
+kind: Added
+body: >-
+  The Activity Records outbox, its migration and the new
+  `python -m unique_toolkit.experimental.resources.activity_records.run_sql <file>`
+  can log in to PostgreSQL with a Microsoft Entra workload identity token. With
+  `DATABASE_AUTH_MODE=workload_identity` they read `POSTGRESQL_HOST`,
+  `POSTGRESQL_PORT`, `POSTGRESQL_DATABASE` and `POSTGRESQL_USERNAME` as the base
+  chart sets them, verify the server certificate and host name, and fetch a
+  token from `WorkloadIdentityCredential` for every new connection, with no
+  fallback to other credentials. Unset or `password` uses `DATABASE_URL` as
+  before; any other value fails at startup.
+  `run_sql` runs a SQL file, such as the owner-role hook's, in images without
+  psql, prints server notices and exits non-zero on any error. The
+  `activity-records` extra now installs azure-identity.
+time: 2026-12-17T12:44:26.837757+01:00
+custom:
+    Audience: operator
+    Ticket: UN-31400

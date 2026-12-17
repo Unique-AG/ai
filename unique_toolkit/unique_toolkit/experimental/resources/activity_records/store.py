@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+import os
+import ssl as ssl_module
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Final
+from typing import Final, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from unique_toolkit.experimental.resources.activity_records.config import (
@@ -93,10 +95,159 @@ def normalize_database_url(database_url: str) -> tuple[str, int | None]:
     return dsn, timeout if timeout is not None and timeout > 0 else None
 
 
+WORKLOAD_IDENTITY_AUTH_MODE: Final = "workload_identity"
+DATABASE_TOKEN_SCOPE: Final = "https://ossrdbms-aad.database.windows.net/.default"
+_DEFAULT_PORT: Final = "5432"
+PASSWORD_AUTH_MODE: Final = "password"
+
+
+class DatabaseConfigError(ValueError):
+    """The login environment is incomplete; the message names variables, never their values."""
+
+
+class AccessTokenLike(Protocol):
+    @property
+    def token(self) -> str: ...
+
+
+class TokenCredentialLike(Protocol):
+    """The part of ``azure.identity.aio.WorkloadIdentityCredential`` the login uses."""
+
+    async def get_token(self, *scopes: str) -> AccessTokenLike: ...
+
+    async def close(self) -> None: ...
+
+
+def _workload_identity_credential() -> TokenCredentialLike:
+    try:
+        from azure.identity.aio import (  # pyright: ignore[reportMissingImports]
+            WorkloadIdentityCredential,
+        )
+    except ImportError as error:  # pragma: no cover
+        raise ImportError(
+            f"Workload identity login needs azure-identity. {ACTIVITY_RECORDS_INSTALL_HINT}"
+        ) from error
+    # Reads AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_FEDERATED_TOKEN_FILE from the webhook;
+    # no fallback to other credentials such as the node's managed identity.
+    try:
+        return WorkloadIdentityCredential()
+    except ValueError:
+        # Dropped from the chain: it could carry values of those variables.
+        raise DatabaseConfigError(
+            "workload_identity needs AZURE_CLIENT_ID, AZURE_TENANT_ID and "
+            "AZURE_FEDERATED_TOKEN_FILE from the workload identity webhook; check the "
+            "service account annotation, the pod label and workloadIdentity.azure.enabled"
+        ) from None
+
+
+def _verified_ssl_context() -> ssl_module.SSLContext:
+    # asyncpg's verify modes need ~/.postgresql/root.crt; the system CA store verifies the same.
+    return ssl_module.create_default_context()
+
+
+@dataclass(frozen=True, slots=True)
+class WorkloadIdentityLogin:
+    """Log in as ``user`` with a Microsoft Entra token as the password.
+
+    ``ssl`` verifies the server certificate and host name against the system CA store, built
+    once. Tests that talk to a local server without TLS pass another value."""
+
+    host: str
+    port: int
+    database: str
+    user: str
+    credential: TokenCredentialLike
+    ssl: ssl_module.SSLContext | str = field(default_factory=_verified_ssl_context)
+
+    async def password(self) -> str:
+        # asyncpg calls this for every new connection; the credential caches and renews the token.
+        access_token = await self.credential.get_token(DATABASE_TOKEN_SCOPE)
+        return access_token.token
+
+    def ssl_argument(self) -> ssl_module.SSLContext | str:
+        return self.ssl
+
+    async def close(self) -> None:
+        await self.credential.close()
+
+
+def _uses_workload_identity(env: Mapping[str, str]) -> bool:
+    """Unset means password; any value other than the two modes is an error, as in Node."""
+    mode = env.get("DATABASE_AUTH_MODE", PASSWORD_AUTH_MODE)
+    if mode not in (PASSWORD_AUTH_MODE, WORKLOAD_IDENTITY_AUTH_MODE):
+        raise DatabaseConfigError(
+            "DATABASE_AUTH_MODE must be password or workload_identity"
+        )
+    return mode == WORKLOAD_IDENTITY_AUTH_MODE
+
+
+def database_configured(env: Mapping[str, str] | None = None) -> bool:
+    """Whether the environment names a database login, in either mode, without checking it."""
+    env = os.environ if env is None else env
+    if _uses_workload_identity(env):
+        return all(
+            env.get(name)
+            for name in (
+                "POSTGRESQL_HOST",
+                "POSTGRESQL_DATABASE",
+                "POSTGRESQL_USERNAME",
+            )
+        )
+    return bool(env.get("DATABASE_URL"))
+
+
+def resolve_database_login(
+    env: Mapping[str, str] | None = None,
+    *,
+    credential_factory: Callable[[], TokenCredentialLike] | None = None,
+) -> str | WorkloadIdentityLogin | None:
+    """``DATABASE_URL`` (None when unset), or with ``DATABASE_AUTH_MODE=workload_identity`` a
+    login from ``POSTGRESQL_*`` that fetches a token for every new connection."""
+    env = os.environ if env is None else env
+    if not _uses_workload_identity(env):
+        return env.get("DATABASE_URL") or None
+    host = env.get("POSTGRESQL_HOST")
+    database = env.get("POSTGRESQL_DATABASE")
+    username = env.get("POSTGRESQL_USERNAME")
+    if not host or not database or not username:
+        raise DatabaseConfigError(
+            "workload_identity needs POSTGRESQL_HOST, POSTGRESQL_DATABASE and POSTGRESQL_USERNAME"
+        )
+    try:
+        port = int(env.get("POSTGRESQL_PORT") or _DEFAULT_PORT)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise DatabaseConfigError("POSTGRESQL_PORT must be a port number")
+    return WorkloadIdentityLogin(
+        host=host,
+        port=port,
+        database=database,
+        user=username,
+        credential=(credential_factory or _workload_identity_credential)(),
+    )
+
+
+async def close_database_login(login: str | WorkloadIdentityLogin | None) -> None:
+    """Close the token credential of a workload identity login; a URL needs nothing."""
+    if isinstance(login, WorkloadIdentityLogin):
+        await login.close()
+
+
 async def connect_database(
-    database_url: str, *, command_timeout: float | None = None
+    login: str | WorkloadIdentityLogin, *, command_timeout: float | None = None
 ) -> asyncpg.Connection:
-    dsn, timeout = normalize_database_url(database_url)
+    if isinstance(login, WorkloadIdentityLogin):
+        return await asyncpg.connect(
+            host=login.host,
+            port=login.port,
+            user=login.user,
+            database=login.database,
+            password=login.password,
+            ssl=login.ssl_argument(),
+            command_timeout=command_timeout,
+        )
+    dsn, timeout = normalize_database_url(login)
     if timeout is None:
         return await asyncpg.connect(dsn, command_timeout=command_timeout)
     return await asyncpg.connect(dsn, timeout=timeout, command_timeout=command_timeout)
@@ -108,9 +259,22 @@ POOL_CONNECT_TIMEOUT_SECONDS: Final = 10.0
 
 
 async def create_pool(
-    database_url: str, *, min_size: int, max_size: int
+    login: str | WorkloadIdentityLogin, *, min_size: int, max_size: int
 ) -> asyncpg.Pool:
-    dsn, dsn_timeout = normalize_database_url(database_url)
+    if isinstance(login, WorkloadIdentityLogin):
+        return await asyncpg.create_pool(
+            host=login.host,
+            port=login.port,
+            user=login.user,
+            database=login.database,
+            password=login.password,
+            ssl=login.ssl_argument(),
+            min_size=min_size,
+            max_size=max_size,
+            command_timeout=POOL_COMMAND_TIMEOUT_SECONDS,
+            timeout=POOL_CONNECT_TIMEOUT_SECONDS,
+        )
+    dsn, dsn_timeout = normalize_database_url(login)
     return await asyncpg.create_pool(
         dsn,
         min_size=min_size,
