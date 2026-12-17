@@ -92,9 +92,8 @@ def _aws_session() -> Session:
 
 
 def _route_through_egress_proxy(session: Session) -> None:
-    # botocore has its own HTTP client, so without this the STS exchange skips
-    # the egress proxy. STS runs as the service, so it uses the settings-level
-    # proxy identity, never a per-user one.
+    # botocore has its own HTTP client; route STS through the egress proxy
+    # with the service's proxy identity, never a per-user one.
     credentials = SettingsProxyCredentials(http_client_settings).resolve(
         _SERVICE_CONTEXT
     )
