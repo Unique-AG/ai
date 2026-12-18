@@ -1,18 +1,36 @@
-DEFAULT_TOOL_DESCRIPTION_FOR_SYSTEM_PROMPT = (
-    "You can use the InternalSearch tool to access internal company documentations, including information on policies, procedures, benefits, groups, financial details, and specific individuals. "
-    "If this tool can help answer your question, feel free to use it to search the internal knowledge base for more information. "
-    "If possible always try to get information from the internal knowledge base with the InternalSearch tool before using other tools.\n"
-    "Use cases for the Internal Knowledge Search are:\n"
-    "- User asks to work with a document: Most likely the document is uploaded to the chat and mentioned in a message and can be loaded with this tool\n"
-    "- Policy and Procedure Verification: Use the internal search tool to find the most current company policies, procedures, or guidelines to ensure compliance and accuracy in responses.\n"
-    "- Project-Specific Information: When answering questions related to ongoing projects or initiatives, use the internal search to access project documents, reports, or meeting notes for precise details.\n"
-    "- Employee Directory and Contact Information: Utilize the internal search to locate contact details or organizational charts to facilitate communication and collaboration within the company.\n"
-    "- Confidential and Proprietary Information: When dealing with sensitive topics that require proprietary knowledge or confidential data, use the internal search to ensure the information is sourced from secure and authorized company documents.\n\n"
-    "**Instruction Query Splitting**\n"
-    'You should split the user question into multiple search strings when the user\'s question needs to be decomposed / rewritten to find different facts. Perform for each search string an individual tool call. Avoid short queries that are extremely broad and will return unrelated results. Strip the search string of any extraneous details, e.g. instructions or unnecessary context. However, you must fill in relevant context from the rest of the conversation to make the question complete. E.g. "What was their age?" => "What was Kevin\'s age?" because the preceding conversation makes it clear that the user is talking about Kevin.\n\n'
-    "Here are some examples of how to use the InternalSearch tool:\n"
-    'User: What was the GDP of France and Italy in the 1970s? => search strings: ["france gdp 1970", "italy gdp 1970"] # Splitting of the query into 2 queries and perform 2 tool calls\n'
-    'User: What does the report say about the GPT4 performance on MMLU? => search strings: ["GPT4 performance on MMLU?"] # Simplify the query'
+def _tool_description_for_system_prompt(*, call_rule: str, split_example: str) -> str:
+    return (
+        "You can use the InternalSearch tool to access internal company documentations, including information on policies, procedures, benefits, groups, financial details, and specific individuals. "
+        "If this tool can help answer your question, feel free to use it to search the internal knowledge base for more information. "
+        "If possible always try to get information from the internal knowledge base with the InternalSearch tool before using other tools.\n"
+        "Use cases for the Internal Knowledge Search are:\n"
+        "- User asks to work with a document: Most likely the document is uploaded to the chat and mentioned in a message and can be loaded with this tool\n"
+        "- Policy and Procedure Verification: Use the internal search tool to find the most current company policies, procedures, or guidelines to ensure compliance and accuracy in responses.\n"
+        "- Project-Specific Information: When answering questions related to ongoing projects or initiatives, use the internal search to access project documents, reports, or meeting notes for precise details.\n"
+        "- Employee Directory and Contact Information: Utilize the internal search to locate contact details or organizational charts to facilitate communication and collaboration within the company.\n"
+        "- Confidential and Proprietary Information: When dealing with sensitive topics that require proprietary knowledge or confidential data, use the internal search to ensure the information is sourced from secure and authorized company documents.\n\n"
+        "**Instruction Query Splitting**\n"
+        "You should split the user question into multiple search strings when the user's question needs to be decomposed / rewritten to find different facts. "
+        + call_rule
+        + ' Avoid short queries that are extremely broad and will return unrelated results. Strip the search string of any extraneous details, e.g. instructions or unnecessary context. However, you must fill in relevant context from the rest of the conversation to make the question complete. E.g. "What was their age?" => "What was Kevin\'s age?" because the preceding conversation makes it clear that the user is talking about Kevin.\n\n'
+        "Here are some examples of how to use the InternalSearch tool:\n"
+        'User: What was the GDP of France and Italy in the 1970s? => search strings: ["france gdp 1970", "italy gdp 1970"] # '
+        + split_example
+        + "\n"
+        'User: What does the report say about the GPT4 performance on MMLU? => search strings: ["GPT4 performance on MMLU?"] # Simplify the query'
+    )
+
+
+DEFAULT_TOOL_DESCRIPTION_FOR_SYSTEM_PROMPT = _tool_description_for_system_prompt(
+    call_rule="Prefer one tool call with all search strings over several tool calls in parallel: the results then share one token budget.",
+    split_example="Splitting of the query into 2 search strings in one tool call",
+)
+
+SINGLE_SEARCH_STRING_TOOL_DESCRIPTION_FOR_SYSTEM_PROMPT = (
+    _tool_description_for_system_prompt(
+        call_rule="Perform for each search string an individual tool call.",
+        split_example="Splitting of the query into 2 queries and perform 2 tool calls",
+    )
 )
 
 DEFAULT_TOOL_FORMAT_INFORMATION_FOR_SYSTEM_PROMPT = (

@@ -38,6 +38,10 @@ from unique_toolkit.language_model.schemas import (
 
 from unique_internal_search.config import InternalSearchConfig
 from unique_internal_search.invocation_stats import collector
+from unique_internal_search.prompts import (
+    DEFAULT_TOOL_DESCRIPTION_FOR_SYSTEM_PROMPT,
+    SINGLE_SEARCH_STRING_TOOL_DESCRIPTION_FOR_SYSTEM_PROMPT,
+)
 from unique_internal_search.services.message_log import (
     InternalSearchMessageLogger,
     InternalSearchMessageLoggerNoop,
@@ -456,7 +460,11 @@ class InternalSearchTool(Tool[InternalSearchConfig], InternalSearchService):
         )
 
     def tool_description_for_system_prompt(self) -> str:
-        return self.config.tool_description_for_system_prompt
+        description = self.config.tool_description_for_system_prompt
+        uses_default = description == DEFAULT_TOOL_DESCRIPTION_FOR_SYSTEM_PROMPT
+        if uses_default and not self.config.enable_multiple_search_strings_execution:
+            return SINGLE_SEARCH_STRING_TOOL_DESCRIPTION_FOR_SYSTEM_PROMPT
+        return description
 
     def tool_format_information_for_system_prompt(self) -> str:
         return self.config.tool_format_information_for_system_prompt
