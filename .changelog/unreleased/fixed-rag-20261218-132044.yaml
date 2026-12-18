@@ -1,0 +1,14 @@
+component: RAG
+kind: Fixed
+body: >-
+  InternalSearch's default system prompt now recommends one tool call with all
+  search strings, so the results of one step share a single source budget.
+  Before, the prompt asked for one call per search string, and each parallel
+  call returned a full budget of sources. A space that turns
+  `enable_multiple_search_strings_execution` off keeps the previous wording,
+  and a space that stores its own `toolDescriptionForSystemPrompt` is
+  unchanged.
+time: 2026-12-18T13:20:44.000000+01:00
+custom:
+    Audience: admin
+    Ticket: UN-32146
