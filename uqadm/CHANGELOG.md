@@ -1,5 +1,18 @@
 # Changelog
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/uqadm-v2026.50.0...uqadm-v2026.52.0) (2026-12-17)
+
+
+### Features
+
+* **sdk:** manage space scope rules from the SDK and uqadm [UN-31374] ([#2955](https://github.com/Unique-AG/ai/issues/2955)) ([bf63bef](https://github.com/Unique-AG/ai/commit/bf63bef7838b9d1927031573989492562e0ed937))
+* **uqadm:** grant kb folder access to users ([#2977](https://github.com/Unique-AG/ai/issues/2977)) ([88a897f](https://github.com/Unique-AG/ai/commit/88a897f0b6c22c11271212f245f09d1ee764204e))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/uqadm-v2026.48.0...uqadm-v2026.50.0) (2026-12-04)
 
 

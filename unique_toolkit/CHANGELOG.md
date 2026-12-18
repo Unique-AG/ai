@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.50.0...unique-toolkit-v2026.52.0) (2026-12-17)
+
+
+### Features
+
+* **sdk:** create harness subagent chats and write their prompt [UN-31414] ([#2947](https://github.com/Unique-AG/ai/issues/2947)) ([eab1494](https://github.com/Unique-AG/ai/commit/eab14945eec94505ccc09ca99d08d147420e051a))
+* **toolkit:** add deepseek-v4-1-flash-1017 model info ([#2948](https://github.com/Unique-AG/ai/issues/2948)) ([48fa019](https://github.com/Unique-AG/ai/commit/48fa0191074db8f3e824a136d3beba18a801967e))
+* **toolkit:** add gpt-6.3-astra model info [UN-31738] ([#2960](https://github.com/Unique-AG/ai/issues/2960)) ([f078b7d](https://github.com/Unique-AG/ai/commit/f078b7d95af3b547e0048559caa52388e22ec54b))
+* **toolkit:** add native Claude model ids to model infos [UN-31661] ([#2963](https://github.com/Unique-AG/ai/issues/2963)) ([e9def7f](https://github.com/Unique-AG/ai/commit/e9def7fc4efea60430e6ae654f39434db8f60792))
+* **toolkit:** add project memory fields to debug_info analytics [UN-31063] ([#2958](https://github.com/Unique-AG/ai/issues/2958)) ([b6d7de6](https://github.com/Unique-AG/ai/commit/b6d7de63786c1c8bfbd55cfcb70750081b46924c))
+* **toolkit:** deliver activity records over GraphQL [UN-31185] ([#2939](https://github.com/Unique-AG/ai/issues/2939)) ([00623b0](https://github.com/Unique-AG/ai/commit/00623b0b11e5ba37d3790ca5e9736c1b2b87ba50))
+* **toolkit:** wait for row reruns in wait_for_run [UN-30867] ([#2902](https://github.com/Unique-AG/ai/issues/2902)) ([3c7a423](https://github.com/Unique-AG/ai/commit/3c7a4239e3d9df6de475200f962c34762fae00d3))
+
+
+### Bug Fixes
+
+* **unique_toolkit:** keep literal numeric strings as strings in with_variables [UN-29701] ([#2938](https://github.com/Unique-AG/ai/issues/2938)) ([2338076](https://github.com/Unique-AG/ai/commit/233807685135062eec08c41f76a6fca68227359c))
+* **unique_toolkit:** match backend on numeric contains values [UN-30108] ([#2891](https://github.com/Unique-AG/ai/issues/2891)) ([7a493ee](https://github.com/Unique-AG/ai/commit/7a493ee432995387dc30d42f11d364bec9135d5a))
+
+
+### Miscellaneous
+
+* arm release 2026.52.0 ([6b0fb7b](https://github.com/Unique-AG/ai/commit/6b0fb7b70277ce7d3317cc56c5f6ecb72fc42f95))
+
 ## [2026.50.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.48.0...unique-toolkit-v2026.50.0) (2026-12-04)
 
 
