@@ -21,6 +21,7 @@ class AnalyticsOrder(APIResource["AnalyticsOrder"]):
 
     AnalyticsTypeLiteral = Literal[
         "ACTIVE_USER",
+        "API_REQUESTS",
         "CHAT_INTERACTION",
         "CHAT_INTERACTION_DETAILED",
         "INGESTION_STAT",

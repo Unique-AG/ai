@@ -15,7 +15,7 @@ Create and manage analytics orders with:
 
 Report `type` must be one of the strings in [`AnalyticsOrder.ANALYTICS_TYPE_VALUES`](#analytics-type-literal). The static type of `type` is [`AnalyticsOrder.AnalyticsTypeLiteral`](#analytics-type-literal) (a `Literal[...]` of the same set), matching the product **AnalyticsType** values:
 
-`ACTIVE_USER`, `CHAT_INTERACTION`, `CHAT_INTERACTION_DETAILED`, `INGESTION_STAT`, `MODEL_USAGE`, `NPS`, `PRODUCT_METRICS`, `REFERENCE_STAT`, `USER_CHAT_EXPORT`.
+`ACTIVE_USER`, `API_REQUESTS`, `CHAT_INTERACTION`, `CHAT_INTERACTION_DETAILED`, `INGESTION_STAT`, `MODEL_USAGE`, `NPS`, `PRODUCT_METRICS`, `REFERENCE_STAT`, `USER_CHAT_EXPORT`.
 
 ## Methods
 
