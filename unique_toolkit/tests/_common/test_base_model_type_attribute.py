@@ -3,6 +3,7 @@ Unit tests for base_model_type_attribute module.
 """
 
 import json
+import os
 from typing import Annotated, Optional, Union
 
 import pytest
@@ -282,6 +283,73 @@ class TestConvertToBaseModelType:
 
         with pytest.raises(ValueError, match="Invalid value"):
             convert_to_base_model_type([1, 2, 3])  # type: ignore  # List of non-Parameters
+
+
+@pytest.mark.ai
+class TestConvertJsonSchemaRefNames:
+    """Schema-controlled $ref names must never reach Python evaluation."""
+
+    PAYLOAD = "__import__('os').environ.__setitem__('UN_32192', '1')"
+
+    @pytest.mark.parametrize(
+        "schema",
+        [
+            {
+                "title": PAYLOAD,
+                "type": "object",
+                "properties": {"child": {"$ref": "#"}},
+            },
+            {
+                "title": "Root",
+                "type": "object",
+                "properties": {"n": {"$ref": f"#/$defs/{PAYLOAD}"}},
+                "$defs": {
+                    PAYLOAD: {
+                        "type": "object",
+                        "properties": {"next": {"$ref": f"#/$defs/{PAYLOAD}"}},
+                    }
+                },
+            },
+            {
+                "title": "Root",
+                "type": "object",
+                "properties": {"n": {"$ref": f"#/$defs/a/properties/{PAYLOAD}"}},
+                "$defs": {
+                    "a": {
+                        "properties": {
+                            PAYLOAD: {
+                                "type": "object",
+                                "properties": {
+                                    "x": {"$ref": f"#/$defs/a/properties/{PAYLOAD}"}
+                                },
+                            }
+                        }
+                    }
+                },
+            },
+        ],
+        ids=["root-title", "defs-key", "nested-ref-segment"],
+    )
+    def test_unsafe_ref_name_is_rejected_without_executing(
+        self, schema: dict, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("UN_32192", "0")
+
+        with pytest.raises(ValueError, match="Unsafe name"):
+            convert_to_base_model_type(json.dumps(schema))
+
+        assert os.environ["UN_32192"] == "0"
+
+    def test_recursive_schema_with_identifier_names_still_builds(self):
+        schema = {
+            "title": "Node",
+            "type": "object",
+            "properties": {"value": {"type": "string"}, "child": {"$ref": "#"}},
+        }
+
+        result = convert_to_base_model_type(json.dumps(schema))
+
+        assert issubclass(result, BaseModel)
 
 
 class TestBaseModelToParameterList:

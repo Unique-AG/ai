@@ -1,0 +1,11 @@
+component: Toolkit
+kind: Security
+body: >-
+  JSON-schema strings passed to `BaseModelType` are rejected when a `$ref`
+  points at a name that is not a plain identifier. Before, a recursive schema
+  could use its `title` or a `$defs` key to run Python code while the model
+  was built. Recursive schemas with identifier names are unchanged.
+time: 2026-12-21T08:56:28+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32192
