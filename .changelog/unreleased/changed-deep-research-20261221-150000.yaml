@@ -1,0 +1,9 @@
+component: Deep Research
+kind: Changed
+body: >-
+  The help text of the research iterations setting now says "subagents", like
+  the setting above it.
+time: 2026-12-21T15:00:00.000000+01:00
+custom:
+    Audience: admin
+    Ticket: UN-31891

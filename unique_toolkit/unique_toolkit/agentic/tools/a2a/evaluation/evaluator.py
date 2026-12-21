@@ -81,7 +81,7 @@ def _find_single_assessment(
 
 
 class SubAgentEvaluationService(Evaluation):
-    DISPLAY_NAME = "Sub Agents"
+    DISPLAY_NAME = "Subspaces"
 
     def __init__(
         self,
