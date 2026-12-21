@@ -124,7 +124,7 @@ class UniqueEngineAdvancedConfig(BaseModel):
     )
     max_research_iterations_sub_researcher: int = Field(
         default=10,
-        description="Maximum number of research iterations for the research sub-agents",
+        description="Maximum number of research iterations for the research subagents",
         ge=1,
     )
 

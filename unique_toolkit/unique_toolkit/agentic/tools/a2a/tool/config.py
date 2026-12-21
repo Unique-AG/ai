@@ -32,7 +32,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _SYSTEM_REMINDER_FIELD_DESCRIPTION = """
 The reminder to add to the tool response. The reminder can be a Jinja template and can contain the following placeholders:
-- {{ display_name }}: The display name of the sub agent.
+- {{ display_name }}: The display name of the subspace.
 - {{ tool_name }}: The tool name. 
 """.strip()
 
@@ -40,7 +40,7 @@ The reminder to add to the tool response. The reminder can be a Jinja template a
 class NoReferenceSystemReminderConfig(
     SystemReminderConfig[Literal[SubAgentSystemReminderType.NO_REFERENCE]]
 ):
-    """A system reminder that is only added if the sub agent response does not contain any references."""
+    """A system reminder that is only added if the subspace response does not contain any references."""
 
     type: Literal[SubAgentSystemReminderType.NO_REFERENCE] = (
         SubAgentSystemReminderType.NO_REFERENCE
@@ -74,7 +74,7 @@ class FixedSystemReminderConfig(
 
 _REGEXP_DETECTED_REMINDER_FIELD_DESCRIPTION = """
 The reminder to add to the tool response. The reminder can be a Jinja template and can contain the following placeholders:
-- {{ display_name }}: The display name of the sub agent.
+- {{ display_name }}: The display name of the subspace.
 - {{ tool_name }}: The tool name. 
 - {{ text_matches }}: Will be replaced with the portions of the text that triggered the reminder.
 """.strip()
@@ -83,7 +83,7 @@ The reminder to add to the tool response. The reminder can be a Jinja template a
 class RegExpDetectedSystemReminderConfig(
     SystemReminderConfig[Literal[SubAgentSystemReminderType.REGEXP]]
 ):
-    """A system reminder that is only added if the sub agent response matches a regular expression."""
+    """A system reminder that is only added if the subspace response matches a regular expression."""
 
     type: Literal[SubAgentSystemReminderType.REGEXP] = SubAgentSystemReminderType.REGEXP
 
@@ -112,11 +112,11 @@ class SubAgentPassthroughConfig(BaseModel):
 
     enabled: bool = Field(
         default=False,
-        description="If set, this sub agent's response will be directly displayed to the user once the agent is called, ending the orchestrator loop.",
+        description="If set, this subspace's response will be directly displayed to the user once the subspace is called, ending the orchestrator loop.",
     )
     include_assessments: bool = Field(
         default=True,
-        description="If set, this sub agent's assessments will be added to the main agent response.",
+        description="If set, this subspace's assessments will be added to the main agent response.",
     )
 
 
@@ -125,23 +125,24 @@ class SubAgentToolConfig(BaseToolConfig):
 
     assistant_id: Annotated[str, RJSFMetaTag.SpecialWidget.hidden()] = Field(
         default="",
-        description="The unique identifier of the assistant to use for the sub-agent.",
+        description="The unique identifier of the assistant to use for the subspace.",
     )
     chat_id: Annotated[str | None, RJSFMetaTag.SpecialWidget.hidden()] = Field(
         default=None,
-        description="The chat ID to use for the sub-agent conversation. If None, a new chat will be created.",
+        description="The chat ID to use for the subspace conversation. If None, a new chat will be created.",
     )
     reuse_chat: bool = Field(
         default=True,
-        description="Whether to reuse the existing chat or create a new one for each sub-agent call.",
+        description="Whether to reuse the existing chat or create a new one for each subspace call.",
     )
     use_sub_agent_references: bool = Field(
         default=True,
-        description="Whether this sub agent's references should be used in the main agent's response.",
+        title="Use Subspace References",
+        description="Whether this subspace's references should be used in the main agent's response.",
     )
     forced_tools: list[str] = Field(
         default=[],
-        description="The list of tool names that will be forced to be called for this sub-agent.",
+        description="The list of tool names that will be forced to be called for this subspace.",
     )
 
     @field_validator("forced_tools", mode="before")
@@ -181,23 +182,23 @@ class SubAgentToolConfig(BaseToolConfig):
         str, RJSFMetaTag.StringWidget.textarea(rows=1)
     ] = Field(
         default=DEFAULT_PARAM_DESCRIPTION_SUB_AGENT_USER_MESSAGE,
-        title="Parameter Description Sub Agent Message",
-        description="Description of the message parameter extracted by the orchestrator and sent as the input message to the sub-agent.",
+        title="Parameter Description Subspace Message",
+        description="Description of the message parameter extracted by the orchestrator and sent as the input message to the subspace.",
     )
 
     poll_interval: Annotated[float, RJSFMetaTag.NumberWidget.updown()] = Field(
         default=1.0,
-        description="Time interval in seconds between polling attempts when waiting for sub-agent response.",
+        description="Time interval in seconds between polling attempts when waiting for the subspace response.",
         gt=0,
     )
     max_wait: Annotated[float, RJSFMetaTag.NumberWidget.updown()] = Field(
         default=120.0,
-        description="Maximum time in seconds to wait for the sub-agent response before timing out.",
+        description="Maximum time in seconds to wait for the subspace response before timing out.",
         gt=0,
     )
     stop_condition: Literal["stoppedStreamingAt", "completedAt"] = Field(
         default="completedAt",
-        description="The condition that will be used to stop the polling for the sub-agent response.",
+        description="The condition that will be used to stop the polling for the subspace response.",
     )
 
     tool_input_json_schema: Annotated[
@@ -214,11 +215,11 @@ class SubAgentToolConfig(BaseToolConfig):
 
     returns_content_chunks: bool = Field(
         default=False,
-        description="If set, the sub-agent response will be interpreted as a list of content chunks.",
+        description="If set, the subspace response will be interpreted as a list of content chunks.",
     )
     passthrough_config: SubAgentPassthroughConfig = Field(
         default_factory=SubAgentPassthroughConfig,
-        description="Configuration for streaming the sub-agent response directly back to the user.",
+        description="Configuration for streaming the subspace response directly back to the user.",
         title="Direct Streaming Configuration (Experimental)",
     )
 

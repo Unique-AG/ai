@@ -1,0 +1,13 @@
+component: Toolkit
+kind: Changed
+body: >-
+  The space settings now say "subspace" for a space used as a tool by another
+  space: "Use Subspace References", "Parameter Description Subspace Message",
+  the Unique AI experimental section "Subspaces Config", and the help texts of
+  the subspace, response display and direct streaming settings. Deep Research
+  help texts say "subagents". Only titles and help texts change; stored
+  settings, setting keys and the default prompts are unchanged.
+time: 2026-12-21T15:00:00.000000+01:00
+custom:
+    Audience: admin
+    Ticket: UN-31891
