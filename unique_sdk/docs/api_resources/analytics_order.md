@@ -17,6 +17,8 @@ Report `type` must be one of the strings in [`AnalyticsOrder.ANALYTICS_TYPE_VALU
 
 `ACTIVE_USER`, `API_REQUESTS`, `CHAT_INTERACTION`, `CHAT_INTERACTION_DETAILED`, `INGESTION_STAT`, `MODEL_USAGE`, `NPS`, `PRODUCT_METRICS`, `REFERENCE_STAT`, `USER_CHAT_EXPORT`.
 
+`API_REQUESTS` needs a backend that supports it (Unique-AG/monorepo#37034). Older backends return HTTP 400 and list the valid types.
+
 ## Methods
 
 ??? example "`unique_sdk.AnalyticsOrder.create` - Create an analytics order"
