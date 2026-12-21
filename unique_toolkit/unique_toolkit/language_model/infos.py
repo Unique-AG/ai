@@ -98,6 +98,7 @@ class LanguageModelName(StrEnum):
     ANTHROPIC_CLAUDE_SONNET_4_6 = "litellm:anthropic-claude-sonnet-4-6"
     ANTHROPIC_CLAUDE_SONNET_5 = "litellm:anthropic-claude-sonnet-5"
     ANTHROPIC_CLAUDE_SONNET_5_5 = "litellm:anthropic-claude-sonnet-5-5"
+    ANTHROPIC_CLAUDE_SONNET_5_6 = "litellm:anthropic-claude-sonnet-5-6"
     ANTHROPIC_CLAUDE_OPUS_4 = "litellm:anthropic-claude-opus-4"
     ANTHROPIC_CLAUDE_OPUS_4_1 = "litellm:anthropic-claude-opus-4-1"
     ANTHROPIC_CLAUDE_OPUS_4_5 = "litellm:anthropic-claude-opus-4-5"
@@ -106,6 +107,7 @@ class LanguageModelName(StrEnum):
     ANTHROPIC_CLAUDE_OPUS_4_8 = "litellm:anthropic-claude-opus-4-8"
     ANTHROPIC_CLAUDE_OPUS_5 = "litellm:anthropic-claude-opus-5"
     ANTHROPIC_CLAUDE_OPUS_5_5 = "litellm:anthropic-claude-opus-5-5"
+    ANTHROPIC_CLAUDE_OPUS_5_6 = "litellm:anthropic-claude-opus-5-6"
     ANTHROPIC_CLAUDE_FABLE_5 = "litellm:anthropic-claude-fable-5"
     # Upstream Anthropic model ids. LiteLLM serves them next to the anthropic-
     # and vertex- aliases because the Claude Agent SDK calls models by these ids.
@@ -114,12 +116,14 @@ class LanguageModelName(StrEnum):
     NATIVE_CLAUDE_SONNET_4_6 = "litellm:claude-sonnet-4-6"
     NATIVE_CLAUDE_SONNET_5 = "litellm:claude-sonnet-5"
     NATIVE_CLAUDE_SONNET_5_5 = "litellm:claude-sonnet-5-5"
+    NATIVE_CLAUDE_SONNET_5_6 = "litellm:claude-sonnet-5-6"
     NATIVE_CLAUDE_OPUS_4_5_20251101 = "litellm:claude-opus-4-5-20251101"
     NATIVE_CLAUDE_OPUS_4_6 = "litellm:claude-opus-4-6"
     NATIVE_CLAUDE_OPUS_4_7 = "litellm:claude-opus-4-7"
     NATIVE_CLAUDE_OPUS_4_8 = "litellm:claude-opus-4-8"
     NATIVE_CLAUDE_OPUS_5 = "litellm:claude-opus-5"
     NATIVE_CLAUDE_OPUS_5_5 = "litellm:claude-opus-5-5"
+    NATIVE_CLAUDE_OPUS_5_6 = "litellm:claude-opus-5-6"
     NATIVE_CLAUDE_FABLE_5 = "litellm:claude-fable-5"
     GEMINI_2_0_FLASH = "litellm:gemini-2-0-flash"
     GEMINI_2_5_FLASH = "litellm:gemini-2-5-flash"
@@ -195,11 +199,13 @@ class LanguageModelName(StrEnum):
     VERTEX_CLAUDE_SONNET_4_6 = "litellm:vertex-claude-sonnet-4-6"
     VERTEX_CLAUDE_SONNET_5 = "litellm:vertex-claude-sonnet-5"
     VERTEX_CLAUDE_SONNET_5_5 = "litellm:vertex-claude-sonnet-5-5"
+    VERTEX_CLAUDE_SONNET_5_6 = "litellm:vertex-claude-sonnet-5-6"
     VERTEX_CLAUDE_OPUS_4_6 = "litellm:vertex-claude-opus-4-6"
     VERTEX_CLAUDE_OPUS_4_7 = "litellm:vertex-claude-opus-4-7"
     VERTEX_CLAUDE_OPUS_4_8 = "litellm:vertex-claude-opus-4-8"
     VERTEX_CLAUDE_OPUS_5 = "litellm:vertex-claude-opus-5"
     VERTEX_CLAUDE_OPUS_5_5 = "litellm:vertex-claude-opus-5-5"
+    VERTEX_CLAUDE_OPUS_5_6 = "litellm:vertex-claude-opus-5-6"
     VERTEX_CLAUDE_FABLE_5 = "litellm:vertex-claude-fable-5"
     VERTEX_GEMINI_3_8_FLASH = "litellm:vertex-gemini-3-8-flash"
     VERTEX_GEMINI_4_ARGON = "litellm:vertex-gemini-4-argon"
@@ -398,8 +404,10 @@ _CLAUDE_CONTEXT_WINDOWS = {
     "claude-opus-4-8": 1_000_000,
     "claude-opus-5": 1_000_000,
     "claude-opus-5-5": 1_000_000,
+    "claude-opus-5-6": 1_000_000,
     "claude-sonnet-5": 1_000_000,
     "claude-sonnet-5-5": 1_000_000,
+    "claude-sonnet-5-6": 1_000_000,
 }
 
 
@@ -2038,6 +2046,42 @@ class LanguageModelInfo(BaseModel):
                     ],
                     supports_forced_tool_choice=False,
                 )
+            case (
+                LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_6
+                | LanguageModelName.VERTEX_CLAUDE_SONNET_5_6
+                | LanguageModelName.NATIVE_CLAUDE_SONNET_5_6
+            ):
+                return cls(
+                    name=model_name,
+                    capabilities=[
+                        ModelCapabilities.FUNCTION_CALLING,
+                        ModelCapabilities.STREAMING,
+                        ModelCapabilities.VISION,
+                        ModelCapabilities.REASONING,
+                    ],
+                    provider=LanguageModelProvider.LITELLM,
+                    family=ModelFamily.ANTHROPIC,
+                    version="claude-sonnet-5-6",
+                    encoder_name=EncoderName.O200K_BASE,  # TODO: Update encoder with litellm
+                    token_limits=LanguageModelTokenLimits(
+                        # TODO: Remove the 1.3 adjustment once a proper Claude tokenizer is implemented. UN-24123
+                        # 1M context / 128K max output. https://platform.claude.com/docs/en/models/sonnet-5-6/overview
+                        token_limit_input=int(1_000_000 / 1.3),
+                        token_limit_output=int(128_000 / 1.3),
+                    ),
+                    info_cutoff_at=date(2026, 10, 1),
+                    published_at=date(2026, 12, 21),
+                    # Effort includes xhigh and max. API default is medium.
+                    default_options={"reasoning_effort": "medium"},
+                    supported_reasoning_efforts=[
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                    ],
+                    supports_forced_tool_choice=False,
+                )
             case LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4:
                 return cls(
                     name=model_name,
@@ -2261,6 +2305,42 @@ class LanguageModelInfo(BaseModel):
                     ),
                     info_cutoff_at=date(2026, 6, 1),
                     published_at=date(2026, 9, 22),
+                    # Effort includes xhigh and max. API default is medium.
+                    default_options={"reasoning_effort": "medium"},
+                    supported_reasoning_efforts=[
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                    ],
+                    supports_forced_tool_choice=False,
+                )
+            case (
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5_6
+                | LanguageModelName.VERTEX_CLAUDE_OPUS_5_6
+                | LanguageModelName.NATIVE_CLAUDE_OPUS_5_6
+            ):
+                return cls(
+                    name=model_name,
+                    capabilities=[
+                        ModelCapabilities.FUNCTION_CALLING,
+                        ModelCapabilities.STREAMING,
+                        ModelCapabilities.VISION,
+                        ModelCapabilities.REASONING,
+                    ],
+                    provider=LanguageModelProvider.LITELLM,
+                    family=ModelFamily.ANTHROPIC,
+                    version="claude-opus-5-6",
+                    encoder_name=EncoderName.O200K_BASE,  # TODO: Update encoder with litellm
+                    token_limits=LanguageModelTokenLimits(
+                        # TODO: Remove the 1.3 adjustment once a proper Claude tokenizer is implemented. UN-24123
+                        # 1M context / 128K max output. https://platform.claude.com/docs/en/models/opus-5-6/overview
+                        token_limit_input=int(1_000_000 / 1.3),
+                        token_limit_output=int(128_000 / 1.3),
+                    ),
+                    info_cutoff_at=date(2026, 10, 1),
+                    published_at=date(2026, 12, 21),
                     # Effort includes xhigh and max. API default is medium.
                     default_options={"reasoning_effort": "medium"},
                     supported_reasoning_efforts=[

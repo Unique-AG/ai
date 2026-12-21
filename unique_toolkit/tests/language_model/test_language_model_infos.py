@@ -49,11 +49,13 @@ class TestLanguageModelInfos:
             LanguageModelName.ANTHROPIC_CLAUDE_SONNET_4_6,
             LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5,
             LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_5,
+            LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_6,
             LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_6,
             LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_7,
             LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_8,
             LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5,
             LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5_5,
+            LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5_6,
             LanguageModelName.ANTHROPIC_CLAUDE_FABLE_5,
             LanguageModelName.GEMINI_2_0_FLASH,
             LanguageModelName.GEMINI_2_5_FLASH,
@@ -157,23 +159,27 @@ class TestLanguageModelInfos:
             LanguageModelName.VERTEX_CLAUDE_SONNET_4_6,
             LanguageModelName.VERTEX_CLAUDE_SONNET_5,
             LanguageModelName.VERTEX_CLAUDE_SONNET_5_5,
+            LanguageModelName.VERTEX_CLAUDE_SONNET_5_6,
             LanguageModelName.VERTEX_CLAUDE_OPUS_4_6,
             LanguageModelName.VERTEX_CLAUDE_OPUS_4_7,
             LanguageModelName.VERTEX_CLAUDE_OPUS_4_8,
             LanguageModelName.VERTEX_CLAUDE_OPUS_5,
             LanguageModelName.VERTEX_CLAUDE_OPUS_5_5,
+            LanguageModelName.VERTEX_CLAUDE_OPUS_5_6,
             LanguageModelName.VERTEX_CLAUDE_FABLE_5,
             LanguageModelName.NATIVE_CLAUDE_HAIKU_4_5_20251001,
             LanguageModelName.NATIVE_CLAUDE_HAIKU_5_5,
             LanguageModelName.NATIVE_CLAUDE_SONNET_4_6,
             LanguageModelName.NATIVE_CLAUDE_SONNET_5,
             LanguageModelName.NATIVE_CLAUDE_SONNET_5_5,
+            LanguageModelName.NATIVE_CLAUDE_SONNET_5_6,
             LanguageModelName.NATIVE_CLAUDE_OPUS_4_5_20251101,
             LanguageModelName.NATIVE_CLAUDE_OPUS_4_6,
             LanguageModelName.NATIVE_CLAUDE_OPUS_4_7,
             LanguageModelName.NATIVE_CLAUDE_OPUS_4_8,
             LanguageModelName.NATIVE_CLAUDE_OPUS_5,
             LanguageModelName.NATIVE_CLAUDE_OPUS_5_5,
+            LanguageModelName.NATIVE_CLAUDE_OPUS_5_6,
             LanguageModelName.NATIVE_CLAUDE_FABLE_5,
             LanguageModelName.VERTEX_GEMINI_3_8_FLASH,
             LanguageModelName.VERTEX_GEMINI_4_ARGON,
@@ -569,6 +575,41 @@ class TestLanguageModelInfos:
         assert model.supports_forced_tool_choice is True
 
     @pytest.mark.ai
+    @pytest.mark.parametrize("family", ["opus", "sonnet"])
+    @pytest.mark.parametrize("route", ["anthropic-", "vertex-", ""])
+    def test_claude_5_6__matches_published_facts(self, family: str, route: str):
+        """
+        Purpose: Every Claude Opus 5.6 and Sonnet 5.6 route carries the published facts.
+        Why this matters: Forced tool choice returns a 400 on these models, and an
+        unregistered name falls back to a custom model with the wrong limits.
+        Setup summary: Load each route from its string value.
+        Sources:
+        https://platform.claude.com/docs/en/models/opus-5-6/overview
+        https://platform.claude.com/docs/en/models/sonnet-5-6/overview
+        """
+        model = LanguageModelInfo.from_name(
+            LanguageModelName(f"litellm:{route}claude-{family}-5-6")
+        )
+        sonnet = LanguageModelInfo.from_name(
+            LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_5
+        )
+        assert model.provider == LanguageModelProvider.LITELLM
+        assert model.version == f"claude-{family}-5-6"
+        assert model.published_at == date(2026, 12, 21)
+        assert model.info_cutoff_at == date(2026, 10, 1)
+        # Same published 1M context / 128K output as Sonnet 5.5.
+        assert model.token_limits == sonnet.token_limits
+        assert model.default_options["reasoning_effort"] == "medium"
+        assert model.supported_reasoning_efforts == [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        ]
+        assert model.supports_forced_tool_choice is False
+
+    @pytest.mark.ai
     @pytest.mark.parametrize(
         ("native_name", "alias_name"),
         [
@@ -593,6 +634,10 @@ class TestLanguageModelInfos:
                 LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_5,
             ),
             (
+                LanguageModelName.NATIVE_CLAUDE_SONNET_5_6,
+                LanguageModelName.ANTHROPIC_CLAUDE_SONNET_5_6,
+            ),
+            (
                 LanguageModelName.NATIVE_CLAUDE_OPUS_4_5_20251101,
                 LanguageModelName.ANTHROPIC_CLAUDE_OPUS_4_5,
             ),
@@ -615,6 +660,10 @@ class TestLanguageModelInfos:
             (
                 LanguageModelName.NATIVE_CLAUDE_OPUS_5_5,
                 LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5_5,
+            ),
+            (
+                LanguageModelName.NATIVE_CLAUDE_OPUS_5_6,
+                LanguageModelName.ANTHROPIC_CLAUDE_OPUS_5_6,
             ),
             (
                 LanguageModelName.NATIVE_CLAUDE_FABLE_5,
