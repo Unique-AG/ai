@@ -1,0 +1,10 @@
+component: Toolkit
+kind: Security
+body: |-
+    File downloads reject filenames that would write outside the download directory.
+
+    Behavior change: `download_content_to_file`, `download_content_to_file_by_id` and `download_content` raise `ValueError` for a filename that contains directory components. Pass the target folder as the directory argument and only the file name as the filename.
+time: 2026-12-22T10:00:14.7826+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32196
