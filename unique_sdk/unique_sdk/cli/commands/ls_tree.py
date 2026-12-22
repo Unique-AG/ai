@@ -103,7 +103,7 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
                     TREE_MAX_FOLDERS - (len(folders) - 1),
                     TREE_MAX_FOLDER_ROWS - rows_read,
                 )
-                take = _PAGE if room > 0 else 1
+                take = max(1, min(_PAGE, room // len(batch))) if room > 0 else 1
                 firsts = list(
                     pool.map(
                         lambda fid: _folder_page(
@@ -111,6 +111,11 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
                         ),
                         batch,
                     )
+                )
+                rows_read += sum(
+                    len(f[0])
+                    for f in firsts
+                    if not isinstance(f, unique_sdk.UniqueError)
                 )
                 reserved = 0
                 opened: list[tuple[_Folder, list[Folder.FolderInfo]]] = []
@@ -124,7 +129,7 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
                         root_rows, root_total = len(page), total
                     budget = min(
                         TREE_MAX_FOLDERS - (len(folders) - 1) - reserved,
-                        TREE_MAX_FOLDER_ROWS - rows_read,
+                        TREE_MAX_FOLDER_ROWS - rows_read + len(page),
                     )
                     if total > budget and parent_id != root_id:
                         unopened.append(parent_id)
@@ -144,7 +149,7 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
                     parent.folders_read = first_row + len(rows)
                     parent.capped = total > parent.folders_read
                     reserved += len(rows)
-                    rows_read += len(rows)
+                    rows_read += len(rows) - len(page)
                     opened.append((parent, rows))
                 if state.workspace_metadata_filter is not None:
                     state.prefetch_scope_paths(
@@ -414,6 +419,8 @@ def list_tree(
             )
         except unique_sdk.UniqueError:
             rows, total_files = [], None
+    if total_files is not None and len(rows) < total_files <= TREE_MAX_FILES:
+        rows, total_files = [], None
     per_folder = bool(skip) or total_files is None or total_files > TREE_MAX_FILES
     found = _PerFolder()
     if per_folder:

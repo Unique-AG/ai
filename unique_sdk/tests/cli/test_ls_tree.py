@@ -96,6 +96,8 @@ class FakeApi:
     denied_file_folders: set[str] = field(default_factory=set)
     overcounted_file_folders: set[str] = field(default_factory=set)
     overcounted_folders: set[str] = field(default_factory=set)
+    overcounted_subtree: bool = False
+    folder_rows_served: int = 0
 
     def folder_infos(self, **params: Any) -> dict[str, Any]:
         parent = params.get("parentId")
@@ -106,6 +108,7 @@ class FakeApi:
         rows = [{"id": fid, "name": name} for fid, name in FOLDERS.get(parent, [])]
         skip = params.get("skip", 0)
         extra = 5 if parent in self.overcounted_folders else 0
+        self.folder_rows_served += len(rows[skip : skip + params["take"]])
         return {
             "folderInfos": rows[skip : skip + params["take"]],
             "totalCount": len(rows) + extra,
@@ -124,6 +127,8 @@ class FakeApi:
             if "and" in flt and flt["and"][0]["value"] in self.overcounted_file_folders
             else 0
         )
+        if "and" not in flt and self.overcounted_subtree:
+            overcount = 2
         return {
             "contentInfos": rows[skip : skip + params["take"]],
             "totalCount": len(rows) + overcount,
@@ -837,6 +842,7 @@ def test_task_scope_caps_folder_rows_read(
     out = cmd_ls(state, depth=2)
     assert len([c for c in checked if c != "scope_r"]) <= 400
     assert len(prefetched) <= 400
+    assert api.folder_rows_served <= 400 + 100
     assert "(not opened)" in out and "_c01" not in out
 
 
@@ -881,3 +887,11 @@ def test_subfolder_pages_ending_early_continue_with_depth(api: FakeApi) -> None:
     out = cmd_ls(_state(), depth=3)
     assert "A/ (partly listed)" in out
     assert "  unique-cli ls scope_a --depth 2 --skip 1" in out
+
+
+def test_short_subtree_query_falls_back_per_folder(api: FakeApi) -> None:
+    """A subtree file query that returns fewer rows than its total is not trusted."""
+    api.overcounted_subtree = True
+    out = cmd_ls(_state(), depth=2)
+    assert "Could not count the files in this tree" in out
+    assert "top.pdf" in out and "in_a.pdf" in out and "in_b.pdf" in out
