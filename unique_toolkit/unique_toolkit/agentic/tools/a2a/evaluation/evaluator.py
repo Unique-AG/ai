@@ -235,7 +235,7 @@ class SubAgentEvaluationService(Evaluation):
             reason = str(response.choices[0].message.content)
         except Exception as e:
             error_message = (
-                "Error occurred while reading the sub-agent evaluation response."
+                "Error occurred while reading the subspace evaluation response."
             )
             raise EvaluatorException(
                 error_message=f"{error_message}: {e}",
@@ -259,7 +259,7 @@ class SubAgentEvaluationService(Evaluation):
         if evaluation_result.value == _NO_ASSESSMENTS_FOUND:
             return EvaluationAssessmentMessage(
                 status=ChatMessageAssessmentStatus.DONE,
-                explanation="No valid sub agents assessments found to consolidate.",
+                explanation="No valid subspace assessments found to consolidate.",
                 title=self.DISPLAY_NAME,
                 label=ChatMessageAssessmentLabel.GREEN,
                 type=self.get_assessment_type(),
