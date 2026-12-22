@@ -93,7 +93,7 @@ ls [target] [--limit N] [--skip N] [--all] [--depth N]
 | `--limit`, `-l` | Maximum number of folders and of files to show (1-1000). Default 50. |
 | `--skip` | Skip this many folders and files first, to page through a large folder. Default 0. |
 | `--all`, `-a` | Show up to 1000 folders and 1000 files. Cannot be combined with `--limit`. |
-| `--depth`, `-d` | List this many folder levels as one tree (1-5). Default 1. Above 1 it cannot be combined with `--limit`, `--skip` or `--all`. |
+| `--depth`, `-d` | List this many folder levels as one tree (1-5). Default 1. Above 1 it cannot be combined with `--limit` or `--all`; `--skip` starts the target's own subfolders and files at that row. |
 
 By default `ls` shows the first 50 folders and the first 50 files. When a folder holds more, the output says which rows are shown and prints the command for the rest (see below).
 
@@ -147,8 +147,9 @@ summary.docx              cont_xyz789
 ```
 
 - Files deeper than N are counted on the deepest folder shown, as `(+K files below)`.
-- At most 200 folders are shown; the note then names a smaller depth to run.
-- When the whole tree holds more than 500 files, files are listed folder by folder for the levels shown and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read; when either limit cuts the listing short, the note suggests listing a subfolder or searching.
+- A folder is opened only when all its subfolders fit in the limit of 200 folders. Otherwise it is shown as `(not opened)`. Only the target itself is listed in part, when it has more than 200 subfolders.
+- When the whole tree holds more than 500 files, files are listed folder by folder in the opened folders and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read. A folder whose files were cut is shown as `(partly listed)`.
+- A cut listing ends with `Continue with:` and one exact command per folder left out: `ls <id> --depth K` for a folder not opened, `ls <id> --skip S --limit 200` for files cut, and `ls <target> --depth N --skip S` for the target's remaining subfolders. `S` counts rows read, including rows the task scope hid, so following the commands reaches every folder and file without walking the same rows twice. Rows may repeat; none are missed.
 - Task scope applies as for a single folder: folders and files outside it are not shown.
 - At the root (`/`) `--depth` lists one level and says to run it on a folder.
 

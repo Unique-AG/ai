@@ -274,7 +274,7 @@ class UniqueShell(cmd.Cmd):
                 if number is None:
                     self._print(f"ls: {part} needs a whole number")
                     return
-                if part in ("--skip", "--limit", "-l"):
+                if part in ("--limit", "-l"):
                     paging_given = True
                 if part == "--skip":
                     skip = number

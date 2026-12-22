@@ -400,11 +400,13 @@ def ls(
     With --depth N (up to 5), folders up to N levels deep and the files in
     the folders above level N are shown as an indented tree of NAME and ID.
     Files inside level-N folders are counted as "(+K files below)".
-    At most 200 folders and 500 files.
+    At most 200 folders and 500 files: a cut listing ends with
+    "Continue with:" and the exact commands that list the rest.
+    --skip starts the target's own subfolders and files at that row.
     """
     paging_given = any(
         ctx.get_parameter_source(name) is not ParameterSource.DEFAULT
-        for name in ("limit", "skip", "all_items")
+        for name in ("limit", "all_items")
     )
     if depth != 1 and paging_given:
         emit(LS_DEPTH_PAGING_ERROR, is_error=_is_ls_error_output)

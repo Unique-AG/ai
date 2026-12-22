@@ -20,7 +20,7 @@ from unique_sdk.cli.state import ShellState
 LS_PAGE_SIZE = 100
 LS_DEFAULT_LIMIT = 50
 LS_MAX_LIMIT = 1000
-LS_DEPTH_PAGING_ERROR = "ls: --depth cannot be combined with --skip, --limit or --all"
+LS_DEPTH_PAGING_ERROR = "ls: --depth cannot be combined with --limit or --all"
 _ROOT_DEPTH_NOTE = (
     "\n--depth lists one level at the root; run it on a folder: "
     "unique-cli ls <folder> --depth N"
@@ -180,7 +180,7 @@ def cmd_ls(
     """
     if not 1 <= depth <= LS_MAX_DEPTH:
         return f"ls: --depth must be between 1 and {LS_MAX_DEPTH}"
-    if depth > 1 and (skip or all_items or limit != LS_DEFAULT_LIMIT):
+    if depth > 1 and (all_items or limit != LS_DEFAULT_LIMIT):
         return LS_DEPTH_PAGING_ERROR
     if all_items and limit != LS_DEFAULT_LIMIT:
         return "ls: --all and --limit cannot be combined"
@@ -206,7 +206,7 @@ def cmd_ls(
             )
 
         if depth > 1 and scope_id is None:
-            return cmd_ls(state, target) + _ROOT_DEPTH_NOTE
+            return cmd_ls(state, target, skip=skip) + _ROOT_DEPTH_NOTE
 
         # The scoped root lists a fixed set of folders; there is nothing to page.
         if (
@@ -300,7 +300,9 @@ def cmd_ls(
             if path_error:
                 return path_error
             if depth > 1:
-                return list_tree(state, label=label, scope_id=scope_id, depth=depth)
+                return list_tree(
+                    state, label=label, scope_id=scope_id, depth=depth, skip=skip
+                )
 
         folder_params: dict[str, Any] = {}
         if scope_id:

@@ -1,12 +1,11 @@
-"""``ls --depth N``: several folder levels in one listing."""
+"""``ls --depth N``: several folder levels in one listing; what a cut listing
+leaves out is named in a ``Continue with:`` block of exact commands."""
 
 from __future__ import annotations
 
-import shlex
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from itertools import islice
 from typing import Any
 
 import unique_sdk
@@ -20,6 +19,7 @@ TREE_MAX_FOLDERS = 200
 TREE_MAX_FILES = 500
 TREE_WORKERS = 8
 TREE_MAX_SCANNED = 2000
+CONTINUE_LIMIT = 200
 _PAGE = 100
 
 
@@ -30,8 +30,11 @@ class _Folder:
     level: int
     children: list[str] = field(default_factory=list)
     files: list[Content.ContentInfo] = field(default_factory=list)
-    expanded: bool = False
+    opened: bool = False
     capped: bool = False
+    folders_read: int = 0
+    files_complete: bool = False
+    files_read: int = 0
     files_below: int = 0
 
 
@@ -39,101 +42,121 @@ class _Folder:
 class _Walk:
     folders: dict[str, _Folder]
     unlistable: list[str]
-    folder_limit_hit: bool
+    unopened: list[str]
     root_rows: int
     root_total: int
 
 
-@dataclass
-class _Listing:
-    rows: list[Folder.FolderInfo]
-    total: int
-    truncated: bool
-
-
-def _child_folders(state: ShellState, parent_id: str) -> _Listing:
-    rows: list[Folder.FolderInfo] = []
-    while True:
+def _folder_page(
+    state: ShellState, parent_id: str, skip: int, take: int
+) -> tuple[list[Folder.FolderInfo], int] | unique_sdk.UniqueError:
+    try:
         result = unique_sdk.Folder.get_infos(
             user_id=state.config.user_id,
             company_id=state.config.company_id,
             parentId=parent_id,
-            skip=len(rows),
-            take=_PAGE,
+            skip=skip,
+            take=take,
         )
-        page = result.get("folderInfos", [])
-        rows.extend(page)
-        total = int(result.get("totalCount", len(rows)))
-        if len(page) < _PAGE or len(rows) >= total:
-            return _Listing(rows, total, False)
-        if len(rows) > TREE_MAX_FOLDERS:
-            return _Listing(rows, total, True)
-
-
-def _list_or_error(
-    state: ShellState, parent_id: str
-) -> _Listing | unique_sdk.UniqueError:
-    try:
-        return _child_folders(state, parent_id)
     except unique_sdk.UniqueError as e:
         return e
+    page = result.get("folderInfos", [])
+    return page, int(result.get("totalCount", skip + len(page)))
 
 
-def _walk(state: ShellState, root_id: str, depth: int) -> _Walk:
-    """Breadth-first folder walk; scope checks stay on the calling thread."""
+def _read_folders(
+    state: ShellState,
+    parent_id: str,
+    first: list[Folder.FolderInfo],
+    *,
+    start: int,
+    upto: int,
+) -> list[Folder.FolderInfo] | unique_sdk.UniqueError:
+    rows = list(first)
+    while len(rows) < upto:
+        take = min(_PAGE, upto - len(rows))
+        result = _folder_page(state, parent_id, start + len(rows), take)
+        if isinstance(result, unique_sdk.UniqueError):
+            return result
+        if not result[0]:
+            break
+        rows.extend(result[0])
+    return rows[:upto]
+
+
+def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
+    """Breadth-first walk that opens a folder only when all its subfolders fit.
+
+    *skip* applies to the target's own subfolders only. Scope checks run only
+    for children of folders that fit, on this thread."""
     folders = {root_id: _Folder(id=root_id, name="", level=0)}
     unlistable: list[str] = []
+    unopened: list[str] = []
     frontier = [root_id]
-    limit_hit = False
     root_rows = root_total = 0
     with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
         for level in range(1, depth + 1):
-            if not frontier or limit_hit:
-                break
-            budget = TREE_MAX_FOLDERS - (len(folders) - 1)
-            if budget <= 0:
-                limit_hit = True
-                break
-            listings = list(pool.map(lambda fid: _list_or_error(state, fid), frontier))
-            if state.workspace_metadata_filter is not None:
-                child_ids = (
-                    str(info.get("id", ""))
-                    for listing in listings
-                    if not isinstance(listing, unique_sdk.UniqueError)
-                    for info in listing.rows
-                )
-                state.prefetch_scope_paths(
-                    islice(child_ids, budget), workers=TREE_WORKERS
-                )
             next_frontier: list[str] = []
-            for parent_id, listing in zip(frontier, listings):
-                parent = folders[parent_id]
-                if isinstance(listing, unique_sdk.UniqueError):
-                    unlistable.append(parent_id)
-                    continue
-                if parent_id == root_id:
-                    root_rows, root_total = len(listing.rows), listing.total
-                parent.expanded = True
-                if listing.truncated:
-                    parent.capped = True
-                    limit_hit = True
-                for info in listing.rows:
-                    child_id = str(info.get("id", ""))
-                    if not child_id or child_id in folders:
-                        continue
-                    if not state.folder_allowed_by_metadata_filter(child_id):
-                        continue
-                    if len(folders) - 1 >= TREE_MAX_FOLDERS:
-                        parent.capped = True
-                        limit_hit = True
-                        continue
-                    folders[child_id] = _Folder(
-                        id=child_id, name=str(info.get("name", "?")), level=level
+            for start in range(0, len(frontier), TREE_WORKERS):
+                batch = frontier[start : start + TREE_WORKERS]
+                take = _PAGE if len(folders) - 1 < TREE_MAX_FOLDERS else 1
+                firsts = list(
+                    pool.map(
+                        lambda fid: _folder_page(
+                            state, fid, skip if fid == root_id else 0, take
+                        ),
+                        batch,
                     )
-                    parent.children.append(child_id)
-                    next_frontier.append(child_id)
+                )
+                reserved = 0
+                opened: list[tuple[_Folder, list[Folder.FolderInfo]]] = []
+                for parent_id, first in zip(batch, firsts):
+                    parent = folders[parent_id]
+                    if isinstance(first, unique_sdk.UniqueError):
+                        unlistable.append(parent_id)
+                        continue
+                    page, total = first
+                    if parent_id == root_id:
+                        root_rows, root_total = len(page), total
+                    budget = TREE_MAX_FOLDERS - (len(folders) - 1) - reserved
+                    if total > budget and parent_id != root_id:
+                        unopened.append(parent_id)
+                        continue
+                    start = skip if parent_id == root_id else 0
+                    rows = _read_folders(
+                        state,
+                        parent_id,
+                        page,
+                        start=start,
+                        upto=min(max(total - start, 0), TREE_MAX_FOLDERS),
+                    )
+                    if isinstance(rows, unique_sdk.UniqueError):
+                        unlistable.append(parent_id)
+                        continue
+                    parent.opened = True
+                    parent.folders_read = start + len(rows)
+                    parent.capped = total > parent.folders_read
+                    reserved += len(rows)
+                    opened.append((parent, rows))
+                if state.workspace_metadata_filter is not None:
+                    state.prefetch_scope_paths(
+                        (str(i.get("id", "")) for _, rows in opened for i in rows),
+                        workers=TREE_WORKERS,
+                    )
+                for parent, rows in opened:
+                    for info in rows:
+                        child_id = str(info.get("id", ""))
+                        if not child_id or child_id in folders:
+                            continue
+                        if not state.folder_allowed_by_metadata_filter(child_id):
+                            continue
+                        folders[child_id] = _Folder(
+                            id=child_id, name=str(info.get("name", "?")), level=level
+                        )
+                        parent.children.append(child_id)
+                        next_frontier.append(child_id)
             frontier = next_frontier
-    return _Walk(folders, unlistable, limit_hit, root_rows, root_total)
+    return _Walk(folders, unlistable, unopened, root_rows, root_total)
 
 
 def _subtree_filter(scope_id: str) -> dict[str, Any]:
@@ -164,19 +187,17 @@ def _query_files(
             return rows, max(total, len(rows))
 
 
-def _in_scope(
-    state: ShellState, rows: list[Content.ContentInfo]
-) -> list[Content.ContentInfo]:
+def _scope_mask(state: ShellState, rows: list[Content.ContentInfo]) -> list[bool]:
     if state.workspace_metadata_filter is None or not rows:
-        return rows
+        return [True] * len(rows)
     state.remember_content_infos(rows)
     state.prefetch_scope_paths(
         (str(r.get("ownerId", "")) for r in rows), workers=TREE_WORKERS
     )
-    return [r for r in rows if state.is_content_within_workspace(str(r.get("id", "")))]
+    return [state.is_content_within_workspace(str(r.get("id", ""))) for r in rows]
 
 
-def _folder_page(
+def _file_page(
     state: ShellState, folder_id: str, skip: int, take: int
 ) -> tuple[list[Content.ContentInfo], int] | unique_sdk.UniqueError:
     try:
@@ -195,59 +216,69 @@ def _folder_page(
 
 @dataclass
 class _PerFolder:
-    rows: list[Content.ContentInfo]
-    scanned: int
-    hidden: int
-    limit_hit: bool
-    scan_limit_hit: bool
-    failed: list[str]
+    rows: list[Content.ContentInfo] = field(default_factory=list)
+    scanned: int = 0
+    limit_hit: bool = False
+    scan_limit_hit: bool = False
+    failed: list[str] = field(default_factory=list)
+    files_read: dict[str, int] = field(default_factory=dict)
+    complete: set[str] = field(default_factory=set)
 
 
 def _scan_take(scanned: int) -> int:
-    return max(1, min(_PAGE, TREE_MAX_SCANNED + 1 - scanned))
+    return max(1, min(_PAGE, TREE_MAX_SCANNED - scanned))
 
 
-def _files_per_folder(state: ShellState, folder_ids: list[str]) -> _PerFolder:
-    """In-scope files directly in each folder, shallow folders first, up to the cap.
+def _files_per_folder(
+    state: ShellState, folder_ids: list[str], starts: dict[str, int]
+) -> _PerFolder:
+    """In-scope files directly in each folder, shallow folders first, up to the caps.
 
-    First pages are fetched one batch of workers at a time, sized to the scan budget."""
-    kept: list[Content.ContentInfo] = []
-    scanned = 0
-    failed: list[str] = []
+    ``files_read`` counts rows read per folder before the scope filter; each
+    of them is either shown or hidden by the task scope."""
+    out = _PerFolder()
     with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
         for start in range(0, len(folder_ids), TREE_WORKERS):
             batch = folder_ids[start : start + TREE_WORKERS]
-            take = _scan_take(scanned)
+            take = _scan_take(out.scanned)
             firsts = list(
-                pool.map(lambda fid: _folder_page(state, fid, 0, take), batch)
+                pool.map(
+                    lambda fid: _file_page(state, fid, starts.get(fid, 0), take), batch
+                )
             )
             for folder_id, result in zip(batch, firsts):
-                offset = 0
+                if out.scanned >= TREE_MAX_SCANNED:
+                    out.scan_limit_hit = True
+                    return out
+                offset = starts.get(folder_id, 0)
                 while True:
                     if isinstance(result, unique_sdk.UniqueError):
-                        failed.append(folder_id)
+                        out.failed.append(folder_id)
                         break
                     page, total = result
-                    offset += len(page)
-                    scanned += len(page)
-                    kept.extend(_in_scope(state, page))
-                    if len(kept) > TREE_MAX_FILES or scanned > TREE_MAX_SCANNED:
-                        capped = len(kept) > TREE_MAX_FILES
-                        return _PerFolder(
-                            kept[:TREE_MAX_FILES],
-                            scanned,
-                            scanned - len(kept),
-                            capped,
-                            not capped,
-                            failed,
-                        )
+                    for row, ok in zip(page, _scope_mask(state, page)):
+                        if ok and len(out.rows) == TREE_MAX_FILES:
+                            out.limit_hit = True
+                            out.files_read[folder_id] = offset
+                            return out
+                        offset += 1
+                        out.scanned += 1
+                        if ok:
+                            out.rows.append(row)
+                    out.files_read[folder_id] = offset
                     if offset >= total:
+                        out.complete.add(folder_id)
                         break
                     if not page:
-                        failed.append(folder_id)
+                        out.failed.append(folder_id)
                         break
-                    result = _folder_page(state, folder_id, offset, _scan_take(scanned))
-    return _PerFolder(kept, scanned, scanned - len(kept), False, False, failed)
+                    if out.scanned >= TREE_MAX_SCANNED:
+                        out.scan_limit_hit = True
+                        return out
+                    result = _file_page(
+                        state, folder_id, offset, _scan_take(out.scanned)
+                    )
+    return out
 
 
 def _path_ids(row: Content.ContentInfo) -> list[str]:
@@ -270,7 +301,7 @@ def _anchor(
             break
         last = folder_id
     folder = folders[last]
-    return last if (not folder.expanded or folder.capped) else None
+    return last if (not folder.opened or folder.capped) else None
 
 
 def _place_files(
@@ -278,7 +309,7 @@ def _place_files(
 ) -> None:
     for row in rows:
         owner = folders.get(str(row.get("ownerId", "")))
-        if owner is not None and owner.expanded:
+        if owner is not None and owner.opened:
             owner.files.append(row)
             continue
         anchor = _anchor(row, root_id, folders)
@@ -286,17 +317,51 @@ def _place_files(
             folders[anchor].files_below += 1
 
 
-def _render(folders: dict[str, _Folder], root_id: str) -> list[list[str]]:
+def _continue_command(
+    folder: _Folder, depth: int, unopened: set[str], *, is_root: bool = False
+) -> str | None:
+    """The command listing what was left out of *folder*; ``--skip`` takes the
+    smaller of rows read per kind, since ``ls`` skips folders and files alike."""
+    if folder.id in unopened:
+        return f"unique-cli ls {folder.id} --depth {depth - folder.level}"
+    if not folder.opened or (not folder.capped and folder.files_complete):
+        return None
+    if not folder.capped:
+        skip = folder.files_read
+    elif folder.files_complete:
+        skip = folder.folders_read
+    else:
+        skip = min(folder.folders_read, folder.files_read)
+    if folder.capped and is_root:
+        return f"unique-cli ls {folder.id} --depth {depth} --skip {skip}"
+    skip_arg = f" --skip {skip}" if skip else ""
+    return f"unique-cli ls {folder.id}{skip_arg} --limit {CONTINUE_LIMIT}"
+
+
+def _render(
+    folders: dict[str, _Folder], root_id: str, depth: int, unopened: set[str]
+) -> tuple[list[list[str]], list[str]]:
     rows: list[list[str]] = []
+    commands: list[str] = []
+    root_command = _continue_command(folders[root_id], depth, unopened, is_root=True)
+    if root_command:
+        commands.append(root_command)
 
     def visit(folder_id: str, indent: str) -> None:
         folder = folders[folder_id]
         for child_id in sorted(folder.children, key=lambda c: folders[c].name.lower()):
             child = folders[child_id]
+            command = _continue_command(child, depth, unopened)
             label = f"{indent}{child.name}/"
+            if child_id in unopened:
+                label += " (not opened)"
+            elif command:
+                label += " (partly listed)"
             if child.files_below:
                 label += f" (+{child.files_below} files below)"
             rows.append([label, child_id])
+            if command:
+                commands.append(command)
             visit(child_id, indent + "  ")
         for row in sorted(
             folder.files,
@@ -306,40 +371,52 @@ def _render(folders: dict[str, _Folder], root_id: str) -> list[list[str]]:
             rows.append([f"{indent}{title}", str(row.get("id", "?"))])
 
     visit(root_id, "")
-    return rows
+    return rows, commands
 
 
-def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> str:
-    """List *scope_id* and the folders below it, *depth* levels deep."""
-    walk = _walk(state, scope_id, depth)
+def list_tree(
+    state: ShellState, *, label: str, scope_id: str, depth: int, skip: int = 0
+) -> str:
+    """List *scope_id* and the folders below it, *depth* levels deep.
+
+    *skip* starts the target's own subfolders and files at that row, as in
+    one-level ``ls``; it is how a cut listing of a wide folder continues."""
+    walk = _walk(state, scope_id, depth, skip)
     if scope_id in walk.unlistable:
         return f"ls: cannot list {label} (not listable)"
-    total_files: int | None
-    try:
-        rows, total_files = _query_files(
-            state, _subtree_filter(scope_id), stop_above=TREE_MAX_FILES
-        )
-    except unique_sdk.UniqueError:
-        rows, total_files = [], None
-    per_folder = total_files is None or total_files > TREE_MAX_FILES
-    file_limit_hit = False
-    scan_limit_hit = False
-    failed: list[str] = []
+    folders = walk.folders
+    root = folders[scope_id]
+    opened = [f.id for f in folders.values() if f.opened]
+    total_files: int | None = None
+    rows: list[Content.ContentInfo] = []
+    if not skip:
+        try:
+            rows, total_files = _query_files(
+                state, _subtree_filter(scope_id), stop_above=TREE_MAX_FILES
+            )
+        except unique_sdk.UniqueError:
+            rows, total_files = [], None
+    per_folder = bool(skip) or total_files is None or total_files > TREE_MAX_FILES
+    found = _PerFolder()
     if per_folder:
-        opened = [f.id for f in walk.folders.values() if f.expanded]
-        found = _files_per_folder(state, opened)
+        found = _files_per_folder(state, opened, {scope_id: skip})
         files_returned = found.scanned
-        rows, hidden = found.rows, found.hidden
-        file_limit_hit, failed = found.limit_hit, found.failed
-        scan_limit_hit = found.scan_limit_hit
+        rows = found.rows
+        hidden = found.scanned - len(found.rows)
+        for fid in opened:
+            folders[fid].files_read = found.files_read.get(fid, 0)
+            folders[fid].files_complete = fid in found.complete
     else:
         files_returned = len(rows)
-        kept = _in_scope(state, rows)
-        hidden = len(rows) - len(kept)
-        rows = kept
+        mask = _scope_mask(state, rows)
+        hidden = mask.count(False)
+        rows = [r for r, ok in zip(rows, mask) if ok]
+        for fid in opened:
+            folders[fid].files_complete = True
     reported_files = total_files or 0
     if (
-        not walk.root_rows
+        not skip
+        and not walk.root_rows
         and not files_returned
         and (walk.root_total or reported_files)
     ):
@@ -347,51 +424,66 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
             f"ls: cannot list {label}: listing returned no entries "
             f"({walk.root_total} folder(s), {reported_files} file(s) reported)"
         )
-    _place_files(rows, scope_id, walk.folders)
+    _place_files(rows, scope_id, folders)
 
-    table = _render(walk.folders, scope_id)
+    unopened = set(walk.unopened)
+    table, commands = _render(folders, scope_id, depth, unopened)
     output = "\n".join(_pad_columns(table)) if table else "(empty)"
-    shown_folders = len(walk.folders) - 1
-    shown_files = sum(len(f.files) for f in walk.folders.values())
-    below = sum(f.files_below for f in walk.folders.values())
+    shown_folders = len(folders) - 1
+    shown_files = sum(len(f.files) for f in folders.values())
+    below = sum(f.files_below for f in folders.values() if f is not root)
     lines = [
         f"\n{shown_folders} folder(s), {shown_files} file(s) shown, up to {depth} level(s) deep"
     ]
     if hidden:
         lines.append(f"({hidden} file(s) hidden by task scope)")
-    quoted = shlex.quote(label)
+    if root.files_below:
+        lines.append(f"(+{root.files_below} files below folders not shown)")
     if per_folder:
-        if total_files is None:
+        if skip:
+            size = "Continued listing"
+        elif total_files is None:
             size = "Could not count the files in this tree"
         elif state.workspace_metadata_filter is not None:
             size = "Many files in this tree"
         else:
             size = f"{total_files} files in this tree (all levels)"
         lines.append(
-            f"{size}: listed only the files within {depth} level(s), "
+            f"{size}: files are listed folder by folder in opened folders, "
             "without counts of deeper files."
         )
-    if scan_limit_hit:
+    if found.scan_limit_hit:
         lines.append(
-            f"stopped after reading {TREE_MAX_SCANNED} files: some files not shown. "
-            f"List one subfolder (unique-cli ls <id> --depth {depth}) or use unique-cli search."
+            f"stopped after reading {found.scanned} files: some folders' files "
+            "are not listed (see Continue with)."
         )
-    if file_limit_hit:
+    if found.limit_hit:
         lines.append(
-            f"file limit {TREE_MAX_FILES} reached: some files not shown. "
-            f"List one subfolder (unique-cli ls <id> --depth {depth}) or use unique-cli search."
+            f"file limit {TREE_MAX_FILES} reached: some folders' files are not "
+            "listed (see Continue with)."
         )
     if below:
         lines.append(
-            f"(+N files below) marks folders with files deeper than {depth} level(s): "
+            "(+N files below) marks folders with files this listing did not open: "
             f"unique-cli ls <id> --depth {min(depth + 1, LS_MAX_DEPTH)}"
         )
-    if walk.folder_limit_hit:
-        lines.append(
-            f"folder limit {TREE_MAX_FOLDERS} reached: the tree is not fully listed. "
-            f"Run: unique-cli ls {quoted} --depth {max(depth - 1, 1)}, or list a subfolder."
+    if root.capped or skip:
+        limit_note = f"folder limit {TREE_MAX_FOLDERS} reached: " if root.capped else ""
+        window = (
+            f"showing subfolders {skip + 1}-{root.folders_read}"
+            if root.folders_read > skip
+            else f"no subfolders after {skip}"
         )
-    unlistable = walk.unlistable + failed
+        lines.append(f"{limit_note}{window} of {walk.root_total}.")
+    if unopened:
+        lines.append(
+            f"folder limit {TREE_MAX_FOLDERS} reached: {len(unopened)} folder(s) "
+            "not opened; they may hold more folders."
+        )
+    unlistable = walk.unlistable + found.failed
     if unlistable:
         lines.append("not listable: " + ", ".join(unlistable))
+    if commands:
+        lines.append("Continue with:")
+        lines.extend(f"  {command}" for command in commands)
     return output + "\n".join(lines)
