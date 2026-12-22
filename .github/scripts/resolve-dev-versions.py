@@ -76,6 +76,15 @@ def _fetch_versions(pypi_name: str, base_url: str) -> list[str]:
     return list((payload.get("releases") or {}).keys())
 
 
+def cycle_pattern(cycle: str) -> str:
+    """Return a regex matching ``cycle`` as written here and as PyPI lists it.
+
+    PyPI normalizes versions per PEP 440, so ``2027.02`` is listed as ``2027.2``.
+    """
+    year, week = cycle.split(".")
+    return rf"{year}\.0?{int(week)}"
+
+
 def highest_dev_in_cycle(
     pypi_name: str,
     cycle: str,
@@ -83,7 +92,7 @@ def highest_dev_in_cycle(
     *,
     fetcher=_fetch_versions,
 ) -> int | None:
-    pattern = re.compile(rf"^{re.escape(cycle)}\.0\.dev(\d+)$")
+    pattern = re.compile(rf"^{cycle_pattern(cycle)}\.0\.dev(\d+)$")
     ns = [
         int(m.group(1)) for v in fetcher(pypi_name, base_url) if (m := pattern.match(v))
     ]

@@ -52,6 +52,7 @@ _spec = _import_util.spec_from_file_location("_resolve_dev", _DEV_RESOLVER_PATH)
 assert _spec is not None and _spec.loader is not None
 _resolve_dev = _import_util.module_from_spec(_spec)
 _spec.loader.exec_module(_resolve_dev)
+cycle_pattern = _resolve_dev.cycle_pattern
 normalize = _resolve_dev.normalize
 _fetch_versions = _resolve_dev._fetch_versions
 _load_publishable = _resolve_dev._load_publishable
@@ -69,7 +70,7 @@ def highest_rc_in_cycle(
     fetcher=_fetch_versions,
 ) -> int | None:
     """Return the highest ``N`` for which ``{cycle}.0rcN`` exists on PyPI."""
-    pattern = re.compile(rf"^{re.escape(cycle)}\.0rc(\d+)$")
+    pattern = re.compile(rf"^{cycle_pattern(cycle)}\.0rc(\d+)$")
     ns = [
         int(m.group(1)) for v in fetcher(pypi_name, base_url) if (m := pattern.match(v))
     ]

@@ -87,6 +87,19 @@ class HighestDevInCycleTests(unittest.TestCase):
             ),
         )
 
+    def test_finds_devs_pypi_lists_without_the_leading_zero(self) -> None:
+        self.assertEqual(
+            3,
+            rdv.highest_dev_in_cycle(
+                "foo",
+                "2027.02",
+                "",
+                fetcher=_fake_fetcher(
+                    {"foo": ["2027.2.0.dev0", "2027.2.0.dev3", "2027.20.0.dev9"]}
+                ),
+            ),
+        )
+
 
 class ResolveTests(unittest.TestCase):
     def setUp(self) -> None:

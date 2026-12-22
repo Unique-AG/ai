@@ -54,6 +54,17 @@ class HighestRcInCycleTests(unittest.TestCase):
             )
         )
 
+    def test_finds_rcs_pypi_lists_without_the_leading_zero(self) -> None:
+        self.assertEqual(
+            2,
+            rrv.highest_rc_in_cycle(
+                "foo",
+                "2027.02",
+                "",
+                fetcher=_fake_fetcher({"foo": ["2027.2.0rc2", "2027.20.0rc5"]}),
+            ),
+        )
+
     def test_ignores_other_cycles_devs_and_stables(self) -> None:
         # Only ``{cycle}.0rcN`` counts; everything else (other cycles,
         # devN, stable, hotfix patch) must be filtered out so the rc
