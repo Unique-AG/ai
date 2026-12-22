@@ -45,7 +45,13 @@ unique-cli ls scope_abc123
 # Large folder: ls shows 50 folders and 50 files by default. When it prints
 # "showing files 1-50 of N", run the "more:" command it gives you
 unique-cli ls /Reports/Q1 --skip 50      # next page
-unique-cli ls /Reports/Q1 --all          # up to 1000 folders and 1000 files
+unique-cli ls /Reports/Q1 --all          # up to 1000 folders and 1000 files, within 24,000 bytes
+
+# Several levels in one call: an indented tree of names and IDs, up to 5 levels.
+# Use it instead of listing one subfolder after another. "(+N files below)"
+# marks a folder with deeper files; list that folder's ID to see them.
+# A big tree ends with "Continue with:": run those commands for the rest.
+unique-cli ls /Reports --depth 3
 
 # Create a folder
 unique-cli mkdir Q2

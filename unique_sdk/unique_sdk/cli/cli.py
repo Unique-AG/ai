@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import click
+from click.core import ParameterSource
 
 from unique_sdk.cli import __version__
 from unique_sdk.cli.commands.agentic_table import (
@@ -66,12 +67,14 @@ from unique_sdk.cli.commands.folders import cmd_mkdir, cmd_mvdir, cmd_rmdir
 from unique_sdk.cli.commands.folders import (
     is_mkdir_error_output as _is_mkdir_error_output,
 )
+from unique_sdk.cli.commands.ls_tree import LS_MAX_DEPTH
 from unique_sdk.cli.commands.mcp import cmd_mcp
 from unique_sdk.cli.commands.mcp import (
     is_error_output as _is_mcp_error_output,
 )
 from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
+    LS_DEPTH_PAGING_ERROR,
     LS_MAX_LIMIT,
     cmd_cd,
     cmd_ls,
@@ -353,6 +356,14 @@ def cd(ctx: click.Context, target: str) -> None:
     is_flag=True,
     help=f"Show up to {LS_MAX_LIMIT} folders and {LS_MAX_LIMIT} files.",
 )
+@click.option(
+    "--depth",
+    "-d",
+    type=int,
+    default=1,
+    show_default=True,
+    help=f"Folder levels to list as one tree (1-{LS_MAX_DEPTH}).",
+)
 @click.pass_context
 def ls(
     ctx: click.Context,
@@ -360,6 +371,7 @@ def ls(
     limit: int,
     skip: int,
     all_items: bool,
+    depth: int,
 ) -> None:
     """List folders and files in a directory.
 
@@ -382,9 +394,30 @@ def ls(
       unique-cli ls scope_abc    List by scope ID
       unique-cli ls /Reports --skip 50    Next page of a large folder
       unique-cli ls /Reports --all        Up to 1000 folders and files
+      unique-cli ls /Reports --depth 3    Three levels as one tree
+
+    \b
+    With --depth N (up to 5), folders up to N levels deep and the files in
+    the folders above level N are shown as an indented tree of NAME and ID.
+    Files inside level-N folders are counted as "(+K files below)".
+    At most 200 folders and 500 files: a cut listing ends with
+    "Continue with:" and the exact commands that list the rest.
+    --skip starts the target's own subfolders and files at that row.
     """
+    paging_given = any(
+        ctx.get_parameter_source(name) is not ParameterSource.DEFAULT
+        for name in ("limit", "all_items")
+    )
+    if depth != 1 and paging_given:
+        emit(LS_DEPTH_PAGING_ERROR, is_error=_is_ls_error_output)
+        return
     output = cmd_ls(
-        LazyState.get(ctx), target, skip=skip, limit=limit, all_items=all_items
+        LazyState.get(ctx),
+        target,
+        skip=skip,
+        limit=limit,
+        all_items=all_items,
+        depth=depth,
     )
     emit(output, is_error=_is_ls_error_output)
 
