@@ -16,7 +16,7 @@ class SubAgentResponseDisplayMode(StrEnum):
 
 
 class SubAgentAnswerSubstringConfig(BaseModel):
-    model_config = get_configuration_dict()
+    model_config = get_configuration_dict(title="Subspace Answer Substring Config")
 
     regexp: re.Pattern[str] = Field(
         description="The regular expression to use to extract the substring. The first capture group will always be used.",
@@ -40,34 +40,34 @@ class SubAgentDisplayConfig(BaseModel):
 
     mode: SubAgentResponseDisplayMode = Field(
         default=SubAgentResponseDisplayMode.HIDDEN,
-        description="Controls how to display the sub agent response.",
+        description="Controls how to display the subspace response.",
     )
     remove_from_history: bool = Field(
         default=True,
-        description="If set, sub agent responses will be removed from the history on subsequent calls to the assistant.",
+        description="If set, subspace responses will be removed from the history on subsequent calls to the assistant.",
     )
     add_quote_border: bool = Field(
         default=True,
-        description="If set, a quote border is added to the left of the sub agent response.",
+        description="If set, a quote border is added to the left of the subspace response.",
     )
     add_block_border: bool = Field(
         default=False,
-        description="If set, a block border is added around the sub agent response.",
+        description="If set, a block border is added around the subspace response.",
     )
     display_title_template: str = Field(
         default="Answer from <strong>{}</strong>",
         description=(
-            "The template to use for the display title of the sub agent response."
-            "If a placeholder '{}' is present, it will be replaced with the display name of the sub agent."
+            "The template to use for the display title of the subspace response. "
+            "If a placeholder '{}' is present, it will be replaced with the display name of the subspace."
         ),
     )
     position: Literal["before", "after"] = Field(
         default="before",
-        description="The position of the sub agent response in the main agent response.",
+        description="The position of the subspace response in the main agent response.",
     )
     force_include_references: bool = Field(
         default=False,
-        description="If set, the sub agent references will be added to the main agent response references even if not mentioned in the main agent response text.",
+        description="If set, the subspace references will be added to the main agent response references even if not mentioned in the main agent response text.",
     )
 
     answer_substrings_config: list[SubAgentAnswerSubstringConfig] = Field(

@@ -192,7 +192,7 @@ class SubAgentTool(Tool[SubAgentToolConfig]):
 
             if self._lock.locked():
                 active_message_log = self._create_or_update_message_log(
-                    progress_message="_Waiting for another run of this sub agent to finish_",
+                    progress_message="_Waiting for another run of this subspace to finish_",
                     active_message_log=active_message_log,
                 )
 
@@ -205,7 +205,7 @@ class SubAgentTool(Tool[SubAgentToolConfig]):
                 self._sequence_number += 1
 
                 active_message_log = self._create_or_update_message_log(
-                    progress_message=f"<em>Executing sub agent with input: {tool_input}</em>",
+                    progress_message=f"<em>Executing subspace with input: {tool_input}</em>",
                     active_message_log=active_message_log,
                 )
 
@@ -270,7 +270,7 @@ class SubAgentTool(Tool[SubAgentToolConfig]):
 
                 # Update message log entry to completed
                 active_message_log = self._create_or_update_message_log(
-                    progress_message=f"<em>Completed sub agent with input: {tool_input}</em>",
+                    progress_message=f"<em>Completed subspace with input: {tool_input}</em>",
                     status=MessageLogStatus.COMPLETED,
                     active_message_log=active_message_log,
                 )
@@ -307,7 +307,7 @@ class SubAgentTool(Tool[SubAgentToolConfig]):
             raise e
         except Exception as e:
             active_message_log = self._create_or_update_message_log(
-                progress_message="_Error while running sub agent_",
+                progress_message="_Error while running subspace_",
                 status=MessageLogStatus.FAILED,
                 active_message_log=active_message_log,
             )
@@ -467,7 +467,7 @@ class SubAgentTool(Tool[SubAgentToolConfig]):
             )
         except TimeoutError as e:
             active_message_log = self._create_or_update_message_log(
-                progress_message="_Timeout while waiting for response from sub agent_",
+                progress_message="_Timeout while waiting for response from subspace_",
                 status=MessageLogStatus.FAILED,
                 active_message_log=active_message_log,
             )

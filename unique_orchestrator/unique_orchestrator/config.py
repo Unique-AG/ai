@@ -562,7 +562,7 @@ class SubAgentsConfig(BaseToolConfig):
 
     sleep_time_before_update: float = Field(
         default=0.5,
-        description="Time to sleep before updating the main agent message to display the sub agent responses. Temporary fix to avoid rendering issues.",
+        description="Time to sleep before updating the main agent message to display the subspace responses. Temporary fix to avoid rendering issues.",
     )
 
 
@@ -617,7 +617,10 @@ class ExperimentalConfig(BaseToolConfig):
         max_tool_calls_per_iteration=10
     )
 
-    sub_agents_config: SubAgentsConfig = SubAgentsConfig()
+    sub_agents_config: SubAgentsConfig = Field(
+        default=SubAgentsConfig(),
+        title="Subspaces Config",
+    )
 
     responses_api_config: SkipJsonSchema[ResponsesApiConfig] = ResponsesApiConfig()
 

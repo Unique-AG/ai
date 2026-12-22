@@ -17,11 +17,11 @@ _LOGGER = logging.getLogger(__name__)
 class ExtendedSubAgentToolConfig(SubAgentToolConfig):
     response_display_config: SubAgentDisplayConfig = Field(
         default_factory=SubAgentDisplayConfig,
-        description="Configuration for how to display the sub-agent response.",
+        description="Configuration for how to display the subspace response.",
     )
     evaluation_config: SubAgentEvaluationConfig = Field(
         default_factory=SubAgentEvaluationConfig,
-        description="Configuration for handling assessments of the sub-agent response.",
+        description="Configuration for handling assessments of the subspace response.",
     )
 
     @model_validator(mode="after")

@@ -1,0 +1,13 @@
+component: Toolkit
+kind: Changed
+body: >-
+  Subspace settings and chat text now say "subspace" for a space used as a
+  tool by another space. In the subspace settings: "Use Subspace References",
+  "Parameter Description Subspace Message", "Subspace Answer Substring Config"
+  and the help texts. In the chat: the steps shown while a subspace runs, and
+  the assessment label "Subspaces". Setting keys, stored settings and default
+  prompts are unchanged.
+time: 2026-12-21T15:00:00.000000+01:00
+custom:
+    Audience: admin
+    Ticket: UN-31891
