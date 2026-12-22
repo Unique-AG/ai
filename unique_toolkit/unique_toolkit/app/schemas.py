@@ -167,6 +167,10 @@ class McpTool(BaseModel):
     is_connected: bool = Field(
         description="Whether the tool is connected to the MCP server. This is a Unique specific field.",
     )
+    permission: Optional[str] = Field(
+        default=None,
+        description="How the space runs the tool, for example `AUTO_APPROVE` or `ASK_FOR_CONFIRMATION`. Kept as a plain string so an unknown value never fails event validation. This is a Unique specific field.",
+    )
 
 
 class McpServer(BaseModel):
