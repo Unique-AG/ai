@@ -82,7 +82,7 @@ List folders and files in the current (or specified) directory. At the root (`/`
 **Synopsis:**
 
 ```
-ls [target] [--limit N] [--skip N] [--all]
+ls [target] [--limit N] [--skip N] [--all] [--depth N]
 ```
 
 **Arguments:**
@@ -90,9 +90,10 @@ ls [target] [--limit N] [--skip N] [--all]
 | Argument | Description |
 |----------|-------------|
 | `target` | Optional. Folder name, absolute path, or scope ID to list. Defaults to current directory. |
-| `--limit`, `-l` | Maximum number of folders and of files to show (1-1000). Default 50. |
+| `--limit`, `-l` | Maximum number of folders and of files to show (1-1000). Default 50. Fewer are shown when the output would exceed 24,000 bytes. |
 | `--skip` | Skip this many folders and files first, to page through a large folder. Default 0. |
-| `--all`, `-a` | Show up to 1000 folders and 1000 files. Cannot be combined with `--limit`. |
+| `--all`, `-a` | Show up to 1000 folders and 1000 files, as many as fit in 24,000 bytes of output. Cannot be combined with `--limit`. |
+| `--depth`, `-d` | List this many folder levels as one tree (1-5). Default 1. Above 1 it cannot be combined with `--limit` or `--all`; `--skip` starts the target's own subfolders and files at that row. |
 
 By default `ls` shows the first 50 folders and the first 50 files. When a folder holds more, the output says which rows are shown and prints the command for the rest (see below).
 
@@ -129,7 +130,31 @@ showing files 1-50 of 100
 more: unique-cli ls /Reports/Q1 --skip 50 (or: unique-cli ls /Reports/Q1 --all)
 ```
 
+One `ls` prints at most 24,000 bytes. With long names, or with `--all`, fewer rows than asked can be shown; the note then says `output limit 24000 bytes reached: fewer rows shown`, and `more:` continues after the rows shown.
+
 In a task-scoped chat some files may be hidden. The note then says `read` instead of `showing` and names how many rows the scope hid, for example `read files 1-50 of 100 (13 file(s) hidden by task scope)`.
+
+**Several levels at once (`--depth`):**
+
+With `--depth N` above 1, `ls` lists the folder and the folders below it, N levels deep, as one indented tree of names and IDs (no size or date):
+
+```
+/Reports> ls --depth 2
+Q1/                       scope_jkl012
+  Archive/ (+12 files below)  scope_abc111
+  annual.pdf              cont_mno345
+summary.docx              cont_xyz789
+2 folder(s), 2 file(s) shown, up to 2 level(s) deep
+Folders at level 2 are shown without their contents; (+N files below) counts the files under them. To open one: unique-cli ls <id> --depth 2
+```
+
+- Files deeper than N are counted on the deepest folder shown, as `(+K files below)`.
+- A folder is opened only when all its subfolders fit in the limit of 200 folders, and at most 400 folder rows are read per call, including rows the task scope hides. Otherwise it is shown as `(not opened)`. Only the target itself is listed in part, when it has more than 200 subfolders.
+- When the whole tree holds more than 500 files, files are listed folder by folder in the opened folders and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read. A folder whose files were cut is shown as `(partly listed)`, and folders at the last level as `(contents not listed)`.
+- One call prints at most 24,000 bytes, as a one-level `ls` does, so harnesses that shorten long shell output (Claude Code from about 30,000 characters, Pi from 50 KB, Codex from about 64 KB) receive it whole. Long folder and file names therefore lower the number of rows shown; the note says when this limit cut the listing.
+- A cut listing ends with `Continue with:` and one exact command per folder left out: `ls <id> --depth K` for a folder not opened, `ls <id> --skip S --limit 200` for files cut, and `ls <target> --depth N --skip S` for the target's remaining subfolders. `S` counts rows read, including rows the task scope hid, so following the commands reaches every folder and file without walking the levels above again. A continuation can repeat some rows. It skips none as long as the server returns a folder's rows in the same order on every call; the folder and file listings sort by nothing today, so a change between calls (an upload, a move, a different query plan) can shift rows from one page to another.
+- Task scope applies as for a single folder: folders and files outside it are not shown.
+- At the root (`/`) `--depth` lists one level and says to run it on a folder.
 
 **One-shot examples:**
 
@@ -146,8 +171,11 @@ unique-cli ls scope_abc123
 # Next page of a large folder
 unique-cli ls /Reports/Q1 --skip 50
 
-# Everything in a folder (up to 1000 folders and 1000 files)
+# Everything in a folder (up to 1000 folders and 1000 files, within 24,000 bytes)
 unique-cli ls /Reports/Q1 --all
+
+# Three folder levels as one tree
+unique-cli ls /Reports --depth 3
 ```
 
 ---

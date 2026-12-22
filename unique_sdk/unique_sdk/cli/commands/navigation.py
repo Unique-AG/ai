@@ -7,6 +7,11 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 import unique_sdk
+from unique_sdk.cli.commands.ls_tree import (
+    LS_MAX_DEPTH,
+    TREE_MAX_OUTPUT_BYTES,
+    list_tree,
+)
 from unique_sdk.cli.formatting import format_ls
 from unique_sdk.cli.metadata_filter import (
     _collect_filter_targets,
@@ -19,6 +24,11 @@ from unique_sdk.cli.state import ShellState
 LS_PAGE_SIZE = 100
 LS_DEFAULT_LIMIT = 50
 LS_MAX_LIMIT = 1000
+LS_DEPTH_PAGING_ERROR = "ls: --depth cannot be combined with --limit or --all"
+_ROOT_DEPTH_NOTE = (
+    "\n--depth lists one level at the root; run it on a folder: "
+    "unique-cli ls <folder> --depth N"
+)
 
 
 def cmd_pwd(state: ShellState) -> str:
@@ -94,22 +104,31 @@ def is_ls_error_output(output: str) -> bool:
     return output.startswith("ls:")
 
 
+def _row_bytes(row: Mapping[str, Any]) -> int:
+    """Lower bound of one ``ls`` row in bytes; columns are padded on top."""
+    name = str(row.get("title") or row.get("name") or row.get("key") or "?")
+    return len(name.encode("utf-8")) + len(str(row.get("id", "")).encode("utf-8")) + 30
+
+
 def _fetch_window(
     fetch_page: Callable[[int, int], Mapping[str, Any]],
     rows_key: str,
     skip: int,
     limit: int,
 ) -> tuple[list[Any], int]:
-    """Return up to *limit* rows starting at *skip*, and the API total."""
+    """Return up to *limit* rows starting at *skip*, and the API total; stop
+    early once the rows alone exceed the output limit."""
     rows: list[Any] = []
     total: int | None = None
     offset = skip
-    while len(rows) < limit:
+    size = 0
+    while len(rows) < limit and size <= TREE_MAX_OUTPUT_BYTES:
         take = min(LS_PAGE_SIZE, limit - len(rows))
         result = fetch_page(offset, take)
         page = result.get(rows_key, [])
         total = result.get("totalCount", total)
         rows.extend(page)
+        size += sum(_row_bytes(row) for row in page)
         offset += len(page)
         if len(page) < take or (total is not None and offset >= total):
             break
@@ -123,11 +142,13 @@ def _window_note(
     shown: dict[str, int],
     totals: dict[str, int],
     hidden_files: int = 0,
+    size_cut: bool = False,
 ) -> str:
     """Say which rows this call read and how to list the rest; empty when complete.
 
     ``shown`` counts rows read from the server. ``hidden_files`` of them were
     dropped by the task scope and are not printed, so the wording says "read".
+    *size_cut* means the output limit, not *limit*, ended this window.
     """
     parts: list[str] = []
     for kind in ("folders", "files"):
@@ -145,13 +166,19 @@ def _window_note(
     note = f"\n{verb} " + ", ".join(parts)
     if hidden_files:
         note += f" ({hidden_files} file(s) hidden by task scope)"
-    if any(skip + shown[kind] < totals[kind] for kind in shown):
+    if size_cut:
+        note += (
+            f"\noutput limit {TREE_MAX_OUTPUT_BYTES} bytes reached: fewer rows shown"
+        )
+    unread = [shown[kind] for kind in shown if skip + shown[kind] < totals[kind]]
+    if unread:
         quoted = shlex.quote(label)
         limit_arg = "" if limit == LS_DEFAULT_LIMIT else f" --limit {limit}"
-        note += f"\nmore: unique-cli ls {quoted} --skip {skip + limit}{limit_arg}"
+        step = min((n for n in unread if n), default=limit)
+        note += f"\nmore: unique-cli ls {quoted} --skip {skip + step}{limit_arg}"
         # --all restarts at row 0, so it only helps when it would show more
         # than this window already does; at the cap it would repeat rows.
-        if skip == 0 and limit < LS_MAX_LIMIT:
+        if skip == 0 and limit < LS_MAX_LIMIT and not size_cut:
             note += f" (or: unique-cli ls {quoted} --all)"
     return note
 
@@ -163,13 +190,19 @@ def cmd_ls(
     skip: int = 0,
     limit: int = LS_DEFAULT_LIMIT,
     all_items: bool = False,
+    depth: int = 1,
 ) -> str:
     """List folders and files at the given (or current) path.
 
     Shows up to *limit* folders and *limit* files starting at *skip*
     (``all_items`` raises *limit* to ``LS_MAX_LIMIT``). When more exist, the
     output says which rows are shown and ends with the ``ls`` call for the rest.
+    A *depth* above 1 lists that many folder levels as one tree (``ls_tree``).
     """
+    if not 1 <= depth <= LS_MAX_DEPTH:
+        return f"ls: --depth must be between 1 and {LS_MAX_DEPTH}"
+    if depth > 1 and (all_items or limit != LS_DEFAULT_LIMIT):
+        return LS_DEPTH_PAGING_ERROR
     if all_items and limit != LS_DEFAULT_LIMIT:
         return "ls: --all and --limit cannot be combined"
     if all_items:
@@ -192,6 +225,9 @@ def cmd_ls(
                 f"ls: permission denied: target is outside your task scope "
                 f"({state.scope_denial_hint()})."
             )
+
+        if depth > 1 and scope_id is None:
+            return cmd_ls(state, target, skip=skip) + _ROOT_DEPTH_NOTE
 
         # The scoped root lists a fixed set of folders; there is nothing to page.
         if (
@@ -284,6 +320,10 @@ def cmd_ls(
             )
             if path_error:
                 return path_error
+            if depth > 1:
+                return list_tree(
+                    state, label=label, scope_id=scope_id, depth=depth, skip=skip
+                )
 
         folder_params: dict[str, Any] = {}
         if scope_id:
@@ -301,6 +341,10 @@ def cmd_ls(
             skip,
             limit,
         )
+        # Files past the folders read cannot be shown: ``--skip`` moves both kinds.
+        file_limit = limit
+        if len(folders) < limit and skip + len(folders) < total_folders:
+            file_limit = max(len(folders), 1)
         # Every file lives in a folder, so the root has no files of its own.
         files: list[Any] = []
         total_files = 0
@@ -315,7 +359,7 @@ def cmd_ls(
                 ),
                 "contentInfos",
                 skip,
-                limit,
+                file_limit,
             )
 
         if scope_id and not folders and not files and skip == 0:
@@ -334,44 +378,62 @@ def cmd_ls(
         # Folder-only filters keep every file (each passes the folderIdPath
         # leaf); the verdict is cached per content id. See UN-21780.
         # The paging note counts rows read from the server, before the scope filter.
-        scanned_folders = len(folders)
-        scanned_files = len(files)
-        if state.workspace_metadata_filter is not None:
-            folders = [
-                folder
-                for folder in folders
-                if state.folder_allowed_by_metadata_filter(str(folder.get("id", "")))
-            ]
-            files = [
-                f for f in files if state.is_content_within_workspace(f.get("id", ""))
-            ]
-        hidden_folders = scanned_folders - len(folders)
-        note = _window_note(
-            target if target is not None else resolved_path,
-            skip,
-            limit,
-            {"folders": scanned_folders, "files": scanned_files},
-            {"folders": total_folders, "files": total_files},
-            hidden_files=scanned_files - len(files),
-        )
+        scoped = state.workspace_metadata_filter is not None
+        folder_ok = [
+            not scoped
+            or state.folder_allowed_by_metadata_filter(str(folder.get("id", "")))
+            for folder in folders
+        ]
+        file_ok = [
+            not scoped or state.is_content_within_workspace(f.get("id", ""))
+            for f in files
+        ]
+        label = target if target is not None else resolved_path
 
-        output = format_ls(folders, files)
-        if state.workspace_metadata_filter is not None:
-            # ``files`` is only the current API page, so the in-scope count is
-            # per-page, not the folder total. Report it as the shown-in-scope
-            # count and keep the API ``totalCount`` as the folder's real size,
-            # rather than overwriting total_files with the page length (which
-            # would silently undercount paginated folders). See UN-21780.
-            summary = (
-                f"\n{total_folders} folder(s), {len(files)} file(s) in task scope "
-                f"(of {total_files} in folder)"
+        def render(rows: int) -> str:
+            kept_folders = [f for f, ok in zip(folders[:rows], folder_ok) if ok]
+            kept_files = [f for f, ok in zip(files[:rows], file_ok) if ok]
+            read_folders = min(len(folders), rows)
+            read_files = min(len(files), rows)
+            note = _window_note(
+                label,
+                skip,
+                limit,
+                {"folders": read_folders, "files": read_files},
+                {"folders": total_folders, "files": total_files},
+                hidden_files=read_files - len(kept_files),
+                size_cut=rows < max(len(folders), len(files)),
             )
-            if hidden_folders:
-                summary += f" ({hidden_folders} folder(s) hidden by task scope)"
+            output = format_ls(kept_folders, kept_files)
+            if scoped:
+                # ``files`` is only the current API page, so the in-scope count is
+                # per-page, not the folder total. Report it as the shown-in-scope
+                # count and keep the API ``totalCount`` as the folder's real size,
+                # rather than overwriting total_files with the page length (which
+                # would silently undercount paginated folders). See UN-21780.
+                summary = (
+                    f"\n{total_folders} folder(s), {len(kept_files)} file(s) in task "
+                    f"scope (of {total_files} in folder)"
+                )
+                hidden_folders = read_folders - len(kept_folders)
+                if hidden_folders:
+                    summary += f" ({hidden_folders} folder(s) hidden by task scope)"
+                return output + summary + note
+            summary = f"\n{total_folders} folder(s), {total_files} file(s)"
             return output + summary + note
 
-        summary = f"\n{total_folders} folder(s), {total_files} file(s)"
-        return output + summary + note
+        rows = max(len(folders), len(files))
+        result = render(rows)
+        if len(result.encode("utf-8")) <= TREE_MAX_OUTPUT_BYTES or rows <= 1:
+            return result
+        low, high = 1, rows - 1
+        while low < high:
+            middle = (low + high + 1) // 2
+            if len(render(middle).encode("utf-8")) <= TREE_MAX_OUTPUT_BYTES:
+                low = middle
+            else:
+                high = middle - 1
+        return render(low)
 
     except (ValueError, unique_sdk.UniqueError) as e:
         return f"ls: {e}"
