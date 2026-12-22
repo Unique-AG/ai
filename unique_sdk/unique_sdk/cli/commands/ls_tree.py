@@ -10,7 +10,6 @@ from typing import Any
 
 import unique_sdk
 from unique_sdk import Content, Folder
-from unique_sdk.cli.formatting import _pad_columns
 from unique_sdk.cli.metadata_filter import direct_children_filter
 from unique_sdk.cli.state import ShellState
 
@@ -20,8 +19,12 @@ TREE_MAX_FOLDER_ROWS = 2 * TREE_MAX_FOLDERS
 TREE_MAX_FILES = 500
 TREE_WORKERS = 8
 TREE_MAX_SCANNED = 2000
-CONTINUE_LIMIT = 200
+CONTINUE_LIMIT = 50
+TREE_MAX_OUTPUT_BYTES = 24_000
 _PAGE = 100
+_NOTES_BYTES = 2_000
+_MARK_BYTES = 41
+_COMMAND_BYTES = 44
 
 
 @dataclass
@@ -47,6 +50,28 @@ class _Walk:
     unopened: list[str]
     root_rows: int
     root_total: int
+    used_bytes: int
+    root_cut_by_size: bool
+
+
+def _size(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def _row_bytes(label: str, row_id: str) -> int:
+    return _size(label) + 2 + _size(row_id) + 1
+
+
+def _command_bytes(folder_id: str) -> int:
+    return _COMMAND_BYTES + _size(folder_id)
+
+
+def _folder_bytes(name: object, folder_id: str, level: int, depth: int) -> int:
+    """A folder row with its longest markers, plus a continuation command when the
+    folder is above the last level."""
+    label = "  " * (level - 1) + _one_line(name) + "/"
+    command = _command_bytes(folder_id) if level < depth else 0
+    return _row_bytes(label, folder_id) + _MARK_BYTES + command
 
 
 def _folder_page(
@@ -73,20 +98,22 @@ def _read_folders(
     *,
     start: int,
     upto: int,
-) -> list[Folder.FolderInfo] | unique_sdk.UniqueError:
+) -> tuple[list[Folder.FolderInfo], unique_sdk.UniqueError | None]:
     rows = list(first)
     while len(rows) < upto:
         take = min(_PAGE, upto - len(rows))
         result = _folder_page(state, parent_id, start + len(rows), take)
         if isinstance(result, unique_sdk.UniqueError):
-            return result
+            return rows, result
         if not result[0]:
             break
         rows.extend(result[0])
-    return rows[:upto]
+    return rows, None
 
 
-def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
+def _walk(
+    state: ShellState, root_id: str, depth: int, skip: int, byte_room: int
+) -> _Walk:
     """Breadth-first walk that opens a folder only when all its subfolders fit;
     *skip* applies to the target's own subfolders only."""
     folders = {root_id: _Folder(id=root_id, name="", level=0)}
@@ -94,15 +121,20 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
     unopened: list[str] = []
     frontier = [root_id]
     root_rows = root_total = rows_read = 0
+    root_cut_by_size = False
+    used = 2 * _command_bytes(root_id)
     with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
         for level in range(1, depth + 1):
             next_frontier: list[str] = []
-            for start in range(0, len(frontier), TREE_WORKERS):
-                batch = frontier[start : start + TREE_WORKERS]
-                room = min(
-                    TREE_MAX_FOLDERS - (len(folders) - 1),
-                    TREE_MAX_FOLDER_ROWS - rows_read,
-                )
+            done = 0
+            while done < len(frontier):
+                row_room = TREE_MAX_FOLDER_ROWS - rows_read
+                if row_room <= 0:
+                    unopened.extend(frontier[done:])
+                    break
+                batch = frontier[done : done + min(TREE_WORKERS, row_room)]
+                done += len(batch)
+                room = min(TREE_MAX_FOLDERS - (len(folders) - 1), row_room)
                 take = max(1, min(_PAGE, room // len(batch))) if room > 0 else 1
                 firsts = list(
                     pool.map(
@@ -117,7 +149,7 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
                     for f in firsts
                     if not isinstance(f, unique_sdk.UniqueError)
                 )
-                reserved = 0
+                reserved = reserved_bytes = 0
                 opened: list[tuple[_Folder, list[Folder.FolderInfo]]] = []
                 for parent_id, first in zip(batch, firsts):
                     parent = folders[parent_id]
@@ -135,21 +167,39 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
                         unopened.append(parent_id)
                         continue
                     first_row = skip if parent_id == root_id else 0
-                    rows = _read_folders(
+                    rows, error = _read_folders(
                         state,
                         parent_id,
                         page,
                         start=first_row,
                         upto=min(max(total - first_row, 0), TREE_MAX_FOLDERS),
                     )
-                    if isinstance(rows, unique_sdk.UniqueError):
+                    rows_read += len(rows) - len(page)
+                    if error is not None:
                         unlistable.append(parent_id)
                         continue
+                    costs = [
+                        _folder_bytes(
+                            i.get("name", "?"), str(i.get("id", "")), level, depth
+                        )
+                        for i in rows
+                    ]
+                    free = byte_room - used - reserved_bytes
+                    if sum(costs) > free:
+                        if parent_id != root_id:
+                            unopened.append(parent_id)
+                            continue
+                        fit = 0
+                        while fit < len(rows) and costs[fit] <= free:
+                            free -= costs[fit]
+                            fit += 1
+                        rows = rows[:fit]
+                        root_cut_by_size = True
+                    reserved_bytes += sum(costs[: len(rows)])
                     parent.opened = True
                     parent.folders_read = first_row + len(rows)
                     parent.capped = total > parent.folders_read
                     reserved += len(rows)
-                    rows_read += len(rows) - len(page)
                     opened.append((parent, rows))
                 if state.workspace_metadata_filter is not None:
                     state.prefetch_scope_paths(
@@ -166,10 +216,15 @@ def _walk(state: ShellState, root_id: str, depth: int, skip: int) -> _Walk:
                         folders[child_id] = _Folder(
                             id=child_id, name=str(info.get("name", "?")), level=level
                         )
+                        used += _folder_bytes(
+                            folders[child_id].name, child_id, level, depth
+                        )
                         parent.children.append(child_id)
                         next_frontier.append(child_id)
             frontier = next_frontier
-    return _Walk(folders, unlistable, unopened, root_rows, root_total)
+    return _Walk(
+        folders, unlistable, unopened, root_rows, root_total, used, root_cut_by_size
+    )
 
 
 def _subtree_filter(scope_id: str) -> dict[str, Any]:
@@ -232,7 +287,9 @@ class _PerFolder:
     rows: list[Content.ContentInfo] = field(default_factory=list)
     scanned: int = 0
     limit_hit: bool = False
+    size_limit_hit: bool = False
     scan_limit_hit: bool = False
+    used_bytes: int = 0
     failed: list[str] = field(default_factory=list)
     files_read: dict[str, int] = field(default_factory=dict)
     complete: set[str] = field(default_factory=set)
@@ -242,8 +299,18 @@ def _scan_take(scanned: int) -> int:
     return max(1, min(_PAGE, TREE_MAX_SCANNED - scanned))
 
 
+def _file_bytes(row: Content.ContentInfo, level: int) -> int:
+    title = _one_line(row.get("title") or row.get("key") or "?")
+    return _row_bytes("  " * level + title, str(row.get("id", "?")))
+
+
 def _files_per_folder(
-    state: ShellState, folder_ids: list[str], starts: dict[str, int]
+    state: ShellState,
+    folder_ids: list[str],
+    starts: dict[str, int],
+    *,
+    levels: dict[str, int],
+    byte_room: int,
 ) -> _PerFolder:
     """In-scope files directly in each folder, shallow first, up to the caps;
     ``files_read`` counts rows read, shown or hidden by the task scope."""
@@ -273,6 +340,12 @@ def _files_per_folder(
                             out.limit_hit = True
                             out.files_read[folder_id] = offset
                             return out
+                        cost = _file_bytes(row, levels[folder_id]) if ok else 0
+                        if out.used_bytes + cost > byte_room:
+                            out.size_limit_hit = True
+                            out.files_read[folder_id] = offset
+                            return out
+                        out.used_bytes += cost
                         offset += 1
                         out.scanned += 1
                         if ok:
@@ -360,6 +433,10 @@ def _one_line(text: object) -> str:
     return " ".join(str(text).splitlines())
 
 
+def _tree_lines(table: list[list[str]]) -> list[str]:
+    return [f"{label}  {row_id}" for label, row_id in table]
+
+
 def _render(
     folders: dict[str, _Folder],
     root_id: str,
@@ -404,12 +481,6 @@ def list_tree(
 ) -> str:
     """List *scope_id* and the folders below it, *depth* levels deep; *skip*
     starts the target's own subfolders and files at that row, as in one-level ``ls``."""
-    walk = _walk(state, scope_id, depth, skip)
-    if scope_id in walk.unlistable:
-        return f"ls: cannot list {label} (not listable)"
-    folders = walk.folders
-    root = folders[scope_id]
-    opened = [f.id for f in folders.values() if f.opened]
     total_files: int | None = None
     rows: list[Content.ContentInfo] = []
     if not skip:
@@ -421,10 +492,36 @@ def list_tree(
             rows, total_files = [], None
     if total_files is not None and len(rows) < total_files <= TREE_MAX_FILES:
         rows, total_files = [], None
+    room = TREE_MAX_OUTPUT_BYTES - _NOTES_BYTES
+    files_need = room // 2
+    if total_files is not None and total_files <= TREE_MAX_FILES:
+        files_need = min(files_need, sum(_file_bytes(r, depth) for r in rows))
+    walk = _walk(state, scope_id, depth, skip, room - files_need)
+    if scope_id in walk.unlistable:
+        return f"ls: cannot list {label} (not listable)"
+    folders = walk.folders
+    root = folders[scope_id]
+    opened = [f.id for f in folders.values() if f.opened]
     per_folder = bool(skip) or total_files is None or total_files > TREE_MAX_FILES
+    byte_room = TREE_MAX_OUTPUT_BYTES - _NOTES_BYTES - walk.used_bytes
+    mask: list[bool] = []
+    if not per_folder:
+        mask = _scope_mask(state, rows)
+        shown_bytes = 0
+        for row, ok in zip(rows, mask):
+            owner = folders.get(str(row.get("ownerId", "")))
+            if ok and owner is not None and owner.opened:
+                shown_bytes += _file_bytes(row, owner.level)
+        per_folder = shown_bytes > byte_room
     found = _PerFolder()
     if per_folder:
-        found = _files_per_folder(state, opened, {scope_id: skip})
+        found = _files_per_folder(
+            state,
+            opened,
+            {scope_id: skip},
+            levels={fid: folders[fid].level for fid in opened},
+            byte_room=byte_room,
+        )
         files_returned = found.scanned
         rows = found.rows
         hidden = found.scanned - len(found.rows)
@@ -435,7 +532,6 @@ def list_tree(
             folders[fid].files_failed = fid in found.failed
     else:
         files_returned = len(rows)
-        mask = _scope_mask(state, rows)
         hidden = mask.count(False)
         rows = [r for r, ok in zip(rows, mask) if ok]
         for fid in opened:
@@ -458,7 +554,7 @@ def list_tree(
         folders, scope_id, depth, unopened, mark_unlisted=per_folder
     )
     last_level = any(f.level == depth and not f.opened for f in folders.values())
-    output = "\n".join(_pad_columns(table)) if table else "(empty)"
+    output = "\n".join(_tree_lines(table)) if table else "(empty)"
     shown_folders = len(folders) - 1
     shown_files = sum(len(f.files) for f in folders.values())
     below = sum(f.files_below for f in folders.values() if f is not root)
@@ -487,6 +583,11 @@ def list_tree(
             f"stopped after reading {found.scanned} files: some folders' files "
             "are not listed (see Continue with)."
         )
+    if found.size_limit_hit:
+        lines.append(
+            f"output limit {TREE_MAX_OUTPUT_BYTES} bytes reached: some folders' "
+            "files are not listed (see Continue with)."
+        )
     if found.limit_hit:
         lines.append(
             f"file limit {TREE_MAX_FILES} reached: some folders' files are not "
@@ -501,7 +602,11 @@ def list_tree(
     elif below:
         lines.append("(+N files below) counts files in folders not opened.")
     if root.capped or skip:
-        limit_note = f"folder limit {TREE_MAX_FOLDERS} reached: " if root.capped else ""
+        limit_note = ""
+        if walk.root_cut_by_size:
+            limit_note = f"output limit {TREE_MAX_OUTPUT_BYTES} bytes reached: "
+        elif root.capped:
+            limit_note = f"folder limit {TREE_MAX_FOLDERS} reached: "
         window = (
             f"showing subfolders {skip + 1}-{root.folders_read}"
             if root.folders_read > skip

@@ -151,10 +151,12 @@ def _window_note(
     note = f"\n{verb} " + ", ".join(parts)
     if hidden_files:
         note += f" ({hidden_files} file(s) hidden by task scope)"
-    if any(skip + shown[kind] < totals[kind] for kind in shown):
+    unread = [shown[kind] for kind in shown if skip + shown[kind] < totals[kind]]
+    if unread:
         quoted = shlex.quote(label)
         limit_arg = "" if limit == LS_DEFAULT_LIMIT else f" --limit {limit}"
-        note += f"\nmore: unique-cli ls {quoted} --skip {skip + limit}{limit_arg}"
+        step = min((n for n in unread if n), default=limit)
+        note += f"\nmore: unique-cli ls {quoted} --skip {skip + step}{limit_arg}"
         # --all restarts at row 0, so it only helps when it would show more
         # than this window already does; at the cap it would repeat rows.
         if skip == 0 and limit < LS_MAX_LIMIT:
