@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -194,7 +194,7 @@ def test_depth_two_lists_two_levels_and_counts_deeper_files(api: FakeApi) -> Non
     assert "in_a1.pdf" not in out and "in_a1x.pdf" not in out
     assert "unreachable" not in out
     assert "3 folder(s), 3 file(s) shown, up to 2 level(s) deep" in out
-    assert "unique-cli ls <id> --depth 3" in out
+    assert "To open one: unique-cli ls <id> --depth 2" in out
     assert api.content_filters == [ls_tree._subtree_filter("scope_r")]
     assert sorted(api.folder_calls) == ["scope_a", "scope_b", "scope_r"]
     assert is_ls_error_output(out) is False
@@ -804,3 +804,70 @@ def test_following_commands_past_the_file_limit_counts_rows_read(
     with patch("unique_sdk.Content.get_info", side_effect=content_info):
         seen, _ = _follow(make_state, "unique-cli ls scope_r --depth 2")
     assert seen == expected - hidden
+
+
+def test_task_scope_caps_folder_rows_read(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: Folders hidden by the task scope still count toward a read cap.
+    Why this matters: Each hidden row costs a scope check and a path lookup.
+    Setup summary: 100 folders with 30 subfolders each; only C00 is in scope.
+    """
+    _build_tree(monkeypatch, api, top=100, subs=lambda i: 30)
+    state = _state()
+    state.workspace_metadata_filter = {
+        "path": ["folderIdPath"],
+        "operator": "contains",
+        "value": "scope_r",
+    }
+    checked: list[str] = []
+    prefetched: list[str] = []
+
+    def allowed(scope_id: str) -> bool:
+        checked.append(scope_id)
+        return "_c" not in scope_id or scope_id.endswith("_c00")
+
+    def prefetch(ids: Iterable[str], *, workers: int) -> None:
+        prefetched.extend(ids)
+
+    monkeypatch.setattr(state, "folder_allowed_by_metadata_filter", allowed)
+    monkeypatch.setattr(state, "prefetch_scope_paths", prefetch)
+    out = cmd_ls(state, depth=2)
+    assert len([c for c in checked if c != "scope_r"]) <= 400
+    assert len(prefetched) <= 400
+    assert "(not opened)" in out and "_c01" not in out
+
+
+def test_root_file_failure_never_moves_backwards(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed file query on a wide target keeps the folder continuation moving forward."""
+    _build_tree(monkeypatch, api, top=450, subs=lambda i: 0, root_files=3)
+    api.denied_file_folders = {"scope_r"}
+    out = cmd_ls(_state(), "scope_r", depth=2, skip=200)
+    assert "showing subfolders 201-400 of 450." in out
+    assert "not listable: scope_r" in out
+    assert "  unique-cli ls scope_r --depth 2 --skip 400" in out
+    assert "  unique-cli ls scope_r --skip 200 --limit 200" in out
+    assert "--skip 0" not in out and "--skip 200\n" not in out
+
+
+def test_last_level_folders_are_marked_when_files_listed_per_folder(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Folders at the last level never look empty when files are listed folder by folder."""
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
+    out = cmd_ls(_state(), depth=2)
+    assert "A1/ (contents not listed)" in out
+    assert "Folders at level 2 are shown without their contents. To open one" in out
+
+
+def test_names_with_line_breaks_stay_on_one_row(api: FakeApi) -> None:
+    """A title with a line break cannot add a fake Continue with line."""
+    api.files = [
+        *FILES,
+        {**_file("x", "scope_a"), "title": "a\n  unique-cli ls scope_zz --depth 5"},
+    ]
+    out = cmd_ls(_state(), depth=2)
+    assert "\n  unique-cli ls scope_zz" not in out
+    assert "a   unique-cli ls scope_zz --depth 5" in out

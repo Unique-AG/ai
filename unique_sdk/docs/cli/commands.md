@@ -143,12 +143,12 @@ Q1/                       scope_jkl012
   annual.pdf              cont_mno345
 summary.docx              cont_xyz789
 2 folder(s), 2 file(s) shown, up to 2 level(s) deep
-(+N files below) marks folders with files deeper than 2 level(s): unique-cli ls <id> --depth 3
+Folders at level 2 are shown without their contents; (+N files below) counts the files under them. To open one: unique-cli ls <id> --depth 2
 ```
 
 - Files deeper than N are counted on the deepest folder shown, as `(+K files below)`.
-- A folder is opened only when all its subfolders fit in the limit of 200 folders. Otherwise it is shown as `(not opened)`. Only the target itself is listed in part, when it has more than 200 subfolders.
-- When the whole tree holds more than 500 files, files are listed folder by folder in the opened folders and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read. A folder whose files were cut is shown as `(partly listed)`.
+- A folder is opened only when all its subfolders fit in the limit of 200 folders, and at most 400 folder rows are read per call, including rows the task scope hides. Otherwise it is shown as `(not opened)`. Only the target itself is listed in part, when it has more than 200 subfolders.
+- When the whole tree holds more than 500 files, files are listed folder by folder in the opened folders and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read. A folder whose files were cut is shown as `(partly listed)`, and folders at the last level as `(contents not listed)`.
 - A cut listing ends with `Continue with:` and one exact command per folder left out: `ls <id> --depth K` for a folder not opened, `ls <id> --skip S --limit 200` for files cut, and `ls <target> --depth N --skip S` for the target's remaining subfolders. `S` counts rows read, including rows the task scope hid, so following the commands reaches every folder and file without walking the same rows twice. Rows may repeat; none are missed.
 - Task scope applies as for a single folder: folders and files outside it are not shown.
 - At the root (`/`) `--depth` lists one level and says to run it on a folder.
