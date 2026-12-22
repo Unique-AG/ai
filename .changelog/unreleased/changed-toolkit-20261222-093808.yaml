@@ -4,6 +4,8 @@ body: >-
   `unique_toolkit._common.base_model_type_attribute` (`BaseModelType`,
   `convert_to_base_model_type` and the `Parameter` helpers) is deprecated and
   will be removed in 2027.06. Importing it now emits a `DeprecationWarning`.
+  No Unique repository imports it outside its own tests. Contact the toolkit
+  team before then if you depend on it.
 time: 2026-12-22T09:38:08+01:00
 custom:
     Audience: developer
