@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0/api_resources/message/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.52.0/api_resources/message/">
       
       
         <link rel="prev" href="../llm_models/">
@@ -2610,16 +2610,24 @@
 <details class="example">
 <summary><code>unique_sdk.Message.create</code> - Create a new message</summary>
 <p>Create a new message in a chat.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><code>Message.create</code> is not idempotent. Like every SDK call it is retried after a 5xx response, so a request that reached the server before the error can create the message twice.</p>
+</div>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>chatId</code> (str, required) - Chat ID to create message in</li>
 <li><code>assistantId</code> (str, required) - Assistant ID associated with the message</li>
-<li><code>role</code> (Literal["ASSISTANT"], required) - Message role (must be "ASSISTANT")</li>
+<li><code>role</code> (Literal["ASSISTANT", "USER"], required) - Message role. A <code>USER</code> message is stored without running the assistant</li>
 <li><code>text</code> (str, optional) - Message text content</li>
+<li><code>originalText</code> (str, optional) - The text as the user wrote it, when <code>text</code> differs</li>
 <li><code>references</code> (List[Reference], optional) - List of source references. See <a href="#messagereference"><code>Message.Reference</code></a> for structure.</li>
 <li><code>debugInfo</code> (Dict[str, Any], optional) - Debug information dictionary</li>
-<li><code>completedAt</code> (datetime, optional) - Completion timestamp</li>
-<li><code>correlation</code> (<a href="#messagecorrelation"><code>Correlation</code></a>, optional) - Correlation data to link this message to a parent message in another chat</li>
+<li><code>completedAt</code> (datetime | str, optional) - Completion timestamp. A <code>datetime</code> is sent as an ISO 8601 string in UTC; a naive one is read as UTC. A string is sent unchanged</li>
+<li><code>correlation</code> (<a href="#messagecorrelation"><code>Correlation</code></a>, optional) - Correlation data to link this message to a parent message in another chat. In a harness subagent chat, <code>parentChatId</code> must be the chat holding the launch step, otherwise the call fails with 400</li>
+<li><code>segmentKind</code> (Literal["PROCESS", "PREFACE", "ANSWER"], optional) - Segment kind of an <code>ASSISTANT</code> message</li>
+<li><code>responseTurnId</code> (str, optional) - Turn the <code>ASSISTANT</code> segment belongs to</li>
+<li><code>segmentIndex</code> (int, optional) - Position of the <code>ASSISTANT</code> segment in its turn</li>
 </ul>
 <p><strong>Returns:</strong></p>
 <p>Returns a <a href="#message"><code>Message</code></a> object.</p>
@@ -2669,7 +2677,7 @@
 <li><code>references</code> (List[Reference], optional) - List of source references. See <a href="#messagereference"><code>Message.Reference</code></a> for structure.</li>
 <li><code>gptRequest</code> (Dict[str, Any], optional) - GPT request data</li>
 <li><code>debugInfo</code> (Dict[str, Any], optional) - Debug information dictionary</li>
-<li><code>completedAt</code> (datetime, optional) - Completion timestamp</li>
+<li><code>completedAt</code> (datetime | str, optional) - Completion timestamp. A <code>datetime</code> is sent as an ISO 8601 string in UTC; a naive one is read as UTC. A string is sent unchanged</li>
 </ul>
 <p><strong>Returns:</strong></p>
 <p>Returns a <a href="#message"><code>Message</code></a> object.</p>
@@ -2701,10 +2709,11 @@
 <li><code>text</code> (str, optional) - Updated message text</li>
 <li><code>references</code> (List[Reference], optional) - List of source references. See <a href="#messagereference"><code>Message.Reference</code></a> for structure.</li>
 <li><code>debugInfo</code> (Dict[str, Any], optional) - Debug information dictionary</li>
-<li><code>completedAt</code> (datetime, optional) - Completion timestamp</li>
-<li><code>startedStreamingAt</code> (datetime, optional) - When streaming started</li>
-<li><code>stoppedStreamingAt</code> (datetime, optional) - When streaming stopped</li>
+<li><code>completedAt</code> (datetime | str, optional) - Completion timestamp</li>
+<li><code>startedStreamingAt</code> (datetime | str, optional) - When streaming started</li>
+<li><code>stoppedStreamingAt</code> (datetime | str, optional) - When streaming stopped</li>
 </ul>
+<p>A <code>datetime</code> is sent as an ISO 8601 string in UTC; a naive one is read as UTC. A string is sent unchanged.</p>
 <p><strong>Returns:</strong></p>
 <p>Returns a <a href="#message"><code>Message</code></a> object.</p>
 <p><strong>Example:</strong></p>

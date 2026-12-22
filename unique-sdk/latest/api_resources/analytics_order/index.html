@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0/api_resources/analytics_order/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.52.0/api_resources/analytics_order/">
       
       
       
@@ -2362,7 +2362,8 @@
 </ul>
 <h2 id="analytics-types">Analytics types<a class="headerlink" href="#analytics-types" title="Permanent link">&para;</a></h2>
 <p>Report <code>type</code> must be one of the strings in <a href="#analytics-type-literal"><code>AnalyticsOrder.ANALYTICS_TYPE_VALUES</code></a>. The static type of <code>type</code> is <a href="#analytics-type-literal"><code>AnalyticsOrder.AnalyticsTypeLiteral</code></a> (a <code>Literal[...]</code> of the same set), matching the product <strong>AnalyticsType</strong> values:</p>
-<p><code>ACTIVE_USER</code>, <code>CHAT_INTERACTION</code>, <code>CHAT_INTERACTION_DETAILED</code>, <code>INGESTION_STAT</code>, <code>MODEL_USAGE</code>, <code>NPS</code>, <code>PRODUCT_METRICS</code>, <code>REFERENCE_STAT</code>, <code>USER_CHAT_EXPORT</code>.</p>
+<p><code>ACTIVE_USER</code>, <code>API_REQUESTS</code>, <code>CHAT_INTERACTION</code>, <code>CHAT_INTERACTION_DETAILED</code>, <code>INGESTION_STAT</code>, <code>MODEL_USAGE</code>, <code>NPS</code>, <code>PRODUCT_METRICS</code>, <code>REFERENCE_STAT</code>, <code>USER_CHAT_EXPORT</code>.</p>
+<p><code>API_REQUESTS</code> needs a backend that supports it (Unique-AG/monorepo#37034). Older backends return HTTP 400 and list the valid types.</p>
 <h2 id="methods">Methods<a class="headerlink" href="#methods" title="Permanent link">&para;</a></h2>
 <details class="example">
 <summary><code>unique_sdk.AnalyticsOrder.create</code> - Create an analytics order</summary>

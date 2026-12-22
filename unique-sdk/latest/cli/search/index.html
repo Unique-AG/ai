@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0/cli/search/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.52.0/cli/search/">
       
       
         <link rel="prev" href="../agentic_table/">
@@ -2548,6 +2548,7 @@ search &quot;growth&quot; --folder Q1
 # By scope ID
 search &quot;growth&quot; --folder scope_abc123
 </code></pre></div>
+<p>Spaces around slashes and a trailing slash are ignored, so <code>Company / Reports / Q1</code> reads as <code>Company/Reports/Q1</code>. A relative name that is not under the current directory, or is there but outside the <code>scopeIds</code> folders, is looked up under each folder of the search scope (the <code>scopeIds</code> folders, or the folders a per-message filter lets you browse). One match is used. When several folders match, the error lists their paths; when none does, the error names the accepted forms and the folders in scope. A folder found this way must still lie inside the scope.</p>
 <p>When no <code>--folder</code> is given and you are inside a folder (not at root), the search is scoped to the current directory.</p>
 <p>When at root <code>/</code>, no folder filter is applied and the search spans the entire knowledge base.</p>
 <h2 id="filtering-by-metadata">Filtering by Metadata<a class="headerlink" href="#filtering-by-metadata" title="Permanent link">&para;</a></h2>

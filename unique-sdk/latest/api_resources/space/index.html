@@ -12,7 +12,7 @@
         <meta name="author" content="Unique Team">
       
       
-        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.50.0/api_resources/space/">
+        <link rel="canonical" href="https://unique-ag.github.io/ai/unique-sdk/2026.52.0/api_resources/space/">
       
       
         <link rel="prev" href="../short_term_memory/">
@@ -1553,6 +1553,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#spacescoperuleparams" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Space.ScopeRuleParams
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#spacemcpserverstatusresponse" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2820,6 +2831,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#spacescoperuleparams" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Space.ScopeRuleParams
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#spacemcpserverstatusresponse" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3059,6 +3081,7 @@
 <li><code>subAgentSettings</code> (Dict, optional) - Tool settings for a sub-agent. See <a href="#spacesubagentsettings"><code>Space.SubAgentSettings</code></a> for structure.</li>
 <li><code>subAgentIds</code> (List[str], optional) - Full list of sub-agent assistant IDs to link to this parent space</li>
 <li><code>mcpServers</code> (List[McpServerParams], optional) - MCP servers (connectors) to attach, each with its tool selection. See <a href="#spacemcpserverparams"><code>Space.McpServerParams</code></a>. An unknown <code>mcpServerId</code> returns 404; a space-restricted server, an unknown tool name, or enabling a tool the company has disabled returns 400. Nothing is created when the input is rejected.</li>
+<li><code>scopeRules</code> (List[ScopeRuleParams], optional) - Knowledge-base folder scope and filter rules. See <a href="#spacescoperuleparams"><code>Space.ScopeRuleParams</code></a>. An invalid rule returns 400.</li>
 </ul>
 <p><strong>Returns:</strong></p>
 <p>Returns a <a href="#space"><code>Space</code></a> object.</p>
@@ -3216,6 +3239,7 @@
 <li><code>subAgentSettings</code> (Dict, optional) - Tool settings for a sub-agent. See <a href="#spacesubagentsettings"><code>Space.SubAgentSettings</code></a> for structure.</li>
 <li><code>subAgentIds</code> (List[str], optional) - Full replacement list of caller-visible linked sub-agent assistant IDs. Pass <code>[]</code> to remove all caller-visible linked sub-agents. Omit the field to keep existing links unchanged. Linked sub-agents hidden from the caller because they lack Use access are preserved by the API.</li>
 <li><code>mcpServers</code> (List[McpServerParams], optional) - MCP servers to attach or change. Only listed servers change; servers that are not listed keep their state. Pass <code>"tools": []</code> to disable a server for the space. See <a href="#spacemcpserverparams"><code>Space.McpServerParams</code></a>.</li>
+<li><code>scopeRules</code> (List[ScopeRuleParams], optional) - Full replacement list of scope rules. Omit to keep the current rules, pass <code>[]</code> to remove them all, and send a rule's <code>id</code> (from <code>Space.get_space()</code>) to keep and update that rule. See <a href="#spacescoperuleparams"><code>Space.ScopeRuleParams</code></a>.</li>
 </ul>
 <p><strong>Returns:</strong></p>
 <p>Returns a <a href="#space"><code>Space</code></a> object.</p>
@@ -3528,9 +3552,22 @@ the next message without <code>languageModel</code> runs on the space's configur
 <ul>
 <li><code>title</code> (str, required) - Chat title</li>
 <li><code>assistantId</code> (str, required) - Assistant (space) ID to attach the chat to</li>
+<li><code>source</code> (Literal["USER", "SCHEDULED_TASK", "BENCHMARK", "AGENT", "HARNESS_SUBAGENT"], optional) - Who created the chat. Omitted means <code>USER</code></li>
+<li><code>sourceId</code> (str, optional) - Parent id for <code>source</code></li>
+<li><code>visible</code> (bool, optional) - Whether the chat shows in the user's chat list. Omitted means <code>True</code></li>
 </ul>
 <p><strong>Returns:</strong></p>
 <p>Returns a <a href="#chatresult"><code>ChatResult</code></a> object.</p>
+<p><strong>Harness subagent chat:</strong> with <code>source="HARNESS_SUBAGENT"</code>, <code>sourceId</code> must be the message log id of the run's launch step, written before this call. The chat is always hidden (<code>visible</code> is ignored), and a repeat request for the same launch step returns the same chat, so a retry is safe. Errors: <code>InvalidRequestError</code> with <code>http_status</code> 404 when the launch step is not found (or not written yet), 400 when <code>sourceId</code> is missing; <code>APIError</code> with <code>http_status</code> 409 when the run's chat was deleted. Write the run's messages with <a href="../message/"><code>Message.create</code></a> and a <code>correlation</code> whose <code>parentChatId</code> is the chat holding the launch step.</p>
+<div class="highlight"><pre><span></span><code><span class="n">run_chat</span> <span class="o">=</span> <span class="n">unique_sdk</span><span class="o">.</span><span class="n">Space</span><span class="o">.</span><span class="n">create_chat</span><span class="p">(</span>
+    <span class="n">user_id</span><span class="o">=</span><span class="n">user_id</span><span class="p">,</span>
+    <span class="n">company_id</span><span class="o">=</span><span class="n">company_id</span><span class="p">,</span>
+    <span class="n">title</span><span class="o">=</span><span class="s2">&quot;Claude Code: fix the tests&quot;</span><span class="p">,</span>
+    <span class="n">assistantId</span><span class="o">=</span><span class="n">assistant_id</span><span class="p">,</span>
+    <span class="n">source</span><span class="o">=</span><span class="s2">&quot;HARNESS_SUBAGENT&quot;</span><span class="p">,</span>
+    <span class="n">sourceId</span><span class="o">=</span><span class="n">launch_message_log_id</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
 <p><strong>Example:</strong></p>
 <div class="highlight"><pre><span></span><code><span class="n">chat</span> <span class="o">=</span> <span class="n">unique_sdk</span><span class="o">.</span><span class="n">Space</span><span class="o">.</span><span class="n">create_chat</span><span class="p">(</span>
     <span class="n">user_id</span><span class="o">=</span><span class="n">user_id</span><span class="p">,</span>
@@ -3970,6 +4007,18 @@ the next message without <code>languageModel</code> runs on the space's configur
 <p>Module configurations can also reference MCP tools (<code>configuration.mcpTool</code> with <code>mcpServerId</code>). Those entries are applied first, so <code>mcpServers</code> wins for a server that appears in both.</p>
 <p><strong>Used in:</strong> <code>Space.create_space()</code>, <code>Space.update_space()</code></p>
 </details>
+<h4 id="spacescoperuleparams">Space.ScopeRuleParams<a class="headerlink" href="#spacescoperuleparams" title="Permanent link">&para;</a></h4>
+<details class="note">
+<summary>The <code>Space.ScopeRuleParams</code> type writes a knowledge-base scope rule on a space</summary>
+<p><strong>Fields:</strong></p>
+<ul>
+<li><code>title</code> (str) - The admin UI shows the rule titled <code>knowledge-base</code> as the folder scope and rules titled <code>advanced-filter</code> as the filter</li>
+<li><code>rule</code> (Dict[str, Any]) - <a href="../../uniqueql/">UniqueQL</a> rule. Folder rules use <code>folderIdPath</code> with <code>contains</code> and <code>uniquepathid://&lt;scope_id&gt;</code>; folder IDs differ per environment (see <code>Folder.get_info</code>)</li>
+<li><code>isAdvanced</code> (bool, optional) - Whether the admin UI opens the rule in its JSON editor (<code>True</code>) or its visual rule builder (<code>False</code>). Defaults to <code>False</code></li>
+<li><code>id</code> (str, optional) - Existing rule ID to keep and update (<code>Space.update_space()</code> only)</li>
+</ul>
+<p><strong>Used in:</strong> <code>Space.create_space()</code>, <code>Space.update_space()</code></p>
+</details>
 <h4 id="spacemcpserverstatusresponse">Space.McpServerStatusResponse<a class="headerlink" href="#spacemcpserverstatusresponse" title="Permanent link">&para;</a></h4>
 <details class="note">
 <summary>The <code>Space.McpServerStatusResponse</code> object contains the caller's MCP server state for a space</summary>
@@ -4094,6 +4143,9 @@ the next message without <code>languageModel</code> runs on the space's configur
 <li><code>title</code> (str | None) - Chat title</li>
 <li><code>createdAt</code> (str) - Creation timestamp (ISO 8601)</li>
 <li><code>object</code> (Literal["chat"]) - Object type discriminator</li>
+<li><code>source</code> (str, optional) - Who created the chat</li>
+<li><code>sourceId</code> (str | None, optional) - Parent id for <code>source</code></li>
+<li><code>visible</code> (bool, optional) - Whether the chat shows in the user's chat list</li>
 </ul>
 <p><strong>Returned by:</strong> <code>Space.create_chat()</code>, <code>Space.create_chat_async()</code>, <code>Space.update_chat()</code>, <code>Space.update_chat_async()</code></p>
 </details>
