@@ -247,18 +247,33 @@ def test_folder_limit_stops_the_walk_and_counts_files(
     assert "A/ (+2 files below)" in out
 
 
-def test_file_limit_lists_folders_only(
+def test_big_tree_lists_files_within_depth_per_folder(
     api: FakeApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Purpose: A subtree with too many files lists folders, the total and a hint.
-    Why this matters: A long file list costs tokens and time for little value.
+    """Purpose: A tree with more files than the cap still lists the files in range.
+    Why this matters: Big trees hold few files near the top; hiding them made --depth useless.
+    Setup summary: 6 files in the tree, cap 3, depth 2: the 3 files within 2 levels show.
     """
     monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
     out = cmd_ls(_state(), depth=2)
-    assert "6 files in this tree, more than 3: files not listed" in out
-    assert ".pdf" not in out
-    assert "A/" in out and "B/" in out
-    assert len(api.content_filters) == 1
+    for name in ("top.pdf", "in_a.pdf", "in_b.pdf"):
+        assert name in out
+    assert "in_a1.pdf" not in out and "below" not in out
+    assert "6 files in this tree: files deeper than 2 level(s) are not counted" in out
+    assert "file limit" not in out
+    assert api.content_filters[0] == ls_tree._subtree_filter("scope_r")
+    assert all("and" in f for f in api.content_filters[1:])
+
+
+def test_big_tree_stops_at_file_limit_shallow_first(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 2)
+    out = cmd_ls(_state(), depth=3)
+    assert "file limit 2 reached: some files not shown" in out
+    assert "top.pdf" in out
+    assert "2 file(s) shown" in out
+    assert "in_a1.pdf" not in out
 
 
 def test_subtree_files_page_past_one_hundred(api: FakeApi) -> None:

@@ -148,7 +148,7 @@ summary.docx              cont_xyz789
 
 - Files deeper than N are counted on the deepest folder shown, as `(+K files below)`.
 - At most 200 folders are shown; the note then names a smaller depth to run.
-- When the tree holds more than 500 files, only folders are listed, with the file total and a hint to list a subfolder or search.
+- When the whole tree holds more than 500 files, files are listed folder by folder for the levels shown, deeper files are not counted, and at most 500 files are shown; the note then says so and suggests listing a subfolder or searching.
 - Task scope applies as for a single folder: folders and files outside it are not shown.
 - At the root (`/`) `--depth` lists one level and says to run it on a folder.
 

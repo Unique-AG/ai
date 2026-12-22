@@ -11,6 +11,7 @@ from typing import Any
 import unique_sdk
 from unique_sdk import Content, Folder
 from unique_sdk.cli.formatting import _pad_columns
+from unique_sdk.cli.metadata_filter import direct_children_filter
 from unique_sdk.cli.state import ShellState
 
 LS_MAX_DEPTH = 5
@@ -116,28 +117,50 @@ def _subtree_filter(scope_id: str) -> dict[str, Any]:
     return {"path": ["folderIdPath"], "operator": "contains", "value": scope_id}
 
 
-def _subtree_files(
-    state: ShellState, root_id: str
+def _query_files(
+    state: ShellState, metadata_filter: dict[str, Any], *, stop_above: int | None
 ) -> tuple[list[Content.ContentInfo], int]:
-    """Every file under *root_id*, or none when there are more than the cap."""
+    """Rows of *metadata_filter* and the API total; none when the total exceeds *stop_above*."""
     rows: list[Content.ContentInfo] = []
     total: int | None = None
     while True:
         result = unique_sdk.Content.get_infos(
             user_id=state.config.user_id,
             company_id=state.config.company_id,
-            metadataFilter=_subtree_filter(root_id),
+            metadataFilter=metadata_filter,
             skip=len(rows),
             take=_PAGE,
         )
         page = result.get("contentInfos", [])
         if total is None:
             total = int(result.get("totalCount", len(page)))
-            if total > TREE_MAX_FILES:
+            if stop_above is not None and total > stop_above:
                 return [], total
         rows.extend(page)
         if len(page) < _PAGE or len(rows) >= total or len(rows) > TREE_MAX_FILES:
             return rows, max(total, len(rows))
+
+
+def _files_per_folder(
+    state: ShellState, folder_ids: list[str]
+) -> tuple[list[Content.ContentInfo], bool]:
+    """Files directly in each folder, shallow folders first; stops at the file cap."""
+    rows: list[Content.ContentInfo] = []
+    pool = ThreadPoolExecutor(max_workers=TREE_WORKERS)
+    try:
+        pages = pool.map(
+            lambda fid: _query_files(
+                state, direct_children_filter(fid), stop_above=None
+            )[0],
+            folder_ids,
+        )
+        for page in pages:
+            rows.extend(page)
+            if len(rows) > TREE_MAX_FILES:
+                return rows[:TREE_MAX_FILES], True
+        return rows, False
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
 
 
 def _path_ids(row: Content.ContentInfo) -> list[str]:
@@ -208,7 +231,14 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
     walk = _walk(state, scope_id, depth)
     if scope_id in walk.unlistable:
         return f"ls: cannot list {label} (not listable)"
-    rows, total_files = _subtree_files(state, scope_id)
+    rows, total_files = _query_files(
+        state, _subtree_filter(scope_id), stop_above=TREE_MAX_FILES
+    )
+    per_folder = total_files > TREE_MAX_FILES
+    file_limit_hit = False
+    if per_folder:
+        opened = [f.id for f in walk.folders.values() if f.expanded]
+        rows, file_limit_hit = _files_per_folder(state, opened)
     hidden = 0
     if state.workspace_metadata_filter is not None and rows:
         state.remember_content_infos(rows)
@@ -233,9 +263,14 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
     if hidden:
         lines.append(f"({hidden} file(s) hidden by task scope)")
     quoted = shlex.quote(label)
-    if not rows and total_files > TREE_MAX_FILES:
+    if per_folder:
         lines.append(
-            f"{total_files} files in this tree, more than {TREE_MAX_FILES}: files not listed. "
+            f"{total_files} files in this tree: files deeper than {depth} level(s) "
+            "are not counted."
+        )
+    if file_limit_hit:
+        lines.append(
+            f"file limit {TREE_MAX_FILES} reached: some files not shown. "
             f"List one subfolder (unique-cli ls <id> --depth {depth}) or use unique-cli search."
         )
     if below:
