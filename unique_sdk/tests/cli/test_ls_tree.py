@@ -92,6 +92,7 @@ class FakeApi:
     content_filters: list[dict[str, Any]] = field(default_factory=list)
     denied_folders: set[str] = field(default_factory=set)
     denied_file_folders: set[str] = field(default_factory=set)
+    overcounted_file_folders: set[str] = field(default_factory=set)
 
     def folder_infos(self, **params: Any) -> dict[str, Any]:
         parent = params.get("parentId")
@@ -114,9 +115,14 @@ class FakeApi:
             raise unique_sdk.UniqueError("denied")
         rows = [r for r in self.files if _matches(r, flt)]
         skip = params.get("skip", 0)
+        overcount = (
+            5
+            if "and" in flt and flt["and"][0]["value"] in self.overcounted_file_folders
+            else 0
+        )
         return {
             "contentInfos": rows[skip : skip + params["take"]],
-            "totalCount": len(rows),
+            "totalCount": len(rows) + overcount,
         }
 
     @staticmethod
@@ -452,6 +458,18 @@ def test_big_tree_folder_query_failure_is_reported(
     assert "not listable: scope_b" in out
     assert "top.pdf" in out and "in_a.pdf" in out
     assert "in_b.pdf" not in out
+    assert is_ls_error_output(out) is False
+
+
+def test_big_tree_folder_total_without_rows_is_reported(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder whose pages end before its reported total keeps its rows and is named."""
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
+    api.overcounted_file_folders = {"scope_a"}
+    out = cmd_ls(_state(), depth=2)
+    assert "not listable: scope_a" in out
+    assert "in_a.pdf" in out and "in_b.pdf" in out
     assert is_ls_error_output(out) is False
 
 

@@ -241,7 +241,10 @@ def _files_per_folder(state: ShellState, folder_ids: list[str]) -> _PerFolder:
                             not capped,
                             failed,
                         )
-                    if offset >= total or not page:
+                    if offset >= total:
+                        break
+                    if not page:
+                        failed.append(folder_id)
                         break
                     result = _folder_page(state, folder_id, offset, _scan_take(scanned))
     return _PerFolder(kept, scanned, scanned - len(kept), False, False, failed)
