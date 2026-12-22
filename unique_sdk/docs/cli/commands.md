@@ -90,9 +90,9 @@ ls [target] [--limit N] [--skip N] [--all] [--depth N]
 | Argument | Description |
 |----------|-------------|
 | `target` | Optional. Folder name, absolute path, or scope ID to list. Defaults to current directory. |
-| `--limit`, `-l` | Maximum number of folders and of files to show (1-1000). Default 50. |
+| `--limit`, `-l` | Maximum number of folders and of files to show (1-1000). Default 50. Fewer are shown when the output would exceed 24,000 bytes. |
 | `--skip` | Skip this many folders and files first, to page through a large folder. Default 0. |
-| `--all`, `-a` | Show up to 1000 folders and 1000 files. Cannot be combined with `--limit`. |
+| `--all`, `-a` | Show up to 1000 folders and 1000 files, as many as fit in 24,000 bytes of output. Cannot be combined with `--limit`. |
 | `--depth`, `-d` | List this many folder levels as one tree (1-5). Default 1. Above 1 it cannot be combined with `--limit` or `--all`; `--skip` starts the target's own subfolders and files at that row. |
 
 By default `ls` shows the first 50 folders and the first 50 files. When a folder holds more, the output says which rows are shown and prints the command for the rest (see below).
@@ -152,7 +152,7 @@ Folders at level 2 are shown without their contents; (+N files below) counts the
 - A folder is opened only when all its subfolders fit in the limit of 200 folders, and at most 400 folder rows are read per call, including rows the task scope hides. Otherwise it is shown as `(not opened)`. Only the target itself is listed in part, when it has more than 200 subfolders.
 - When the whole tree holds more than 500 files, files are listed folder by folder in the opened folders and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read. A folder whose files were cut is shown as `(partly listed)`, and folders at the last level as `(contents not listed)`.
 - One call prints at most 24,000 bytes, as a one-level `ls` does, so harnesses that shorten long shell output (Claude Code from about 30,000 characters, Pi from 50 KB, Codex from about 64 KB) receive it whole. Long folder and file names therefore lower the number of rows shown; the note says when this limit cut the listing.
-- A cut listing ends with `Continue with:` and one exact command per folder left out: `ls <id> --depth K` for a folder not opened, `ls <id> --skip S --limit 50` for files cut, and `ls <target> --depth N --skip S` for the target's remaining subfolders. `S` counts rows read, including rows the task scope hid, so following the commands reaches every folder and file without walking the levels above again. A continuation can repeat some rows. It skips none as long as the server returns a folder's rows in the same order on every call; the folder and file listings sort by nothing today, so a change between calls (an upload, a move, a different query plan) can shift rows from one page to another.
+- A cut listing ends with `Continue with:` and one exact command per folder left out: `ls <id> --depth K` for a folder not opened, `ls <id> --skip S --limit 200` for files cut, and `ls <target> --depth N --skip S` for the target's remaining subfolders. `S` counts rows read, including rows the task scope hid, so following the commands reaches every folder and file without walking the levels above again. A continuation can repeat some rows. It skips none as long as the server returns a folder's rows in the same order on every call; the folder and file listings sort by nothing today, so a change between calls (an upload, a move, a different query plan) can shift rows from one page to another.
 - Task scope applies as for a single folder: folders and files outside it are not shown.
 - At the root (`/`) `--depth` lists one level and says to run it on a folder.
 
@@ -171,7 +171,7 @@ unique-cli ls scope_abc123
 # Next page of a large folder
 unique-cli ls /Reports/Q1 --skip 50
 
-# Everything in a folder (up to 1000 folders and 1000 files)
+# Everything in a folder (up to 1000 folders and 1000 files, within 24,000 bytes)
 unique-cli ls /Reports/Q1 --all
 
 # Three folder levels as one tree

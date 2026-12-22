@@ -19,7 +19,7 @@ TREE_MAX_FOLDER_ROWS = 2 * TREE_MAX_FOLDERS
 TREE_MAX_FILES = 500
 TREE_WORKERS = 8
 TREE_MAX_SCANNED = 2000
-CONTINUE_LIMIT = 50
+CONTINUE_LIMIT = 200
 TREE_MAX_OUTPUT_BYTES = 24_000
 _PAGE = 100
 _NOTES_BYTES = 2_000
@@ -52,6 +52,7 @@ class _Walk:
     root_total: int
     used_bytes: int
     root_cut_by_size: bool
+    unopened_by_size: int
 
 
 def _size(text: str) -> int:
@@ -122,6 +123,7 @@ def _walk(
     frontier = [root_id]
     root_rows = root_total = rows_read = 0
     root_cut_by_size = False
+    unopened_by_size = 0
     used = 2 * _command_bytes(root_id)
     with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
         for level in range(1, depth + 1):
@@ -188,6 +190,7 @@ def _walk(
                     if sum(costs) > free:
                         if parent_id != root_id:
                             unopened.append(parent_id)
+                            unopened_by_size += 1
                             continue
                         fit = 0
                         while fit < len(rows) and costs[fit] <= free:
@@ -223,7 +226,14 @@ def _walk(
                         next_frontier.append(child_id)
             frontier = next_frontier
     return _Walk(
-        folders, unlistable, unopened, root_rows, root_total, used, root_cut_by_size
+        folders,
+        unlistable,
+        unopened,
+        root_rows,
+        root_total,
+        used,
+        root_cut_by_size,
+        unopened_by_size,
     )
 
 
@@ -614,11 +624,18 @@ def list_tree(
         )
         lines.append(f"{limit_note}{window} of {walk.root_total}.")
     if unopened:
+        limits: list[str] = []
+        if walk.unopened_by_size < len(unopened):
+            limits.append(
+                f"folder limit ({TREE_MAX_FOLDERS} folders shown and "
+                f"{TREE_MAX_FOLDER_ROWS} folder rows read per call, rows hidden by "
+                "task scope included)"
+            )
+        if walk.unopened_by_size:
+            limits.append(f"output limit ({TREE_MAX_OUTPUT_BYTES} bytes per call)")
         lines.append(
-            f"folder limit reached: {len(unopened)} folder(s) not opened, "
-            "they may hold more folders (at most "
-            f"{TREE_MAX_FOLDERS} folders shown and {TREE_MAX_FOLDER_ROWS} folder rows "
-            "read per call, rows hidden by task scope included)."
+            f"{' and '.join(limits)} reached: {len(unopened)} folder(s) not opened, "
+            "they may hold more folders."
         )
     unlistable = walk.unlistable + found.failed
     if unlistable:

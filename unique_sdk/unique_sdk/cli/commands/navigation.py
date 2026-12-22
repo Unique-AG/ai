@@ -104,22 +104,31 @@ def is_ls_error_output(output: str) -> bool:
     return output.startswith("ls:")
 
 
+def _row_bytes(row: Mapping[str, Any]) -> int:
+    """Lower bound of one ``ls`` row in bytes; columns are padded on top."""
+    name = str(row.get("title") or row.get("name") or row.get("key") or "?")
+    return len(name.encode("utf-8")) + len(str(row.get("id", "")).encode("utf-8")) + 30
+
+
 def _fetch_window(
     fetch_page: Callable[[int, int], Mapping[str, Any]],
     rows_key: str,
     skip: int,
     limit: int,
 ) -> tuple[list[Any], int]:
-    """Return up to *limit* rows starting at *skip*, and the API total."""
+    """Return up to *limit* rows starting at *skip*, and the API total; stop
+    early once the rows alone exceed the output limit."""
     rows: list[Any] = []
     total: int | None = None
     offset = skip
-    while len(rows) < limit:
+    size = 0
+    while len(rows) < limit and size <= TREE_MAX_OUTPUT_BYTES:
         take = min(LS_PAGE_SIZE, limit - len(rows))
         result = fetch_page(offset, take)
         page = result.get(rows_key, [])
         total = result.get("totalCount", total)
         rows.extend(page)
+        size += sum(_row_bytes(row) for row in page)
         offset += len(page)
         if len(page) < take or (total is not None and offset >= total):
             break
@@ -332,6 +341,10 @@ def cmd_ls(
             skip,
             limit,
         )
+        # Files past the folders read cannot be shown: ``--skip`` moves both kinds.
+        file_limit = limit
+        if len(folders) < limit and skip + len(folders) < total_folders:
+            file_limit = max(len(folders), 1)
         # Every file lives in a folder, so the root has no files of its own.
         files: list[Any] = []
         total_files = 0
@@ -346,7 +359,7 @@ def cmd_ls(
                 ),
                 "contentInfos",
                 skip,
-                limit,
+                file_limit,
             )
 
         if scope_id and not folders and not files and skip == 0:

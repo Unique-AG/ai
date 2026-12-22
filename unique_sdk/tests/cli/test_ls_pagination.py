@@ -418,10 +418,11 @@ def test_cmd_ls_all_is_cut_by_the_output_limit() -> None:
     Why this matters: Harnesses shorten long shell output and would drop rows silently.
     Setup summary: 1,150 files with the real 24,000-byte limit.
     """
-    with _Backend(files=LS_MAX_LIMIT + 150):
+    with _Backend(files=LS_MAX_LIMIT + 150) as backend:
         out = cmd_ls(_state(), all_items=True)
     shown = len(_rows(out, "FILE"))
     assert len(out.encode("utf-8")) <= 24_000
     assert 0 < shown < LS_MAX_LIMIT
     assert f"--skip {shown} --limit {LS_MAX_LIMIT}" in out
     assert "output limit 24000 bytes reached" in out
+    assert backend.file_calls and len(backend.file_calls) < LS_MAX_LIMIT // 100

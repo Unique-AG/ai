@@ -264,7 +264,7 @@ def test_folder_limit_stops_the_walk_and_counts_files(
     """A full folder budget stops the walk before it opens the next level."""
     monkeypatch.setattr(ls_tree, "TREE_MAX_FOLDERS", 2)
     out = cmd_ls(_state(), depth=5)
-    assert "folder limit reached: 1 folder(s) not opened" in out
+    assert "rows hidden by task scope included) reached: 1 folder(s) not opened" in out
     assert "A/ (not opened) (+3 files below)" in out
     assert "in_b.pdf" in out and "B/ (" not in out
     assert "2 folder(s), 2 file(s) shown" in out
@@ -302,8 +302,8 @@ def test_big_tree_stops_at_file_limit_shallow_first(
     assert "in_a1.pdf" not in out and "in_a.pdf" not in out
     assert "A/ (partly listed)" in out and "A1/ (partly listed)" in out
     assert out.endswith(
-        "Continue with:\n  unique-cli ls scope_a --limit 50\n"
-        "  unique-cli ls scope_a1 --limit 50"
+        "Continue with:\n  unique-cli ls scope_a --limit 200\n"
+        "  unique-cli ls scope_a1 --limit 200"
     )
 
 
@@ -570,7 +570,7 @@ def test_click_rejects_explicit_default_paging_with_depth(args: list[str]) -> No
 
 
 @pytest.mark.parametrize(
-    "arg", ["--depth 2 --limit 50", "--limit=50 --depth 2", "-d 2 --all"]
+    "arg", ["--depth 2 --limit 200", "--limit=50 --depth 2", "-d 2 --all"]
 )
 def test_shell_rejects_paging_with_depth(arg: str) -> None:
     shell = UniqueShell(_state())
@@ -684,7 +684,7 @@ def test_task_scope_checks_only_folders_that_fit(
     lookups = unique_sdk.Folder.get_folder_path.call_count  # type: ignore[attr-defined]
     assert lookups <= 210
     assert "200 folder(s)" in out
-    assert "folder limit reached: 98 folder(s) not opened" in out
+    assert "rows hidden by task scope included) reached: 98 folder(s) not opened" in out
     assert out.count("(not opened)") == 98
     assert out.count("--depth 1\n") + out.endswith("--depth 1") == 98
 
@@ -820,7 +820,7 @@ def test_following_commands_past_the_file_limit_counts_rows_read(
 
     first = cmd_ls(make_state(), "scope_r", depth=2)
     assert "file limit 500 reached" in first
-    assert "unique-cli ls scope_r --skip 751 --limit 50" in first
+    assert "unique-cli ls scope_r --skip 751 --limit 200" in first
     with patch("unique_sdk.Content.get_info", side_effect=content_info):
         seen, _ = _follow(make_state, "unique-cli ls scope_r --depth 2")
     assert seen == expected - hidden
@@ -870,7 +870,7 @@ def test_root_file_failure_never_moves_backwards(
     assert "showing subfolders 201-400 of 450." in out
     assert "not listable: scope_r" in out
     assert "  unique-cli ls scope_r --depth 2 --skip 400" in out
-    assert "  unique-cli ls scope_r --skip 200 --limit 50" in out
+    assert "  unique-cli ls scope_r --skip 200 --limit 200" in out
     assert "--skip 0" not in out and "--skip 200\n" not in out
 
 
@@ -948,6 +948,8 @@ def test_long_names_stay_within_the_output_limit_when_followed(
     )
     first = cmd_ls(_state(), depth=3)
     assert "output limit 24000 bytes reached: showing subfolders 1-" in first
+    assert "output limit (24000 bytes per call) reached:" in first
+    assert "folder limit (" not in first
     seen, commands = _follow(
         _state,
         "unique-cli ls scope_r --depth 3",
