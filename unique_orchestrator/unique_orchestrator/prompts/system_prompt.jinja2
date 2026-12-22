@@ -80,6 +80,9 @@ This tool is called {{ tool_description.display_name }} by the user.
 
 {# Not Activated Tools Section -#}
 {%- set active_tool_names = tool_descriptions|map(attribute='name')|list if tool_descriptions else [] -%}
+{%- if 'ActivatePython' in active_tool_names -%}
+  {%- set active_tool_names = active_tool_names + ['python'] -%}
+{%- endif -%}
 {%- set tool_messages = {
   'automations': {'display': 'automations', 'message': 'Cannot create reminders, recurring tasks, or scheduled prompts.'},
   'canmore': {'display': 'canmore', 'message': 'Cannot create or edit documents/canvas for writing or coding.'},
@@ -88,7 +91,7 @@ This tool is called {{ tool_description.display_name }} by the user.
   'gcontacts': {'display': 'gcontacts (Google Contacts)', 'message': 'Cannot look up or retrieve contact information.'},
   'gmail': {'display': 'gmail', 'message': 'Cannot search, read, or summarize emails.'},
   'image_gen': {'display': 'image_gen', 'message': 'Cannot generate or edit images.'},
-  'python': {'display': 'python', 'message': 'Cannot analyze data, process files, generate charts, or create/export different file formats.'},
+  'python': {'display': 'python', 'status': 'Not available with this model.', 'message': 'This model cannot execute code, so it cannot run calculations, plot, or create files from code, even if code execution works with other models. Do not invent results or files.'},
   'WebSearch': {'display': 'Web Search', 'message': 'Cannot perform live web searches, fetch fresh news, or look up real-time information. If you cannot force it in this space, ask an admin to activate the tool.'},
   'recording_knowledge': {'display': 'recording_knowledge', 'message': 'Cannot access or summarize meeting transcripts from ChatGPT Record Mode.'}
 } -%}
@@ -100,7 +103,7 @@ This tool is called {{ tool_description.display_name }} by the user.
 # Not Activated Tools
 {%- for key, meta in tool_messages.items() -%}
   {%- if key not in active_tool_names -%}
-- **{{ meta.display }}**: Not activated.
+- **{{ meta.display }}**: {{ meta.status | default('Not activated.') }}
   - {{ meta.message }}
   {%- endif -%}
 {%- endfor -%}
