@@ -327,8 +327,49 @@ class TestConvertJsonSchemaRefNames:
                     }
                 },
             },
+            {
+                "title": "Root",
+                "type": "object",
+                "properties": {"n": {"$ref": f"#/$defs/{PAYLOAD}"}},
+                "$defs": {
+                    PAYLOAD: {"type": "array", "items": {"$ref": f"#/$defs/{PAYLOAD}"}}
+                },
+            },
+            {
+                "title": "Root",
+                "type": "object",
+                "properties": {"n": {"$ref": f"#/$defs/{PAYLOAD}"}},
+                "$defs": {
+                    PAYLOAD: {
+                        "anyOf": [{"type": "string"}, {"$ref": f"#/$defs/{PAYLOAD}"}]
+                    }
+                },
+            },
+            {
+                "title": "Root",
+                "type": "object",
+                "properties": {"n": {"$ref": "#/$defs/Holder/default/x"}},
+                "$defs": {
+                    "Holder": {
+                        "default": {
+                            "x": {"$ref": f"#/$defs/Holder/default/{PAYLOAD}"},
+                            PAYLOAD: {
+                                "type": "array",
+                                "items": {"$ref": f"#/$defs/Holder/default/{PAYLOAD}"},
+                            },
+                        }
+                    }
+                },
+            },
         ],
-        ids=["root-title", "defs-key", "nested-ref-segment"],
+        ids=[
+            "root-title",
+            "defs-key",
+            "nested-ref-segment",
+            "array-def",
+            "anyof-def",
+            "ref-only-inside-default",
+        ],
     )
     def test_unsafe_ref_name_is_rejected_without_executing(
         self, schema: dict, monkeypatch: pytest.MonkeyPatch
