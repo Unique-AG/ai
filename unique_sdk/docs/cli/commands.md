@@ -130,6 +130,8 @@ showing files 1-50 of 100
 more: unique-cli ls /Reports/Q1 --skip 50 (or: unique-cli ls /Reports/Q1 --all)
 ```
 
+One `ls` prints at most 24,000 bytes. With long names, or with `--all`, fewer rows than asked can be shown; the note then says `output limit 24000 bytes reached: fewer rows shown`, and `more:` continues after the rows shown.
+
 In a task-scoped chat some files may be hidden. The note then says `read` instead of `showing` and names how many rows the scope hid, for example `read files 1-50 of 100 (13 file(s) hidden by task scope)`.
 
 **Several levels at once (`--depth`):**
@@ -149,7 +151,7 @@ Folders at level 2 are shown without their contents; (+N files below) counts the
 - Files deeper than N are counted on the deepest folder shown, as `(+K files below)`.
 - A folder is opened only when all its subfolders fit in the limit of 200 folders, and at most 400 folder rows are read per call, including rows the task scope hides. Otherwise it is shown as `(not opened)`. Only the target itself is listed in part, when it has more than 200 subfolders.
 - When the whole tree holds more than 500 files, files are listed folder by folder in the opened folders and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read. A folder whose files were cut is shown as `(partly listed)`, and folders at the last level as `(contents not listed)`.
-- One call prints at most 24,000 bytes, so harnesses that shorten long shell output (Claude Code from about 30,000 characters, Pi from 50 KB, Codex from about 64 KB) receive it whole. Long folder and file names therefore lower the number of rows shown; the note says when this limit cut the listing.
+- One call prints at most 24,000 bytes, as a one-level `ls` does, so harnesses that shorten long shell output (Claude Code from about 30,000 characters, Pi from 50 KB, Codex from about 64 KB) receive it whole. Long folder and file names therefore lower the number of rows shown; the note says when this limit cut the listing.
 - A cut listing ends with `Continue with:` and one exact command per folder left out: `ls <id> --depth K` for a folder not opened, `ls <id> --skip S --limit 50` for files cut, and `ls <target> --depth N --skip S` for the target's remaining subfolders. `S` counts rows read, including rows the task scope hid, so following the commands reaches every folder and file without walking the levels above again. A continuation can repeat some rows. It skips none as long as the server returns a folder's rows in the same order on every call; the folder and file listings sort by nothing today, so a change between calls (an upload, a move, a different query plan) can shift rows from one page to another.
 - Task scope applies as for a single folder: folders and files outside it are not shown.
 - At the root (`/`) `--depth` lists one level and says to run it on a folder.

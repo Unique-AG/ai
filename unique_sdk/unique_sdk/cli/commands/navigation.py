@@ -7,7 +7,11 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 import unique_sdk
-from unique_sdk.cli.commands.ls_tree import LS_MAX_DEPTH, list_tree
+from unique_sdk.cli.commands.ls_tree import (
+    LS_MAX_DEPTH,
+    TREE_MAX_OUTPUT_BYTES,
+    list_tree,
+)
 from unique_sdk.cli.formatting import format_ls
 from unique_sdk.cli.metadata_filter import (
     _collect_filter_targets,
@@ -129,11 +133,13 @@ def _window_note(
     shown: dict[str, int],
     totals: dict[str, int],
     hidden_files: int = 0,
+    size_cut: bool = False,
 ) -> str:
     """Say which rows this call read and how to list the rest; empty when complete.
 
     ``shown`` counts rows read from the server. ``hidden_files`` of them were
     dropped by the task scope and are not printed, so the wording says "read".
+    *size_cut* means the output limit, not *limit*, ended this window.
     """
     parts: list[str] = []
     for kind in ("folders", "files"):
@@ -151,6 +157,10 @@ def _window_note(
     note = f"\n{verb} " + ", ".join(parts)
     if hidden_files:
         note += f" ({hidden_files} file(s) hidden by task scope)"
+    if size_cut:
+        note += (
+            f"\noutput limit {TREE_MAX_OUTPUT_BYTES} bytes reached: fewer rows shown"
+        )
     unread = [shown[kind] for kind in shown if skip + shown[kind] < totals[kind]]
     if unread:
         quoted = shlex.quote(label)
@@ -159,7 +169,7 @@ def _window_note(
         note += f"\nmore: unique-cli ls {quoted} --skip {skip + step}{limit_arg}"
         # --all restarts at row 0, so it only helps when it would show more
         # than this window already does; at the cap it would repeat rows.
-        if skip == 0 and limit < LS_MAX_LIMIT:
+        if skip == 0 and limit < LS_MAX_LIMIT and not size_cut:
             note += f" (or: unique-cli ls {quoted} --all)"
     return note
 
@@ -355,44 +365,62 @@ def cmd_ls(
         # Folder-only filters keep every file (each passes the folderIdPath
         # leaf); the verdict is cached per content id. See UN-21780.
         # The paging note counts rows read from the server, before the scope filter.
-        scanned_folders = len(folders)
-        scanned_files = len(files)
-        if state.workspace_metadata_filter is not None:
-            folders = [
-                folder
-                for folder in folders
-                if state.folder_allowed_by_metadata_filter(str(folder.get("id", "")))
-            ]
-            files = [
-                f for f in files if state.is_content_within_workspace(f.get("id", ""))
-            ]
-        hidden_folders = scanned_folders - len(folders)
-        note = _window_note(
-            target if target is not None else resolved_path,
-            skip,
-            limit,
-            {"folders": scanned_folders, "files": scanned_files},
-            {"folders": total_folders, "files": total_files},
-            hidden_files=scanned_files - len(files),
-        )
+        scoped = state.workspace_metadata_filter is not None
+        folder_ok = [
+            not scoped
+            or state.folder_allowed_by_metadata_filter(str(folder.get("id", "")))
+            for folder in folders
+        ]
+        file_ok = [
+            not scoped or state.is_content_within_workspace(f.get("id", ""))
+            for f in files
+        ]
+        label = target if target is not None else resolved_path
 
-        output = format_ls(folders, files)
-        if state.workspace_metadata_filter is not None:
-            # ``files`` is only the current API page, so the in-scope count is
-            # per-page, not the folder total. Report it as the shown-in-scope
-            # count and keep the API ``totalCount`` as the folder's real size,
-            # rather than overwriting total_files with the page length (which
-            # would silently undercount paginated folders). See UN-21780.
-            summary = (
-                f"\n{total_folders} folder(s), {len(files)} file(s) in task scope "
-                f"(of {total_files} in folder)"
+        def render(rows: int) -> str:
+            kept_folders = [f for f, ok in zip(folders[:rows], folder_ok) if ok]
+            kept_files = [f for f, ok in zip(files[:rows], file_ok) if ok]
+            read_folders = min(len(folders), rows)
+            read_files = min(len(files), rows)
+            note = _window_note(
+                label,
+                skip,
+                limit,
+                {"folders": read_folders, "files": read_files},
+                {"folders": total_folders, "files": total_files},
+                hidden_files=read_files - len(kept_files),
+                size_cut=rows < max(len(folders), len(files)),
             )
-            if hidden_folders:
-                summary += f" ({hidden_folders} folder(s) hidden by task scope)"
+            output = format_ls(kept_folders, kept_files)
+            if scoped:
+                # ``files`` is only the current API page, so the in-scope count is
+                # per-page, not the folder total. Report it as the shown-in-scope
+                # count and keep the API ``totalCount`` as the folder's real size,
+                # rather than overwriting total_files with the page length (which
+                # would silently undercount paginated folders). See UN-21780.
+                summary = (
+                    f"\n{total_folders} folder(s), {len(kept_files)} file(s) in task "
+                    f"scope (of {total_files} in folder)"
+                )
+                hidden_folders = read_folders - len(kept_folders)
+                if hidden_folders:
+                    summary += f" ({hidden_folders} folder(s) hidden by task scope)"
+                return output + summary + note
+            summary = f"\n{total_folders} folder(s), {total_files} file(s)"
             return output + summary + note
 
-        summary = f"\n{total_folders} folder(s), {total_files} file(s)"
-        return output + summary + note
+        rows = max(len(folders), len(files))
+        result = render(rows)
+        if len(result.encode("utf-8")) <= TREE_MAX_OUTPUT_BYTES or rows <= 1:
+            return result
+        low, high = 1, rows - 1
+        while low < high:
+            middle = (low + high + 1) // 2
+            if len(render(middle).encode("utf-8")) <= TREE_MAX_OUTPUT_BYTES:
+                low = middle
+            else:
+                high = middle - 1
+        return render(low)
 
     except (ValueError, unique_sdk.UniqueError) as e:
         return f"ls: {e}"

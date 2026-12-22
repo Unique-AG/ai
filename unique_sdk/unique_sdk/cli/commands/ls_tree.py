@@ -193,7 +193,7 @@ def _walk(
                         while fit < len(rows) and costs[fit] <= free:
                             free -= costs[fit]
                             fit += 1
-                        rows = rows[:fit]
+                        rows = rows[: max(fit, 1)]
                         root_cut_by_size = True
                     reserved_bytes += sum(costs[: len(rows)])
                     parent.opened = True

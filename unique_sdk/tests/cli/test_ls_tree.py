@@ -955,3 +955,37 @@ def test_long_names_stay_within_the_output_limit_when_followed(
     )
     assert seen == expected
     assert commands < 130
+
+
+@pytest.mark.parametrize("name_tail", ["x" * 245, "漢" * 85])
+def test_one_level_continuations_stay_within_the_output_limit(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, name_tail: str
+) -> None:
+    """Purpose: The one-level ls commands a cut tree prints are also cut by size.
+    Why this matters: Following a continuation must not produce output a harness cuts.
+    Setup summary: one folder with 50 subfolders and 80 files, 250-character names;
+    every printed command is followed and every output is at most 24,000 bytes.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=1,
+        subs=lambda i: 50,
+        top_files=lambda i: 80,
+        name_tail=name_tail,
+    )
+    seen, _ = _follow(_state, "unique-cli ls scope_r --depth 2", max_bytes=24_000)
+    assert seen == expected
+    out = cmd_ls(_state(), "scope_p000")
+    assert "output limit 24000 bytes reached: fewer rows shown" in out
+    assert "--all" not in out
+
+
+def test_size_cut_target_always_moves_forward(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first subfolder larger than the whole room is still shown, so --skip advances."""
+    monkeypatch.setattr(ls_tree, "TREE_MAX_OUTPUT_BYTES", ls_tree._NOTES_BYTES + 10)
+    _build_tree(monkeypatch, api, top=3, subs=lambda i: 0)
+    out = cmd_ls(_state(), depth=2)
+    assert "unique-cli ls scope_r --depth 2 --skip 1" in out

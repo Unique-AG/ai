@@ -10,6 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from unique_sdk.cli.cli import main
+from unique_sdk.cli.commands import navigation
 from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
     LS_MAX_LIMIT,
@@ -184,11 +185,12 @@ def test_cmd_ls_all_pages_in_batches_of_100() -> None:
 
 
 @pytest.mark.ai
-def test_cmd_ls_all_stops_at_the_safety_cap() -> None:
+def test_cmd_ls_all_stops_at_the_safety_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     """Purpose: --all is bounded.
     Why this matters: One call must not page a whole knowledge base.
-    Setup summary: more files than the cap.
+    Setup summary: more files than the cap; the output limit lifted.
     """
+    monkeypatch.setattr(navigation, "TREE_MAX_OUTPUT_BYTES", 10**7)
     with _Backend(files=LS_MAX_LIMIT + 150) as backend:
         out = cmd_ls(_state(), all_items=True)
     assert len(_rows(out, "FILE")) == LS_MAX_LIMIT
@@ -408,3 +410,18 @@ def test_shell_do_ls_rejects_bad_arguments(arg: str) -> None:
         shell.do_ls(arg)
     mock_ls.assert_not_called()
     assert mock_print.call_args.args[0].startswith("ls:")
+
+
+@pytest.mark.ai
+def test_cmd_ls_all_is_cut_by_the_output_limit() -> None:
+    """Purpose: --all stops at the output limit and continues after the rows shown.
+    Why this matters: Harnesses shorten long shell output and would drop rows silently.
+    Setup summary: 1,150 files with the real 24,000-byte limit.
+    """
+    with _Backend(files=LS_MAX_LIMIT + 150):
+        out = cmd_ls(_state(), all_items=True)
+    shown = len(_rows(out, "FILE"))
+    assert len(out.encode("utf-8")) <= 24_000
+    assert 0 < shown < LS_MAX_LIMIT
+    assert f"--skip {shown} --limit {LS_MAX_LIMIT}" in out
+    assert "output limit 24000 bytes reached" in out
