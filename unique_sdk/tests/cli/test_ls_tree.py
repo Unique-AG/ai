@@ -262,7 +262,10 @@ def test_big_tree_lists_files_within_depth_per_folder(
     for name in ("top.pdf", "in_a.pdf", "in_b.pdf"):
         assert name in out
     assert "in_a1.pdf" not in out and "below" not in out
-    assert "6 files in this tree: files deeper than 2 level(s) are not counted" in out
+    assert (
+        "6 files in this tree (all levels): listed only the files within 2 level(s)"
+        in out
+    )
     assert "file limit" not in out
     assert api.content_filters[0] == ls_tree._subtree_filter("scope_r")
     assert len(api.content_filters) == 1 + 3
@@ -430,7 +433,8 @@ def test_big_tree_cap_counts_only_files_in_task_scope(
     assert "top.pdf" not in out
     assert "file limit" not in out
     assert "(1 file(s) hidden by task scope)" in out
-    assert "6 files in this tree (before task scope)" in out
+    assert "Many files in this tree: listed only the files within 2 level(s)" in out
+    assert "6 files" not in out
 
 
 def test_big_tree_folder_query_failure_is_reported(
@@ -451,3 +455,14 @@ def test_click_bad_depth_exits_non_zero(args: list[str]) -> None:
         result = CliRunner().invoke(main, ["ls", *args])
     assert result.exit_code != 0
     assert "ls: --depth" in result.output
+
+
+def test_big_tree_scan_limit_is_named(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 5)
+    monkeypatch.setattr(ls_tree, "TREE_MAX_SCANNED", 2)
+    api.files = list(FILES) + [_file(f"x{i}", "scope_a1x") for i in range(3)]
+    out = cmd_ls(_state(), depth=2)
+    assert "stopped after reading 2 files: some files not shown" in out
+    assert "file limit" not in out

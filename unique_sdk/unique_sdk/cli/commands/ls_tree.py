@@ -176,6 +176,7 @@ class _PerFolder:
     rows: list[Content.ContentInfo]
     hidden: int
     limit_hit: bool
+    scan_limit_hit: bool
     failed: list[str]
 
 
@@ -199,11 +200,14 @@ def _files_per_folder(state: ShellState, folder_ids: list[str]) -> _PerFolder:
             kept.extend(_in_scope(state, page))
             if len(kept) > TREE_MAX_FILES or scanned > TREE_MAX_SCANNED:
                 hidden = scanned - len(kept)
-                return _PerFolder(kept[:TREE_MAX_FILES], hidden, True, failed)
+                capped = len(kept) > TREE_MAX_FILES
+                return _PerFolder(
+                    kept[:TREE_MAX_FILES], hidden, capped, not capped, failed
+                )
             if len(page) < _PAGE or offset >= total:
                 break
             result = _folder_page(state, folder_id, offset)
-    return _PerFolder(kept, scanned - len(kept), False, failed)
+    return _PerFolder(kept, scanned - len(kept), False, False, failed)
 
 
 def _path_ids(row: Content.ContentInfo) -> list[str]:
@@ -275,12 +279,14 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
     )
     per_folder = total_files > TREE_MAX_FILES
     file_limit_hit = False
+    scan_limit_hit = False
     failed: list[str] = []
     if per_folder:
         opened = [f.id for f in walk.folders.values() if f.expanded]
         found = _files_per_folder(state, opened)
         rows, hidden = found.rows, found.hidden
         file_limit_hit, failed = found.limit_hit, found.failed
+        scan_limit_hit = found.scan_limit_hit
     else:
         kept = _in_scope(state, rows)
         hidden = len(rows) - len(kept)
@@ -299,14 +305,19 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
         lines.append(f"({hidden} file(s) hidden by task scope)")
     quoted = shlex.quote(label)
     if per_folder:
-        scope_note = (
-            " (before task scope)"
+        size = (
+            "Many files in this tree"
             if state.workspace_metadata_filter is not None
-            else ""
+            else f"{total_files} files in this tree (all levels)"
         )
         lines.append(
-            f"{total_files} files in this tree{scope_note}: files deeper than "
-            f"{depth} level(s) are not counted."
+            f"{size}: listed only the files within {depth} level(s), "
+            "without counts of deeper files."
+        )
+    if scan_limit_hit:
+        lines.append(
+            f"stopped after reading {TREE_MAX_SCANNED} files: some files not shown. "
+            f"List one subfolder (unique-cli ls <id> --depth {depth}) or use unique-cli search."
         )
     if file_limit_hit:
         lines.append(
