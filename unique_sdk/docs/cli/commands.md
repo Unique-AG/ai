@@ -82,7 +82,7 @@ List folders and files in the current (or specified) directory. At the root (`/`
 **Synopsis:**
 
 ```
-ls [target] [--limit N] [--skip N] [--all]
+ls [target] [--limit N] [--skip N] [--all] [--depth N]
 ```
 
 **Arguments:**
@@ -93,6 +93,7 @@ ls [target] [--limit N] [--skip N] [--all]
 | `--limit`, `-l` | Maximum number of folders and of files to show (1-1000). Default 50. |
 | `--skip` | Skip this many folders and files first, to page through a large folder. Default 0. |
 | `--all`, `-a` | Show up to 1000 folders and 1000 files. Cannot be combined with `--limit`. |
+| `--depth`, `-d` | List this many folder levels as one tree (1-5). Default 1. Cannot be combined with `--limit`, `--skip` or `--all`. |
 
 By default `ls` shows the first 50 folders and the first 50 files. When a folder holds more, the output says which rows are shown and prints the command for the rest (see below).
 
@@ -131,6 +132,26 @@ more: unique-cli ls /Reports/Q1 --skip 50 (or: unique-cli ls /Reports/Q1 --all)
 
 In a task-scoped chat some files may be hidden. The note then says `read` instead of `showing` and names how many rows the scope hid, for example `read files 1-50 of 100 (13 file(s) hidden by task scope)`.
 
+**Several levels at once (`--depth`):**
+
+With `--depth N` above 1, `ls` lists the folder and the folders below it, N levels deep, as one indented tree of names and IDs (no size or date):
+
+```
+/Reports> ls --depth 2
+Q1/                       scope_jkl012
+  Archive/ (+12 files below)  scope_abc111
+  annual.pdf              cont_mno345
+summary.docx              cont_xyz789
+2 folder(s), 2 file(s) shown, up to 2 level(s) deep
+(+N files below) marks folders with files deeper than 2 level(s): unique-cli ls <id> --depth 3
+```
+
+- Files deeper than N are counted on the deepest folder shown, as `(+K files below)`.
+- At most 200 folders are shown; the note then names a smaller depth to run.
+- When the tree holds more than 500 files, only folders are listed, with the file total and a hint to list a subfolder or search.
+- Task scope applies as for a single folder: folders and files outside it are not shown.
+- At the root (`/`) `--depth` lists one level and says to run it on a folder.
+
 **One-shot examples:**
 
 ```bash
@@ -148,6 +169,9 @@ unique-cli ls /Reports/Q1 --skip 50
 
 # Everything in a folder (up to 1000 folders and 1000 files)
 unique-cli ls /Reports/Q1 --all
+
+# Three folder levels as one tree
+unique-cli ls /Reports --depth 3
 ```
 
 ---

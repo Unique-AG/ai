@@ -222,7 +222,7 @@ class UniqueShell(cmd.Cmd):
     def do_ls(self, arg: str) -> None:
         """List folders and files in a directory.
 
-        Usage: ls [target] [--limit N] [--skip N] [--all]
+        Usage: ls [target] [--limit N] [--skip N] [--all] [--depth N]
 
         Without arguments, lists the current directory. With an argument,
         lists the specified folder (by name, path, or scope ID).
@@ -249,11 +249,12 @@ class UniqueShell(cmd.Cmd):
         skip = 0
         limit = LS_DEFAULT_LIMIT
         all_items = False
+        depth = 1
         # Accept --limit=20 / --skip=50 like the one-shot CLI does.
         expanded: list[str] = []
         for part in parts:
             name, sep, value = part.partition("=")
-            if sep and name in ("--limit", "--skip"):
+            if sep and name in ("--limit", "--skip", "--depth"):
                 expanded.extend([name, value])
             else:
                 expanded.append(part)
@@ -261,7 +262,7 @@ class UniqueShell(cmd.Cmd):
         for part in it:
             if part in ("--all", "-a"):
                 all_items = True
-            elif part in ("--limit", "-l", "--skip"):
+            elif part in ("--limit", "-l", "--skip", "--depth", "-d"):
                 value = next(it, None)
                 try:
                     number = int(value) if value is not None else None
@@ -272,6 +273,8 @@ class UniqueShell(cmd.Cmd):
                     return
                 if part == "--skip":
                     skip = number
+                elif part in ("--depth", "-d"):
+                    depth = number
                 else:
                     limit = number
             elif part.startswith("-") and len(part) > 1:
@@ -283,7 +286,14 @@ class UniqueShell(cmd.Cmd):
                 self._print("ls: expected at most one target")
                 return
         self._print(
-            cmd_ls(self.state, target, skip=skip, limit=limit, all_items=all_items)
+            cmd_ls(
+                self.state,
+                target,
+                skip=skip,
+                limit=limit,
+                all_items=all_items,
+                depth=depth,
+            )
         )
 
     # -- Folder operations --

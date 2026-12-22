@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 import unique_sdk
+from unique_sdk.cli.commands.ls_tree import LS_MAX_DEPTH, list_tree
 from unique_sdk.cli.formatting import format_ls
 from unique_sdk.cli.metadata_filter import (
     _collect_filter_targets,
@@ -19,6 +20,10 @@ from unique_sdk.cli.state import ShellState
 LS_PAGE_SIZE = 100
 LS_DEFAULT_LIMIT = 50
 LS_MAX_LIMIT = 1000
+_ROOT_DEPTH_NOTE = (
+    "\n--depth lists one level at the root; run it on a folder: "
+    "unique-cli ls <folder> --depth N"
+)
 
 
 def cmd_pwd(state: ShellState) -> str:
@@ -163,13 +168,19 @@ def cmd_ls(
     skip: int = 0,
     limit: int = LS_DEFAULT_LIMIT,
     all_items: bool = False,
+    depth: int = 1,
 ) -> str:
     """List folders and files at the given (or current) path.
 
     Shows up to *limit* folders and *limit* files starting at *skip*
     (``all_items`` raises *limit* to ``LS_MAX_LIMIT``). When more exist, the
     output says which rows are shown and ends with the ``ls`` call for the rest.
+    A *depth* above 1 lists that many folder levels as one tree (``ls_tree``).
     """
+    if not 1 <= depth <= LS_MAX_DEPTH:
+        return f"ls: --depth must be between 1 and {LS_MAX_DEPTH}"
+    if depth > 1 and (skip or all_items or limit != LS_DEFAULT_LIMIT):
+        return "ls: --depth cannot be combined with --skip, --limit or --all"
     if all_items and limit != LS_DEFAULT_LIMIT:
         return "ls: --all and --limit cannot be combined"
     if all_items:
@@ -192,6 +203,9 @@ def cmd_ls(
                 f"ls: permission denied: target is outside your task scope "
                 f"({state.scope_denial_hint()})."
             )
+
+        if depth > 1 and scope_id is None:
+            return cmd_ls(state, target) + _ROOT_DEPTH_NOTE
 
         # The scoped root lists a fixed set of folders; there is nothing to page.
         if (
@@ -284,6 +298,8 @@ def cmd_ls(
             )
             if path_error:
                 return path_error
+            if depth > 1:
+                return list_tree(state, label=label, scope_id=scope_id, depth=depth)
 
         folder_params: dict[str, Any] = {}
         if scope_id:

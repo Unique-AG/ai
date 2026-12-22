@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -425,6 +427,20 @@ class ShellState:
         self._scope_path_cache[scope_id] = path
         return path
 
+    def prefetch_scope_paths(self, scope_ids: Iterable[str], *, workers: int) -> None:
+        """Resolve uncached folder paths concurrently so later scope checks hit the cache.
+
+        Each id is resolved by exactly one thread, so the cache ends up as a
+        sequential ``_resolve_scope_path`` run would leave it.
+        """
+        missing = list(
+            dict.fromkeys(s for s in scope_ids if s and s not in self._scope_path_cache)
+        )
+        if len(missing) < 2:
+            return
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(self._resolve_scope_path, missing))
+
     def _resolve_content_owner_path(self, content_id: str) -> str | None:
         """Resolve a content's owning folder path (cached).
 
@@ -466,6 +482,19 @@ class ShellState:
             info = None
         self._content_info_cache[content_id] = info
         return info
+
+    def remember_content_infos(
+        self, rows: Iterable[unique_sdk.Content.ContentInfo]
+    ) -> None:
+        """Seed the content-info cache with rows the API just returned.
+
+        ``ls --depth`` reads a whole subtree in one query; without this, the
+        task-scope check would refetch each row by id.
+        """
+        for row in rows:
+            content_id = row.get("id")
+            if content_id and content_id not in self._content_info_cache:
+                self._content_info_cache[content_id] = row
 
     def resolve_content_title(self, content_id: str) -> str:
         """Human-readable title for a content id, falling back to the id.

@@ -337,9 +337,19 @@ def test_cli_ls_flags_reach_cmd_ls() -> None:
         assert runner.invoke(main, ["ls", "/A", "-l", "20"]).exit_code == 0
         assert runner.invoke(main, ["ls", "/A", "--all"]).exit_code == 0
     kwargs = [c.kwargs for c in mock_ls.call_args_list]
-    assert kwargs[0] == {"skip": 50, "limit": LS_DEFAULT_LIMIT, "all_items": False}
-    assert kwargs[1] == {"skip": 0, "limit": 20, "all_items": False}
-    assert kwargs[2] == {"skip": 0, "limit": LS_DEFAULT_LIMIT, "all_items": True}
+    assert kwargs[0] == {
+        "skip": 50,
+        "limit": LS_DEFAULT_LIMIT,
+        "all_items": False,
+        "depth": 1,
+    }
+    assert kwargs[1] == {"skip": 0, "limit": 20, "all_items": False, "depth": 1}
+    assert kwargs[2] == {
+        "skip": 0,
+        "limit": LS_DEFAULT_LIMIT,
+        "all_items": True,
+        "depth": 1,
+    }
 
 
 @pytest.mark.ai
@@ -379,6 +389,7 @@ def test_shell_do_ls_parses_flags(arg: str, expected: dict[str, Any]) -> None:
         "skip": expected["skip"],
         "limit": expected["limit"],
         "all_items": expected["all"],
+        "depth": 1,
     }
 
 

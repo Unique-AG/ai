@@ -1,0 +1,387 @@
+"""Tests for ``ls --depth``: several folder levels in one listing (UN-32275)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from click.testing import CliRunner
+
+import unique_sdk
+from unique_sdk.cli.cli import main
+from unique_sdk.cli.commands import ls_tree
+from unique_sdk.cli.commands.navigation import cmd_ls, is_ls_error_output
+from unique_sdk.cli.config import Config
+from unique_sdk.cli.shell import UniqueShell
+from unique_sdk.cli.state import ShellState
+
+pytestmark = pytest.mark.ai
+
+# /Reports
+#   A/            A1/  ->  A1x/
+#   B/
+#   H/ (not returned by folder listing)  ->  H1/
+FOLDERS: dict[str, list[tuple[str, str]]] = {
+    "scope_r": [("scope_b", "B"), ("scope_a", "A")],
+    "scope_a": [("scope_a1", "A1")],
+    "scope_a1": [("scope_a1x", "A1x")],
+    "scope_a1x": [],
+    "scope_b": [],
+}
+PATHS = {
+    "scope_r": "/Reports",
+    "scope_a": "/Reports/A",
+    "scope_a1": "/Reports/A/A1",
+    "scope_a1x": "/Reports/A/A1/A1x",
+    "scope_b": "/Reports/B",
+    "scope_h": "/Reports/H",
+    "scope_h1": "/Reports/H/H1",
+}
+ID_CHAINS = {
+    "scope_r": "scope_r",
+    "scope_a": "scope_r/scope_a",
+    "scope_a1": "scope_r/scope_a/scope_a1",
+    "scope_a1x": "scope_r/scope_a/scope_a1/scope_a1x",
+    "scope_b": "scope_r/scope_b",
+    "scope_h1": "scope_r/scope_h/scope_h1",
+}
+
+
+def _file(name: str, owner: str) -> dict[str, Any]:
+    return {
+        "id": f"cont_{name}",
+        "key": f"{name}.pdf",
+        "title": f"{name}.pdf",
+        "ownerId": owner,
+        "metadata": {"folderIdPath": f"uniquepathid://{ID_CHAINS[owner]}"},
+        "byteSize": 10,
+        "updatedAt": "2025-01-01T00:00:00Z",
+    }
+
+
+FILES = [
+    _file("top", "scope_r"),
+    _file("in_a", "scope_a"),
+    _file("in_a1", "scope_a1"),
+    _file("in_a1x", "scope_a1x"),
+    _file("in_b", "scope_b"),
+    _file("unreachable", "scope_h1"),
+]
+
+
+def _matches(row: dict[str, Any], node: dict[str, Any]) -> bool:
+    if "and" in node:
+        return all(_matches(row, child) for child in node["and"])
+    chain = row["metadata"]["folderIdPath"]
+    if node["operator"] == "contains":
+        return node["value"] in chain
+    return node["value"] not in chain
+
+
+@dataclass
+class FakeApi:
+    files: list[dict[str, Any]] = field(default_factory=lambda: list(FILES))
+    folder_calls: list[str] = field(default_factory=list)
+    content_filters: list[dict[str, Any]] = field(default_factory=list)
+    denied_folders: set[str] = field(default_factory=set)
+
+    def folder_infos(self, **params: Any) -> dict[str, Any]:
+        parent = params.get("parentId")
+        assert 1 <= params["take"] <= 100
+        self.folder_calls.append(parent)
+        if parent in self.denied_folders:
+            raise unique_sdk.UniqueError("denied")
+        rows = [{"id": fid, "name": name} for fid, name in FOLDERS.get(parent, [])]
+        skip = params.get("skip", 0)
+        return {
+            "folderInfos": rows[skip : skip + params["take"]],
+            "totalCount": len(rows),
+        }
+
+    def content_infos(self, **params: Any) -> dict[str, Any]:
+        assert 1 <= params["take"] <= 100
+        flt = params["metadataFilter"]
+        self.content_filters.append(flt)
+        rows = [r for r in self.files if _matches(r, flt)]
+        skip = params.get("skip", 0)
+        return {
+            "contentInfos": rows[skip : skip + params["take"]],
+            "totalCount": len(rows),
+        }
+
+    @staticmethod
+    def folder_path(**params: Any) -> dict[str, Any]:
+        return {"folderPath": PATHS.get(params["scope_id"], "")}
+
+
+@pytest.fixture
+def api() -> Iterator[FakeApi]:
+    fake = FakeApi()
+    with (
+        patch("unique_sdk.Folder.get_infos", side_effect=fake.folder_infos),
+        patch("unique_sdk.Content.get_infos", side_effect=fake.content_infos),
+        patch("unique_sdk.Folder.get_folder_path", side_effect=fake.folder_path),
+    ):
+        yield fake
+
+
+def _state(path: str = "/Reports", scope_id: str | None = "scope_r") -> ShellState:
+    state = ShellState(
+        Config(
+            user_id="u1",
+            company_id="c1",
+            api_key="key",
+            app_id="app",
+            api_base="https://example.com",
+        )
+    )
+    state._path = path
+    state._scope_id = scope_id
+    state._chat_file_content_ids_cache = set()
+    return state
+
+
+def test_depth_one_output_and_calls_are_unchanged(api: FakeApi) -> None:
+    """Purpose: ls without --depth and ls --depth 1 behave exactly as before.
+    Why this matters: Every existing agent prompt and skill relies on today's format.
+    Setup summary: Same folder listed both ways; output and API calls must match.
+    """
+    default = cmd_ls(_state())
+    calls_default = (list(api.folder_calls), list(api.content_filters))
+    api.folder_calls.clear()
+    api.content_filters.clear()
+    explicit = cmd_ls(_state(), depth=1)
+    assert explicit == default
+    assert (api.folder_calls, api.content_filters) == calls_default
+    assert "DIR" in default and "top.pdf" in default
+    assert "in_a.pdf" not in default
+    assert api.content_filters[0]["and"][1]["operator"] == "notContains"
+
+
+def test_depth_two_lists_two_levels_and_counts_deeper_files(api: FakeApi) -> None:
+    """Purpose: --depth 2 shows two levels in one call and counts what is deeper.
+    Why this matters: The agent must see that A1 holds more without listing it.
+    Setup summary: Tree four levels deep; files below level 2 are counted on A1.
+    """
+    out = cmd_ls(_state(), depth=2)
+    lines = out.splitlines()
+    assert lines[0].startswith("A/")
+    assert lines[1].lstrip().startswith("A1/ (+2 files below)")
+    assert lines[1].startswith("  ")
+    assert "scope_a1" in lines[1]
+    assert any(line.startswith("  in_a.pdf") for line in lines)
+    assert any(line.startswith("  in_b.pdf") for line in lines)
+    assert any(line.startswith("top.pdf") for line in lines)
+    assert "in_a1.pdf" not in out and "in_a1x.pdf" not in out
+    assert "unreachable" not in out
+    assert "3 folder(s), 3 file(s) shown, up to 2 level(s) deep" in out
+    assert "unique-cli ls <id> --depth 3" in out
+    assert api.content_filters == [ls_tree._subtree_filter("scope_r")]
+    assert sorted(api.folder_calls) == ["scope_a", "scope_b", "scope_r"]
+    assert is_ls_error_output(out) is False
+
+
+def test_depth_three_shows_third_level(api: FakeApi) -> None:
+    out = cmd_ls(_state(), depth=3)
+    assert "    in_a1.pdf" in out
+    assert "A1x/ (+1 files below)" in out
+    assert "in_a1x.pdf" not in out
+
+
+def test_unreachable_file_is_never_shown_or_counted(api: FakeApi) -> None:
+    """Purpose: A file whose parent folder the listing does not return stays hidden.
+    Why this matters: One-level ls never shows it either; depth must not widen access.
+    Setup summary: The subtree query returns a file under H/H1, H is not listed.
+    """
+    out = cmd_ls(_state(), depth=5)
+    assert "unreachable" not in out
+    assert "scope_h" not in out
+    assert "4 folder(s), 5 file(s) shown" in out
+    assert "below" not in out
+
+
+@pytest.mark.parametrize("depth", [0, 6, -1])
+def test_depth_out_of_range_is_rejected(api: FakeApi, depth: int) -> None:
+    out = cmd_ls(_state(), depth=depth)
+    assert out == "ls: --depth must be between 1 and 5"
+    assert api.folder_calls == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"skip": 50}, {"limit": 10}, {"all_items": True}],
+)
+def test_depth_with_paging_is_rejected(api: FakeApi, kwargs: dict[str, Any]) -> None:
+    out = cmd_ls(_state(), depth=2, **kwargs)
+    assert out == "ls: --depth cannot be combined with --skip, --limit or --all"
+    assert is_ls_error_output(out) is True
+
+
+def test_root_lists_one_level_with_note(api: FakeApi) -> None:
+    """Purpose: The company root stays at one level and says how to go deeper.
+    Why this matters: A whole-company tree is slow and floods the context.
+    """
+    with patch("unique_sdk.Folder.get_infos") as root_folders:
+        root_folders.return_value = {
+            "folderInfos": [{"id": "scope_r", "name": "Reports"}],
+            "totalCount": 1,
+        }
+        out = cmd_ls(_state("/", None), depth=3)
+    assert "Reports/" in out
+    assert out.endswith("unique-cli ls <folder> --depth N")
+    assert api.content_filters == []
+
+
+def test_folder_limit_stops_the_walk_and_counts_files(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FOLDERS", 2)
+    out = cmd_ls(_state(), depth=5)
+    assert "folder limit 2 reached" in out
+    assert "unique-cli ls /Reports --depth 4" in out
+    assert "2 folder(s)" in out
+    assert "A1/" not in out
+    assert "A/ (+2 files below)" in out
+
+
+def test_file_limit_lists_folders_only(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A subtree with too many files lists folders, the total and a hint.
+    Why this matters: A long file list costs tokens and time for little value.
+    """
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
+    out = cmd_ls(_state(), depth=2)
+    assert "6 files in this tree, more than 3: files not listed" in out
+    assert ".pdf" not in out
+    assert "A/" in out and "B/" in out
+    assert len(api.content_filters) == 1
+
+
+def test_subtree_files_page_past_one_hundred(api: FakeApi) -> None:
+    api.files = [_file(f"f{i:03d}", "scope_a") for i in range(250)]
+    out = cmd_ls(_state(), depth=2)
+    assert "250 file(s) shown" in out
+    assert len(api.content_filters) == 3
+
+
+def test_unlistable_subfolder_is_named(api: FakeApi) -> None:
+    api.denied_folders = {"scope_b"}
+    out = cmd_ls(_state(), depth=2)
+    assert "not listable: scope_b" in out
+    assert "A1/" in out
+    assert is_ls_error_output(out) is False
+
+
+def test_unlistable_target_is_an_error(api: FakeApi) -> None:
+    api.denied_folders = {"scope_r"}
+    out = cmd_ls(_state(), depth=2)
+    assert out == "ls: cannot list /Reports (not listable)"
+    assert is_ls_error_output(out) is True
+
+
+def test_target_outside_task_scope_is_denied(api: FakeApi) -> None:
+    state = _state()
+    state.workspace_metadata_filter = {
+        "path": ["folderIdPath"],
+        "operator": "contains",
+        "value": "scope_b",
+    }
+    out = cmd_ls(state, "scope_a", depth=3)
+    assert out.startswith("ls: permission denied")
+    assert api.content_filters == []
+
+
+def test_task_scope_hides_excluded_folder_and_its_files(api: FakeApi) -> None:
+    """Purpose: A per-message filter that excludes a folder hides it at every depth.
+    Why this matters: Excluded knowledge-base folders must not leak (UN-28458).
+    Setup summary: Filter admits /Reports except B; B and in_b.pdf must not show.
+    """
+    state = _state()
+    state.workspace_metadata_filter = {
+        "and": [
+            {"path": ["folderIdPath"], "operator": "contains", "value": "scope_r"},
+            {"path": ["folderIdPath"], "operator": "notContains", "value": "scope_b"},
+        ]
+    }
+    out = cmd_ls(state, depth=2)
+    assert "B/" not in out and "scope_b" not in out
+    assert "in_b.pdf" not in out
+    assert "A1/" in out and "in_a.pdf" in out
+
+
+@patch("unique_sdk.Content.get_info")
+def test_task_scope_filters_files_without_refetching_each(
+    get_info: MagicMock, api: FakeApi
+) -> None:
+    """Purpose: The task-scope file check reuses the rows the subtree query returned.
+    Why this matters: One get_info per file made large trees slow under a filter.
+    Setup summary: Folder + contentId allow-list; no Content.get_info call is made.
+    """
+    state = _state()
+    state.workspace_metadata_filter = {
+        "and": [
+            {"path": ["folderIdPath"], "operator": "contains", "value": "scope_r"},
+            {
+                "path": ["contentId"],
+                "operator": "in",
+                "value": ["cont_top", "cont_in_a"],
+            },
+        ]
+    }
+    out = cmd_ls(state, depth=3)
+    assert "top.pdf" in out and "in_a.pdf" in out
+    assert "in_b.pdf" not in out and "in_a1.pdf" not in out
+    assert "file(s) hidden by task scope" in out
+    get_info.assert_not_called()
+
+
+def test_click_passes_depth() -> None:
+    runner = CliRunner()
+    with (
+        patch("unique_sdk.cli.cli.cmd_ls", return_value="ok") as cmd,
+        patch("unique_sdk.cli.cli.LazyState.get", return_value=MagicMock()),
+    ):
+        result = runner.invoke(main, ["ls", "/Reports", "--depth", "3"])
+    assert result.exit_code == 0, result.output
+    assert cmd.call_args.kwargs["depth"] == 3
+
+
+@pytest.mark.parametrize(
+    "arg", ["/Reports --depth 2", "/Reports --depth=2", "-d 2 /Reports"]
+)
+def test_shell_parses_depth(arg: str) -> None:
+    shell = UniqueShell(_state())
+    with patch("unique_sdk.cli.shell.cmd_ls", return_value="ok") as cmd:
+        shell.do_ls(arg)
+    assert cmd.call_args.kwargs["depth"] == 2
+    assert cmd.call_args.args[1] == "/Reports"
+
+
+def test_task_scope_resolves_each_folder_path_once(api: FakeApi) -> None:
+    """Purpose: Concurrent path prefetch keeps one lookup per folder and the same result.
+    Why this matters: Scope checks on big trees were slow; they must not change.
+    Setup summary: Excluding filter at depth 5; count get_folder_path per scope id.
+    """
+    seen: list[str] = []
+
+    def path(**params: Any) -> dict[str, Any]:
+        seen.append(params["scope_id"])
+        return FakeApi.folder_path(**params)
+
+    state = _state()
+    state.workspace_metadata_filter = {
+        "and": [
+            {"path": ["folderIdPath"], "operator": "contains", "value": "scope_r"},
+            {"path": ["folderIdPath"], "operator": "notContains", "value": "scope_b"},
+        ]
+    }
+    with patch("unique_sdk.Folder.get_folder_path", side_effect=path):
+        out = cmd_ls(state, depth=5)
+    below_target = [s for s in seen if s != "scope_r"]
+    assert len(below_target) == len(set(below_target))
+    assert "B/" not in out and "in_b.pdf" not in out
+    assert "in_a1x.pdf" in out

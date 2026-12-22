@@ -47,6 +47,11 @@ unique-cli ls scope_abc123
 unique-cli ls /Reports/Q1 --skip 50      # next page
 unique-cli ls /Reports/Q1 --all          # up to 1000 folders and 1000 files
 
+# Several levels in one call: an indented tree of names and IDs, up to 5 levels.
+# Use it instead of listing one subfolder after another. "(+N files below)"
+# marks a folder with deeper files; list that folder's ID to see them.
+unique-cli ls /Reports --depth 3
+
 # Create a folder
 unique-cli mkdir Q2
 
