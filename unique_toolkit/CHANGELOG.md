@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.1](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.52.0...unique-toolkit-v2026.52.1) (2026-12-22)
+
+
+### Features
+
+* **toolkit:** add claude opus 5.6 and sonnet 5.6 model infos [UN-32278] ([#2987](https://github.com/Unique-AG/ai/issues/2987)) ([c04dd41](https://github.com/Unique-AG/ai/commit/c04dd41a4ad45edfdd4341d487348adbfbfdff4c))
+
 ## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.50.0...unique-toolkit-v2026.52.0) (2026-12-17)
 
 
