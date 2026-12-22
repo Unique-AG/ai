@@ -154,11 +154,18 @@ def cmd_sync(
     # Group files by their target folder path, relative to local_dir. An empty
     # relative parent means the base target folder itself.
     groups: dict[str, list[Path]] = {}
+    counts = {"new": 0, "replaced": 0, "failed": 0}
+    source_root = local_dir.resolve()
     for path in files:
+        # A symlink must not pull in files from outside the folder being synced.
+        if not path.resolve().is_relative_to(source_root):
+            display = path.relative_to(local_dir).as_posix()
+            typer.echo(f"failed: {display}: resolves outside {local_dir}", err=True)
+            counts["failed"] += 1
+            continue
         rel_parent = path.parent.relative_to(local_dir).as_posix()
         groups.setdefault("" if rel_parent == "." else rel_parent, []).append(path)
 
-    counts = {"new": 0, "replaced": 0, "failed": 0}
     for rel_parent, paths in sorted(groups.items()):
         target_path = join_path_segments(base_path, rel_parent)
         try:
