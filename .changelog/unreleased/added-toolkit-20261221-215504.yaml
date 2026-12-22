@@ -1,0 +1,8 @@
+component: Toolkit
+kind: Added
+body: >-
+  The language model registry includes Claude Opus 5.6 and Claude Sonnet 5.6 as litellm:anthropic-claude-opus-5-6, litellm:vertex-claude-opus-5-6, litellm:claude-opus-5-6 and the matching sonnet-5-6 names.
+time: 2026-12-21T21:55:00+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32278
