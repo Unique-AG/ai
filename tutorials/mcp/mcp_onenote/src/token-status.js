@@ -49,7 +49,9 @@ async function checkStatus() {
     console.log('✅ Token valid | Expires:', expiresOn.toLocaleString(), `(${mins} min)`);
     
     // Save updated cache
-    fs.writeFileSync(cacheFilePath, pca.getTokenCache().serialize());
+    // Remove first: `mode` only applies when the file is created
+    fs.rmSync(cacheFilePath, { force: true });
+    fs.writeFileSync(cacheFilePath, pca.getTokenCache().serialize(), { mode: 0o600 });
   } catch (error) {
     console.log('❌ Token refresh failed:', error.message);
     console.log('Run: npm run auth');

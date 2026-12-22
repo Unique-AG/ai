@@ -56,7 +56,9 @@ function getMsalClient() {
 function saveCache() {
   if (pca) {
     const cacheData = pca.getTokenCache().serialize();
-    fs.writeFileSync(cacheFilePath, cacheData);
+    // Remove first: `mode` only applies when the file is created
+    fs.rmSync(cacheFilePath, { force: true });
+    fs.writeFileSync(cacheFilePath, cacheData, { mode: 0o600 });
     return Buffer.from(cacheData).toString('base64');
   }
   return null;
