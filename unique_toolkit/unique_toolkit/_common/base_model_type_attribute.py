@@ -8,6 +8,7 @@ This is useful for:
 """
 
 import json
+import warnings
 from enum import StrEnum
 from typing import Annotated, Any, TypeVar, Union, get_args, get_origin
 
@@ -18,6 +19,13 @@ from pydantic import (
     BeforeValidator,
     Field,
     create_model,
+)
+
+warnings.warn(
+    "unique_toolkit._common.base_model_type_attribute is deprecated and will be "
+    "removed in unique_toolkit 2027.06.",
+    DeprecationWarning,
+    stacklevel=2,
 )
 
 
