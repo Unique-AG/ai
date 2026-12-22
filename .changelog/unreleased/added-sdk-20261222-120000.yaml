@@ -1,0 +1,7 @@
+component: SDK
+kind: Added
+body: '`unique-cli ls <folder> --depth N` lists up to 5 folder levels as one indented tree of names and IDs, so an agent sees a nested folder structure in one step instead of one `ls` per level. Files deeper than N are counted on their folder, at most 200 folders, 500 files and 24,000 bytes are shown per call, and a cut listing ends with the exact commands that list the rest, and task scope applies as for a single folder. `ls` without `--depth` also prints at most 24,000 bytes, and continues after the rows it read when a page comes back short or the output limit is reached.'
+time: 2026-12-22T12:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32275
