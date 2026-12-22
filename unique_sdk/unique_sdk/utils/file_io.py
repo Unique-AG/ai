@@ -61,13 +61,15 @@ def _stream_response_to_file(response: requests.Response, file_path: Path) -> No
 
 
 def _check_bare_filename(filename: str) -> None:
-    # filename may come from remote metadata; anything but a bare name can leave the temp dir.
+    """Raise ValueError unless *filename* (possibly from remote metadata) is a plain
+    file name, since anything else can leave the temp directory."""
     if filename in ("", "..") or Path(filename).name != filename:
         raise ValueError(f"filename must be a plain file name, got {filename!r}")
 
 
-# download readUrl a random directory in /tmp
 def download_file(url: str, filename: str):
+    """Download *url* to *filename* in a new directory under /tmp and return the path.
+    Raises ValueError if *url* is not a string or *filename* is not a plain file name."""
     # Guard for callers without a type checker: fail fast with a clear error before reaching requests.
     if not isinstance(url, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise ValueError("URL must be a string.")  # pyright: ignore[reportUnreachable]

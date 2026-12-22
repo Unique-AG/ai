@@ -120,6 +120,8 @@ def cmd_sync(
     inherit_access: bool = True,
     skip_ingestion: bool = False,
 ) -> None:
+    """Upload the files in *local_dir* to a knowledge-base folder.
+    A file that resolves outside *local_dir* is not uploaded and counts as failed."""
     if bool(folder_path) == bool(scope_id):
         typer.echo("Specify exactly one of --folder-path or --scope-id.", err=True)
         sys.exit(2)
