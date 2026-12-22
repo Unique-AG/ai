@@ -766,6 +766,7 @@ def _extract_filename(content_disposition: str) -> str | None:
 
 
 def _file_path_in_dir(directory: str, filename: str) -> Path:
+    """Join filename onto directory; raise ValueError on directory components."""
     if filename == ".." or Path(filename).name != filename:
         raise ValueError("Filename must not contain directory components")
     return Path(directory) / filename
