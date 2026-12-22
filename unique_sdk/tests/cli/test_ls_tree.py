@@ -87,6 +87,7 @@ class FakeApi:
     folder_calls: list[str] = field(default_factory=list)
     content_filters: list[dict[str, Any]] = field(default_factory=list)
     denied_folders: set[str] = field(default_factory=set)
+    denied_file_folders: set[str] = field(default_factory=set)
 
     def folder_infos(self, **params: Any) -> dict[str, Any]:
         parent = params.get("parentId")
@@ -105,6 +106,8 @@ class FakeApi:
         assert 1 <= params["take"] <= 100
         flt = params["metadataFilter"]
         self.content_filters.append(flt)
+        if "and" in flt and flt["and"][0]["value"] in self.denied_file_folders:
+            raise unique_sdk.UniqueError("denied")
         rows = [r for r in self.files if _matches(r, flt)]
         skip = params.get("skip", 0)
         return {
@@ -262,6 +265,7 @@ def test_big_tree_lists_files_within_depth_per_folder(
     assert "6 files in this tree: files deeper than 2 level(s) are not counted" in out
     assert "file limit" not in out
     assert api.content_filters[0] == ls_tree._subtree_filter("scope_r")
+    assert len(api.content_filters) == 1 + 3
     assert all("and" in f for f in api.content_filters[1:])
 
 
@@ -400,3 +404,50 @@ def test_task_scope_resolves_each_folder_path_once(api: FakeApi) -> None:
     assert len(below_target) == len(set(below_target))
     assert "B/" not in out and "in_b.pdf" not in out
     assert "in_a1x.pdf" in out
+
+
+def test_big_tree_cap_counts_only_files_in_task_scope(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: Files the task scope hides do not use up the file cap.
+    Why this matters: In-scope files were dropped when hidden rows filled the cap first.
+    Setup summary: Cap 2, tree of 6; scope admits in_a and in_b; top.pdf comes first.
+    """
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 2)
+    state = _state()
+    state.workspace_metadata_filter = {
+        "and": [
+            {"path": ["folderIdPath"], "operator": "contains", "value": "scope_r"},
+            {
+                "path": ["contentId"],
+                "operator": "in",
+                "value": ["cont_in_a", "cont_in_b"],
+            },
+        ]
+    }
+    out = cmd_ls(state, depth=2)
+    assert "in_a.pdf" in out and "in_b.pdf" in out
+    assert "top.pdf" not in out
+    assert "file limit" not in out
+    assert "(1 file(s) hidden by task scope)" in out
+    assert "6 files in this tree (before task scope)" in out
+
+
+def test_big_tree_folder_query_failure_is_reported(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
+    api.denied_file_folders = {"scope_b"}
+    out = cmd_ls(_state(), depth=2)
+    assert "not listable: scope_b" in out
+    assert "top.pdf" in out and "in_a.pdf" in out
+    assert "in_b.pdf" not in out
+    assert is_ls_error_output(out) is False
+
+
+@pytest.mark.parametrize("args", [["--depth", "9"], ["--depth", "2", "--all"]])
+def test_click_bad_depth_exits_non_zero(args: list[str]) -> None:
+    with patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()):
+        result = CliRunner().invoke(main, ["ls", *args])
+    assert result.exit_code != 0
+    assert "ls: --depth" in result.output

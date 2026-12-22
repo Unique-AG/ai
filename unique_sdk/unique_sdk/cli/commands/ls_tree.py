@@ -1,4 +1,4 @@
-"""``ls --depth N``: several folder levels in one listing (UN-32275)."""
+"""``ls --depth N``: several folder levels in one listing."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ LS_MAX_DEPTH = 5
 TREE_MAX_FOLDERS = 200
 TREE_MAX_FILES = 500
 TREE_WORKERS = 8
+TREE_MAX_SCANNED = 2000
 _PAGE = 100
 
 
@@ -141,26 +142,68 @@ def _query_files(
             return rows, max(total, len(rows))
 
 
-def _files_per_folder(
-    state: ShellState, folder_ids: list[str]
-) -> tuple[list[Content.ContentInfo], bool]:
-    """Files directly in each folder, shallow folders first; stops at the file cap."""
-    rows: list[Content.ContentInfo] = []
-    pool = ThreadPoolExecutor(max_workers=TREE_WORKERS)
+def _in_scope(
+    state: ShellState, rows: list[Content.ContentInfo]
+) -> list[Content.ContentInfo]:
+    if state.workspace_metadata_filter is None or not rows:
+        return rows
+    state.remember_content_infos(rows)
+    state.prefetch_scope_paths(
+        (str(r.get("ownerId", "")) for r in rows), workers=TREE_WORKERS
+    )
+    return [r for r in rows if state.is_content_within_workspace(str(r.get("id", "")))]
+
+
+def _folder_page(
+    state: ShellState, folder_id: str, skip: int
+) -> tuple[list[Content.ContentInfo], int] | unique_sdk.UniqueError:
     try:
-        pages = pool.map(
-            lambda fid: _query_files(
-                state, direct_children_filter(fid), stop_above=None
-            )[0],
-            folder_ids,
+        result = unique_sdk.Content.get_infos(
+            user_id=state.config.user_id,
+            company_id=state.config.company_id,
+            metadataFilter=direct_children_filter(folder_id),
+            skip=skip,
+            take=_PAGE,
         )
-        for page in pages:
-            rows.extend(page)
-            if len(rows) > TREE_MAX_FILES:
-                return rows[:TREE_MAX_FILES], True
-        return rows, False
-    finally:
-        pool.shutdown(wait=True, cancel_futures=True)
+    except unique_sdk.UniqueError as e:
+        return e
+    page = result.get("contentInfos", [])
+    return page, int(result.get("totalCount", skip + len(page)))
+
+
+@dataclass
+class _PerFolder:
+    rows: list[Content.ContentInfo]
+    hidden: int
+    limit_hit: bool
+    failed: list[str]
+
+
+def _files_per_folder(state: ShellState, folder_ids: list[str]) -> _PerFolder:
+    """In-scope files directly in each folder, shallow folders first, up to the cap."""
+    with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
+        firsts = list(pool.map(lambda fid: _folder_page(state, fid, 0), folder_ids))
+    kept: list[Content.ContentInfo] = []
+    scanned = 0
+    failed: list[str] = []
+    for folder_id, first in zip(folder_ids, firsts):
+        result = first
+        offset = 0
+        while True:
+            if isinstance(result, unique_sdk.UniqueError):
+                failed.append(folder_id)
+                break
+            page, total = result
+            offset += len(page)
+            scanned += len(page)
+            kept.extend(_in_scope(state, page))
+            if len(kept) > TREE_MAX_FILES or scanned > TREE_MAX_SCANNED:
+                hidden = scanned - len(kept)
+                return _PerFolder(kept[:TREE_MAX_FILES], hidden, True, failed)
+            if len(page) < _PAGE or offset >= total:
+                break
+            result = _folder_page(state, folder_id, offset)
+    return _PerFolder(kept, scanned - len(kept), False, failed)
 
 
 def _path_ids(row: Content.ContentInfo) -> list[str]:
@@ -172,12 +215,8 @@ def _path_ids(row: Content.ContentInfo) -> list[str]:
 def _anchor(
     row: Content.ContentInfo, root_id: str, folders: dict[str, _Folder]
 ) -> str | None:
-    """Deepest shown folder a deeper file sits under, or None if unreachable.
-
-    A file is reachable only along folders the walk listed. When the chain
-    breaks below a folder that was fully listed, the file sits in a folder a
-    one-level ``ls`` would not show either, so it is left out.
-    """
+    """Deepest listed folder a deeper file sits under; None when the folder chain
+    breaks below a fully listed folder, as one-level ``ls`` would not show it."""
     ids = _path_ids(row)
     if root_id not in ids:
         return None
@@ -236,18 +275,14 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
     )
     per_folder = total_files > TREE_MAX_FILES
     file_limit_hit = False
+    failed: list[str] = []
     if per_folder:
         opened = [f.id for f in walk.folders.values() if f.expanded]
-        rows, file_limit_hit = _files_per_folder(state, opened)
-    hidden = 0
-    if state.workspace_metadata_filter is not None and rows:
-        state.remember_content_infos(rows)
-        state.prefetch_scope_paths(
-            (str(r.get("ownerId", "")) for r in rows), workers=TREE_WORKERS
-        )
-        kept = [
-            r for r in rows if state.is_content_within_workspace(str(r.get("id", "")))
-        ]
+        found = _files_per_folder(state, opened)
+        rows, hidden = found.rows, found.hidden
+        file_limit_hit, failed = found.limit_hit, found.failed
+    else:
+        kept = _in_scope(state, rows)
         hidden = len(rows) - len(kept)
         rows = kept
     _place_files(rows, scope_id, walk.folders)
@@ -264,9 +299,14 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
         lines.append(f"({hidden} file(s) hidden by task scope)")
     quoted = shlex.quote(label)
     if per_folder:
+        scope_note = (
+            " (before task scope)"
+            if state.workspace_metadata_filter is not None
+            else ""
+        )
         lines.append(
-            f"{total_files} files in this tree: files deeper than {depth} level(s) "
-            "are not counted."
+            f"{total_files} files in this tree{scope_note}: files deeper than "
+            f"{depth} level(s) are not counted."
         )
     if file_limit_hit:
         lines.append(
@@ -283,6 +323,7 @@ def list_tree(state: ShellState, *, label: str, scope_id: str, depth: int) -> st
             f"folder limit {TREE_MAX_FOLDERS} reached: some folders not shown. "
             f"Run: unique-cli ls {quoted} --depth {max(depth - 1, 1)}, or list a subfolder."
         )
-    if walk.unlistable:
-        lines.append("not listable: " + ", ".join(walk.unlistable))
+    unlistable = walk.unlistable + failed
+    if unlistable:
+        lines.append("not listable: " + ", ".join(unlistable))
     return output + "\n".join(lines)

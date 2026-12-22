@@ -428,11 +428,8 @@ class ShellState:
         return path
 
     def prefetch_scope_paths(self, scope_ids: Iterable[str], *, workers: int) -> None:
-        """Resolve uncached folder paths concurrently so later scope checks hit the cache.
-
-        Each id is resolved by exactly one thread, so the cache ends up as a
-        sequential ``_resolve_scope_path`` run would leave it.
-        """
+        """Resolve uncached folder paths concurrently; one thread per id keeps the
+        cache identical to sequential resolution."""
         missing = list(
             dict.fromkeys(s for s in scope_ids if s and s not in self._scope_path_cache)
         )
@@ -486,11 +483,7 @@ class ShellState:
     def remember_content_infos(
         self, rows: Iterable[unique_sdk.Content.ContentInfo]
     ) -> None:
-        """Seed the content-info cache with rows the API just returned.
-
-        ``ls --depth`` reads a whole subtree in one query; without this, the
-        task-scope check would refetch each row by id.
-        """
+        """Seed the content-info cache with rows the API just returned."""
         for row in rows:
             content_id = row.get("id")
             if content_id and content_id not in self._content_info_cache:
