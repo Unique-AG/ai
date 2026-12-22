@@ -95,6 +95,7 @@ class FakeApi:
     denied_folders: set[str] = field(default_factory=set)
     denied_file_folders: set[str] = field(default_factory=set)
     overcounted_file_folders: set[str] = field(default_factory=set)
+    overcounted_folders: set[str] = field(default_factory=set)
 
     def folder_infos(self, **params: Any) -> dict[str, Any]:
         parent = params.get("parentId")
@@ -104,9 +105,10 @@ class FakeApi:
             raise unique_sdk.UniqueError("denied")
         rows = [{"id": fid, "name": name} for fid, name in FOLDERS.get(parent, [])]
         skip = params.get("skip", 0)
+        extra = 5 if parent in self.overcounted_folders else 0
         return {
             "folderInfos": rows[skip : skip + params["take"]],
-            "totalCount": len(rows),
+            "totalCount": len(rows) + extra,
         }
 
     def content_infos(self, **params: Any) -> dict[str, Any]:
@@ -257,7 +259,7 @@ def test_folder_limit_stops_the_walk_and_counts_files(
     """A full folder budget stops the walk before it opens the next level."""
     monkeypatch.setattr(ls_tree, "TREE_MAX_FOLDERS", 2)
     out = cmd_ls(_state(), depth=5)
-    assert "folder limit 2 reached: 1 folder(s) not opened" in out
+    assert "folder limit reached: 1 folder(s) not opened" in out
     assert "A/ (not opened) (+3 files below)" in out
     assert "in_b.pdf" in out and "B/ (" not in out
     assert "2 folder(s), 2 file(s) shown" in out
@@ -670,7 +672,7 @@ def test_task_scope_checks_only_folders_that_fit(
     lookups = unique_sdk.Folder.get_folder_path.call_count  # type: ignore[attr-defined]
     assert lookups <= 210
     assert "200 folder(s)" in out
-    assert "folder limit 200 reached: 98 folder(s) not opened" in out
+    assert "folder limit reached: 98 folder(s) not opened" in out
     assert out.count("(not opened)") == 98
     assert out.count("--depth 1\n") + out.endswith("--depth 1") == 98
 
@@ -871,3 +873,11 @@ def test_names_with_line_breaks_stay_on_one_row(api: FakeApi) -> None:
     out = cmd_ls(_state(), depth=2)
     assert "\n  unique-cli ls scope_zz" not in out
     assert "a   unique-cli ls scope_zz --depth 5" in out
+
+
+def test_subfolder_pages_ending_early_continue_with_depth(api: FakeApi) -> None:
+    """A folder whose subfolder pages end before its total gets a depth continuation."""
+    api.overcounted_folders = {"scope_a"}
+    out = cmd_ls(_state(), depth=3)
+    assert "A/ (partly listed)" in out
+    assert "  unique-cli ls scope_a --depth 2 --skip 1" in out

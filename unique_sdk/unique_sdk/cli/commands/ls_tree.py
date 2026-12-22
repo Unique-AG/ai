@@ -339,11 +339,12 @@ def _continue_commands(
     if not folder.opened:
         return []
     files_left = not folder.files_complete
-    if is_root and folder.capped:
+    if folder.capped:
         skip = folder.folders_read
         if files_left and not folder.files_failed:
             skip = min(skip, folder.files_read)
-        commands = [f"unique-cli ls {folder.id} --depth {depth} --skip {skip}"]
+        levels = depth - folder.level
+        commands = [f"unique-cli ls {folder.id} --depth {levels} --skip {skip}"]
         if folder.files_failed:
             commands.append(_one_level(folder.id, folder.files_read))
         return commands
@@ -502,8 +503,10 @@ def list_tree(
         lines.append(f"{limit_note}{window} of {walk.root_total}.")
     if unopened:
         lines.append(
-            f"folder limit {TREE_MAX_FOLDERS} reached: {len(unopened)} folder(s) "
-            "not opened; they may hold more folders."
+            f"folder limit reached: {len(unopened)} folder(s) not opened, "
+            "they may hold more folders (at most "
+            f"{TREE_MAX_FOLDERS} folders shown and {TREE_MAX_FOLDER_ROWS} folder rows "
+            "read per call, rows hidden by task scope included)."
         )
     unlistable = walk.unlistable + found.failed
     if unlistable:
