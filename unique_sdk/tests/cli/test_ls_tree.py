@@ -51,6 +51,7 @@ ID_CHAINS = {
 
 
 def _file(name: str, owner: str) -> dict[str, Any]:
+    """A content row owned by *owner*, with its folderIdPath chain."""
     return {
         "id": f"cont_{name}",
         "key": f"{name}.pdf",
@@ -73,6 +74,7 @@ FILES = [
 
 
 def _matches(row: dict[str, Any], node: dict[str, Any]) -> bool:
+    """Evaluate the folderIdPath contains / notContains filters the CLI sends."""
     if "and" in node:
         return all(_matches(row, child) for child in node["and"])
     chain = row["metadata"]["folderIdPath"]
@@ -83,6 +85,8 @@ def _matches(row: dict[str, Any], node: dict[str, Any]) -> bool:
 
 @dataclass
 class FakeApi:
+    """In-memory folder and content endpoints that page like the server and record calls."""
+
     files: list[dict[str, Any]] = field(default_factory=lambda: list(FILES))
     folder_calls: list[str] = field(default_factory=list)
     content_filters: list[dict[str, Any]] = field(default_factory=list)
@@ -132,6 +136,7 @@ def api() -> Iterator[FakeApi]:
 
 
 def _state(path: str = "/Reports", scope_id: str | None = "scope_r") -> ShellState:
+    """A shell whose current directory is *path*, with no chat files."""
     state = ShellState(
         Config(
             user_id="u1",
@@ -241,13 +246,14 @@ def test_root_lists_one_level_with_note(api: FakeApi) -> None:
 def test_folder_limit_stops_the_walk_and_counts_files(
     api: FakeApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A full folder budget stops the walk before it opens the next level."""
     monkeypatch.setattr(ls_tree, "TREE_MAX_FOLDERS", 2)
     out = cmd_ls(_state(), depth=5)
-    assert "folder limit 2 reached" in out
+    assert "folder limit 2 reached: the tree is not fully listed" in out
     assert "unique-cli ls /Reports --depth 4" in out
-    assert "2 folder(s)" in out
-    assert "A1/" not in out
-    assert "A/ (+2 files below)" in out
+    assert "2 folder(s), 1 file(s) shown" in out
+    assert "A/ (+3 files below)" in out and "B/ (+1 files below)" in out
+    assert sorted(api.folder_calls) == ["scope_r"]
 
 
 def test_big_tree_lists_files_within_depth_per_folder(
@@ -466,3 +472,83 @@ def test_big_tree_scan_limit_is_named(
     out = cmd_ls(_state(), depth=2)
     assert "stopped after reading 2 files: some files not shown" in out
     assert "file limit" not in out
+
+
+def test_parent_with_too_many_subfolders_is_marked(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Paging stops at the folder cap with a note instead of dropping folders silently."""
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FOLDERS", 150)
+    many = [(f"scope_m{i:03d}", f"M{i:03d}") for i in range(300)]
+    monkeypatch.setitem(FOLDERS, "scope_r", many)
+    out = cmd_ls(_state(), depth=2)
+    assert "folder limit 150 reached: the tree is not fully listed" in out
+    assert api.folder_calls.count("scope_r") == 2
+
+
+def test_subtree_query_failure_falls_back_per_folder(api: FakeApi) -> None:
+    """A failed subtree query keeps the walked folders and lists files per folder."""
+    original = api.content_infos
+
+    def failing(**params: Any) -> dict[str, Any]:
+        if "and" not in params["metadataFilter"]:
+            raise unique_sdk.UniqueError("subtree query failed")
+        return original(**params)
+
+    with patch("unique_sdk.Content.get_infos", side_effect=failing):
+        out = cmd_ls(_state(), depth=2)
+    assert "A1/" in out and "in_a.pdf" in out and "top.pdf" in out
+    assert "Could not count the files in this tree" in out
+    assert is_ls_error_output(out) is False
+
+
+def test_reported_rows_missing_is_an_error(api: FakeApi) -> None:
+    """Totals without rows are a refusal, as in one-level ls."""
+
+    def no_rows(**params: Any) -> dict[str, Any]:
+        return {"folderInfos": [], "totalCount": 3}
+
+    with patch("unique_sdk.Folder.get_infos", side_effect=no_rows):
+        api.files = []
+        out = cmd_ls(_state(), depth=2)
+    assert out == (
+        "ls: cannot list /Reports: listing returned no entries "
+        "(3 folder(s), 0 file(s) reported)"
+    )
+
+
+def test_big_tree_first_pages_respect_scan_budget(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Per-folder first pages are fetched in worker-sized batches, not all at once."""
+    monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
+    monkeypatch.setattr(ls_tree, "TREE_MAX_SCANNED", 3)
+    monkeypatch.setattr(ls_tree, "TREE_WORKERS", 1)
+    out = cmd_ls(_state(), depth=5)
+    assert "stopped after reading 3 files" in out or "file limit 3 reached" in out
+    per_folder_calls = [f for f in api.content_filters if "and" in f]
+    assert len(per_folder_calls) <= 4
+
+
+@pytest.mark.parametrize("args", [["--limit", "50"], ["--skip", "0"]])
+def test_click_rejects_explicit_default_paging_with_depth(args: list[str]) -> None:
+    with patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()):
+        result = CliRunner().invoke(main, ["ls", "--depth", "2", *args])
+    assert result.exit_code != 0
+    assert "ls: --depth cannot be combined" in result.output
+
+
+@pytest.mark.parametrize(
+    "arg", ["--depth 2 --limit 50", "--skip=0 --depth 2", "-d 2 --all"]
+)
+def test_shell_rejects_paging_with_depth(arg: str) -> None:
+    shell = UniqueShell(_state())
+    with (
+        patch("unique_sdk.cli.shell.cmd_ls") as cmd,
+        patch.object(shell, "_print") as printed,
+    ):
+        shell.do_ls(arg)
+    cmd.assert_not_called()
+    printed.assert_called_once_with(
+        "ls: --depth cannot be combined with --skip, --limit or --all"
+    )

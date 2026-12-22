@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import click
+from click.core import ParameterSource
 
 from unique_sdk.cli import __version__
 from unique_sdk.cli.commands.agentic_table import (
@@ -73,6 +74,7 @@ from unique_sdk.cli.commands.mcp import (
 )
 from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
+    LS_DEPTH_PAGING_ERROR,
     LS_MAX_LIMIT,
     cmd_cd,
     cmd_ls,
@@ -395,10 +397,18 @@ def ls(
       unique-cli ls /Reports --depth 3    Three levels as one tree
 
     \b
-    With --depth N (up to 5), folders and files N levels down are shown as
-    an indented tree of NAME and ID. Files deeper than N are counted on
-    their folder as "(+K files below)". At most 200 folders and 500 files.
+    With --depth N (up to 5), folders up to N levels deep and the files in
+    the folders above level N are shown as an indented tree of NAME and ID.
+    Files inside level-N folders are counted as "(+K files below)".
+    At most 200 folders and 500 files.
     """
+    paging_given = any(
+        ctx.get_parameter_source(name) is not ParameterSource.DEFAULT
+        for name in ("limit", "skip", "all_items")
+    )
+    if depth != 1 and paging_given:
+        emit(LS_DEPTH_PAGING_ERROR, is_error=_is_ls_error_output)
+        return
     output = cmd_ls(
         LazyState.get(ctx),
         target,

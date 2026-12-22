@@ -20,6 +20,7 @@ from unique_sdk.cli.state import ShellState
 LS_PAGE_SIZE = 100
 LS_DEFAULT_LIMIT = 50
 LS_MAX_LIMIT = 1000
+LS_DEPTH_PAGING_ERROR = "ls: --depth cannot be combined with --skip, --limit or --all"
 _ROOT_DEPTH_NOTE = (
     "\n--depth lists one level at the root; run it on a folder: "
     "unique-cli ls <folder> --depth N"
@@ -180,7 +181,7 @@ def cmd_ls(
     if not 1 <= depth <= LS_MAX_DEPTH:
         return f"ls: --depth must be between 1 and {LS_MAX_DEPTH}"
     if depth > 1 and (skip or all_items or limit != LS_DEFAULT_LIMIT):
-        return "ls: --depth cannot be combined with --skip, --limit or --all"
+        return LS_DEPTH_PAGING_ERROR
     if all_items and limit != LS_DEFAULT_LIMIT:
         return "ls: --all and --limit cannot be combined"
     if all_items:

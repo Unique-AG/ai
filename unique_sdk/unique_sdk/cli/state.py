@@ -428,8 +428,8 @@ class ShellState:
         return path
 
     def prefetch_scope_paths(self, scope_ids: Iterable[str], *, workers: int) -> None:
-        """Resolve uncached folder paths concurrently; one thread per id keeps the
-        cache identical to sequential resolution."""
+        """Resolve uncached folder paths concurrently; one task per id, at most
+        *workers* threads, keeps the cache identical to sequential resolution."""
         missing = list(
             dict.fromkeys(s for s in scope_ids if s and s not in self._scope_path_cache)
         )

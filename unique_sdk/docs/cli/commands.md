@@ -93,7 +93,7 @@ ls [target] [--limit N] [--skip N] [--all] [--depth N]
 | `--limit`, `-l` | Maximum number of folders and of files to show (1-1000). Default 50. |
 | `--skip` | Skip this many folders and files first, to page through a large folder. Default 0. |
 | `--all`, `-a` | Show up to 1000 folders and 1000 files. Cannot be combined with `--limit`. |
-| `--depth`, `-d` | List this many folder levels as one tree (1-5). Default 1. Cannot be combined with `--limit`, `--skip` or `--all`. |
+| `--depth`, `-d` | List this many folder levels as one tree (1-5). Default 1. Above 1 it cannot be combined with `--limit`, `--skip` or `--all`. |
 
 By default `ls` shows the first 50 folders and the first 50 files. When a folder holds more, the output says which rows are shown and prints the command for the rest (see below).
 
@@ -148,7 +148,7 @@ summary.docx              cont_xyz789
 
 - Files deeper than N are counted on the deepest folder shown, as `(+K files below)`.
 - At most 200 folders are shown; the note then names a smaller depth to run.
-- When the whole tree holds more than 500 files, files are listed folder by folder for the levels shown, deeper files are not counted, and at most 500 files are shown; the note then says so and suggests listing a subfolder or searching.
+- When the whole tree holds more than 500 files, files are listed folder by folder for the levels shown and deeper files are not counted; the note says so. At most 500 files are shown and at most 2,000 are read; when either limit cuts the listing short, the note suggests listing a subfolder or searching.
 - Task scope applies as for a single folder: folders and files outside it are not shown.
 - At the root (`/`) `--depth` lists one level and says to run it on a folder.
 

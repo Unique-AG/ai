@@ -29,6 +29,7 @@ from unique_sdk.cli.commands.folders import cmd_mkdir, cmd_mvdir, cmd_rmdir
 from unique_sdk.cli.commands.mcp import cmd_mcp
 from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
+    LS_DEPTH_PAGING_ERROR,
     cmd_cd,
     cmd_ls,
     cmd_pwd,
@@ -250,6 +251,7 @@ class UniqueShell(cmd.Cmd):
         limit = LS_DEFAULT_LIMIT
         all_items = False
         depth = 1
+        paging_given = False
         # Accept --limit=20 / --skip=50 like the one-shot CLI does.
         expanded: list[str] = []
         for part in parts:
@@ -262,6 +264,7 @@ class UniqueShell(cmd.Cmd):
         for part in it:
             if part in ("--all", "-a"):
                 all_items = True
+                paging_given = True
             elif part in ("--limit", "-l", "--skip", "--depth", "-d"):
                 value = next(it, None)
                 try:
@@ -271,6 +274,8 @@ class UniqueShell(cmd.Cmd):
                 if number is None:
                     self._print(f"ls: {part} needs a whole number")
                     return
+                if part in ("--skip", "--limit", "-l"):
+                    paging_given = True
                 if part == "--skip":
                     skip = number
                 elif part in ("--depth", "-d"):
@@ -285,6 +290,9 @@ class UniqueShell(cmd.Cmd):
             else:
                 self._print("ls: expected at most one target")
                 return
+        if depth != 1 and paging_given:
+            self._print(LS_DEPTH_PAGING_ERROR)
+            return
         self._print(
             cmd_ls(
                 self.state,
