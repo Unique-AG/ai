@@ -1,3 +1,5 @@
+import pytest
+
 from unique_toolkit.app.schemas import (
     ChatEventAdditionalParameters,
     ChatEventAssistantMessage,
@@ -319,3 +321,59 @@ class TestEventSchemas:
 
         assert params.uploaded_files == []
         assert params.selected_uploaded_files == []
+
+
+def _payload_with_mcp_tool(tool: dict) -> dict:
+    payload_data = _minimal_chat_event_payload_data()
+    payload_data["mcpServers"] = [
+        {"id": "mcp_server1", "name": "Jira", "tools": [tool]},
+    ]
+    return payload_data
+
+
+def _mcp_tool_data(**extra: object) -> dict:
+    return {
+        "name": "mcp_server1_get_issue",
+        "inputSchema": {"type": "object"},
+        "annotations": {"readOnlyHint": True},
+        "isConnected": True,
+        **extra,
+    }
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    "permission", ["AUTO_APPROVE", "ASK_FOR_CONFIRMATION", "A_FUTURE_VALUE"]
+)
+def test_chat_event_payload__keeps_mcp_tool_permission__when_sent(
+    permission: str,
+) -> None:
+    """
+    Purpose: Ensure an MCP tool keeps the permission node-chat sends with it.
+    Why this matters: A module must know whether the space asks the user before a tool runs,
+    for example before it runs several calls at once.
+    Setup summary: Validate a payload whose MCP tool carries a known, a confirming and an unknown permission.
+    """
+    # Arrange
+    payload_data = _payload_with_mcp_tool(_mcp_tool_data(permission=permission))
+    # Act
+    payload = ChatEventPayload.model_validate(payload_data)
+    # Assert
+    tool = payload.mcp_servers[0].tools[0]
+    assert tool.permission == permission
+    assert tool.annotations == {"readOnlyHint": True}
+
+
+@pytest.mark.ai
+def test_chat_event_payload__reads_no_mcp_tool_permission__when_absent() -> None:
+    """
+    Purpose: Ensure an MCP tool without a permission validates and reads None.
+    Why this matters: Older node-chat versions and synthetic tools send no permission.
+    Setup summary: Validate a payload whose MCP tool has no permission key.
+    """
+    # Arrange
+    payload_data = _payload_with_mcp_tool(_mcp_tool_data())
+    # Act
+    payload = ChatEventPayload.model_validate(payload_data)
+    # Assert
+    assert payload.mcp_servers[0].tools[0].permission is None

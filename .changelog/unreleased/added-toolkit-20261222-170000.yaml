@@ -1,0 +1,7 @@
+component: Toolkit
+kind: Added
+body: '`McpTool.permission` keeps the permission node-chat sends with each MCP tool, for example `AUTO_APPROVE` or `ASK_FOR_CONFIRMATION`. Before, event parsing dropped it, so a module could not tell whether the space asks the user before a tool runs. The field is a plain optional string: an unknown value never fails event validation, and a tool without one reads `None`.'
+time: 2026-12-22T17:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-31830
