@@ -344,3 +344,30 @@ def test_a_mapped_record_gets_its_relative_link_completed(
     )
 
     assert [item.get("url") for item in items] == [url]
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize("build_links", [False, True], ids=["off", "on"])
+def test_a_mapped_path_does_not_replace_the_records_full_link(
+    build_links: bool,
+) -> None:
+    record = {
+        "title": "Runbook",
+        "url": "https://canonical.example/doc",
+        "_links": {"webui": "/pages/42"},
+    }
+    response = _text_response(
+        {"results": [record], "_links": {"base": "https://acme.example"}}
+    )
+
+    items = extract_mcp_citation_items(
+        response,
+        reference_mapping={
+            "listPath": "results",
+            "titlePath": "title",
+            "urlPath": "_links.webui",
+        },
+        build_links=build_links,
+    )
+
+    assert [item.get("url") for item in items] == ["https://canonical.example/doc"]

@@ -630,13 +630,13 @@ def _extract_with_reference_mapping(
         )
         url = None
         if is_dict:
-            if url_path:
-                mapped_url = _get_by_dotted_path(record, url_path)
-                url = _is_citable_url(mapped_url) or _joined_url(mapped_url, base=base)
-            if not url:
-                url = _url_from_item(record) or _relative_url_from_item(
-                    record, base=base
-                )
+            mapped_url = _get_by_dotted_path(record, url_path) if url_path else None
+            url = (
+                _is_citable_url(mapped_url)
+                or _url_from_item(record)
+                or _joined_url(mapped_url, base=base)
+                or _relative_url_from_item(record, base=base)
+            )
         items.append(
             _with_url(
                 {
