@@ -1,0 +1,8 @@
+component: Connectors
+kind: Security
+body: >-
+  Search Proxy reads PDFs with pypdf 7.2.0 (was 6.21.4), which adds limits on
+  memory and decoding work for malformed PDFs.
+time: 2026-12-23T15:00:00.000000+01:00
+custom:
+    Audience: operator
