@@ -60,11 +60,20 @@ def _stream_response_to_file(response: requests.Response, file_path: Path) -> No
         raise
 
 
-# download readUrl a random directory in /tmp
+def _check_bare_filename(filename: str) -> None:
+    """Raise ValueError unless *filename* (possibly from remote metadata) is a plain
+    file name, since anything else can leave the temp directory."""
+    if filename in ("", "..") or Path(filename).name != filename:
+        raise ValueError(f"filename must be a plain file name, got {filename!r}")
+
+
 def download_file(url: str, filename: str):
+    """Download *url* to *filename* in a new directory under /tmp and return the path.
+    Raises ValueError if *url* is not a string or *filename* is not a plain file name."""
     # Guard for callers without a type checker: fail fast with a clear error before reaching requests.
     if not isinstance(url, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise ValueError("URL must be a string.")  # pyright: ignore[reportUnreachable]
+    _check_bare_filename(filename)
     with requests.get(
         url, timeout=unique_sdk.blob_transfer_timeout, stream=True
     ) as response:
@@ -353,8 +362,8 @@ def download_content(
         companyId: Tenant id.
         userId: Acting user id.
         content_id: Knowledge Base content id to download.
-        filename: Filename used when falling back to the auto-generated
-            ``/tmp`` directory. Ignored when ``target_path`` is set.
+        filename: Plain file name (no directory parts) used inside the
+            auto-generated ``/tmp`` directory. Ignored when ``target_path`` is set.
         chat_id: Optional chat id (forwarded as the ``chatId`` query
             parameter so chat-scoped content is resolvable).
         target_path: Optional caller-controlled destination path. When
@@ -367,7 +376,8 @@ def download_content(
         Absolute path the bytes were written to.
 
     Raises:
-        ValueError: ``content_id`` is not a string.
+        ValueError: ``content_id`` is not a string, or ``target_path`` is
+            unset and ``filename`` is not a plain file name.
         Exception: HTTP response was non-200. We surface this *before*
             creating the destination so a 404/5xx never leaves a
             half-written file behind for callers that pass
@@ -376,6 +386,8 @@ def download_content(
     # Guard for callers without a type checker: f-string would silently coerce None to "None" otherwise.
     if not isinstance(content_id, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise ValueError("content_id must be a string.")  # pyright: ignore[reportUnreachable]
+    if target_path is None:
+        _check_bare_filename(filename)
     url = f"{unique_sdk.api_base}/content/{content_id}/file"
     if chat_id:
         url = f"{url}?chatId={chat_id}"

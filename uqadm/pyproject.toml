@@ -63,6 +63,7 @@ reportPrivateLocalImportUsage = "none"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["ai: AI-authored or AI-generated tests"]
 
 [tool.poe.tasks]
 lint = "ruff check ."
