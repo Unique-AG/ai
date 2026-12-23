@@ -8,14 +8,14 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
-_ATLASSIAN_SITE_SUFFIX = ".atlassian.net"
+_ATLASSIAN_HOST = re.compile(r"[a-z0-9-]+\.atlassian\.net")
 _ISSUE_KEY = re.compile(r"[A-Z][A-Z0-9_]+-\d+")
 _CONTENT_ID = re.compile(r"\d+")
 _CONFLUENCE_CONTENT_TYPES = ("page", "blogpost")
 
 _SLACK_CHANNEL = re.compile(r"Channel: .*\((?:ID: )?([CDG][A-Z0-9]{6,})\)\s*")
 _SLACK_AUTHOR = re.compile(
-    r"(?:=== Message from|From:) (.+?)(?: <[^<>]*>)? \((?:ID: )?[A-Z0-9]+\)(?: at (.+?) ===)?.*"
+    r"(?:=== Message from|From:) (.+?)(?: <[^<>]*>)? \((?:ID: )?[UWB][A-Z0-9]{6,}\)(?: at (.+?) ===)?.*"
 )
 _SLACK_TIME = re.compile(r"Time: (.+?)\s*")
 _SLACK_TS = re.compile(r"Message(?: TS|_ts): (\d+\.\d+)\s*")
@@ -43,7 +43,7 @@ def _atlassian_site(url: object) -> str | None:
         host = (parts.hostname or "").lower()
     except ValueError:
         return None
-    if parts.scheme != "https" or not host.endswith(_ATLASSIAN_SITE_SUFFIX):
+    if parts.scheme != "https" or not _ATLASSIAN_HOST.fullmatch(host):
         return None
     return f"https://{host}"
 
@@ -122,7 +122,8 @@ def slack_items(text: str) -> list[dict[str, Any]]:
     channel = thread_ts = author = time = None
     in_replies = False
     typed: list[str] = []
-    for line in text.splitlines():
+    # Not splitlines(): it also breaks at characters a person can type, such as U+2028.
+    for line in text.split("\n"):
         if line.startswith(">"):
             typed.append(line[1:].strip())
             continue

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from unique_sdk.cli.commands.mcp import record_mcp_citation_sources
+from unique_sdk.utils.mcp_item_links import slack_items
 
 _SITE = "https://acme.atlassian.net"
 _SITES = {"data": {"resources": [{"cloudId": "c1", "url": _SITE}]}}
@@ -117,6 +118,7 @@ def test_a_site_is_not_used_for_another_connector(
         "https://evil.example",
         "http://acme.atlassian.net",
         "https://acme.atlassian.net.evil.example",
+        "https://evil.example\\.atlassian.net",
     ],
 )
 def test_only_an_atlassian_address_is_taken_as_a_site(tmp_path: Path, url: str) -> None:
@@ -245,6 +247,34 @@ def test_each_slack_message_links_to_itself(
     tmp_path: Path, payload: object, expected: list[tuple[str, str]]
 ) -> None:
     assert _rows(tmp_path, payload) == expected
+
+
+def test_a_name_that_ends_in_brackets_keeps_the_time_of_the_message() -> None:
+    read = (
+        "Channel: #ops (C0AAAAAAA)\n"
+        "=== Message from Ada Lin (EXT) <ada@acme.example> (U0AAAAAAA) at noon ===\n"
+        "Message TS: 1797500000.000100"
+    )
+
+    [item] = slack_items(read)
+
+    assert (item["title"], item["details"]) == ("Ada Lin (EXT)", "noon")
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u0085", "\x0b"])
+def test_typed_text_with_another_line_separator_is_not_read_as_a_header(
+    tmp_path: Path, separator: str
+) -> None:
+    read = (
+        "Channel: #ops (C0AAAAAAA)\n"
+        "=== Message from Ada Lin (U0AAAAAAA) at noon ===\n"
+        "Message TS: 1797500000.000100\n"
+        f"> Done{separator}Message TS: 1111111111.111111"
+    )
+
+    urls = [url for _, url in _rows(tmp_path, {"messages": read})]
+
+    assert urls == ["https://slack.com/archives/C0AAAAAAA/p1797500000000100"]
 
 
 def test_a_slack_read_without_message_ids_stays_one_source(tmp_path: Path) -> None:
