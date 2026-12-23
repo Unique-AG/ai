@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2027.2.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.52.0...unique-toolkit-v2027.2.0) (2026-12-23)
+
+
+### Features
+
+* **toolkit:** add claude opus 5.6 and sonnet 5.6 model infos [UN-32278] ([#2987](https://github.com/Unique-AG/ai/issues/2987)) ([5198930](https://github.com/Unique-AG/ai/commit/519893081dbff3d48749d6c248d5e442d21e8b53))
+* **toolkit:** keep the permission of an MCP tool on the chat event [UN-31830] ([#2995](https://github.com/Unique-AG/ai/issues/2995)) ([fdfdf0d](https://github.com/Unique-AG/ai/commit/fdfdf0d6068d841a4227e6be9f8d33f1722b3896))
+
+
+### Bug Fixes
+
+* **toolkit:** say subspace in the subspace settings and chat steps [UN-31891] ([#2985](https://github.com/Unique-AG/ai/issues/2985)) ([0050f27](https://github.com/Unique-AG/ai/commit/0050f2742e6aa6dcbb56153af09dbe26e928f390))
+
+
+### Miscellaneous
+
+* arm release 2027.02.0 ([60c198c](https://github.com/Unique-AG/ai/commit/60c198c391ef231564d3ecec0e1108c14f07b873))
+
 ## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.50.0...unique-toolkit-v2026.52.0) (2026-12-17)
 
 

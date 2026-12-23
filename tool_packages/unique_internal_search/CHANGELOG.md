@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2027.2.0](https://github.com/Unique-AG/ai/compare/unique-internal-search-v2026.52.0...unique-internal-search-v2027.2.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* **internal-search:** recommend one call with all search strings by default [UN-32146] ([#2979](https://github.com/Unique-AG/ai/issues/2979)) ([2f16949](https://github.com/Unique-AG/ai/commit/2f169490c9a0539107ae1363e3d0d5fb38ccf127))
+
+
+### Miscellaneous
+
+* arm release 2027.02.0 ([60c198c](https://github.com/Unique-AG/ai/commit/60c198c391ef231564d3ecec0e1108c14f07b873))
+
 ## [2026.52.0](https://github.com/Unique-AG/ai/compare/unique-internal-search-v2026.50.0...unique-internal-search-v2026.52.0) (2026-12-17)
 
 
