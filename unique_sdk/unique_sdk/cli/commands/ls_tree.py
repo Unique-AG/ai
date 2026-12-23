@@ -34,6 +34,8 @@ _GROUP_COMMAND_BYTES = 28
 _GUESS_BYTES = 1_000
 _GUESS_SHARE = 0.85
 _STALLED_BATCHES = 2
+_REFUSAL_BYTES = 300
+_HINT_BYTES = 2_000
 _SWEEPS = 4
 
 
@@ -45,6 +47,15 @@ class Target:
     name: str
 
 
+@dataclass(frozen=True)
+class Refusal:
+    """Why one folder of a several-folder listing is not listed; *hint*
+    describes the task scope and is printed once per call."""
+
+    text: str
+    hint: str = ""
+
+
 @dataclass
 class _Folder:
     id: str
@@ -54,6 +65,7 @@ class _Folder:
     files: list[Content.ContentInfo] = field(default_factory=list)
     opened: bool = False
     capped: bool = False
+    first_row: int = 0
     folders_read: int = 0
     files_complete: bool = False
     files_failed: bool = False
@@ -90,6 +102,14 @@ def _partial_bytes(folder_id: str) -> int:
 
 def _one_line(text: object) -> str:
     return " ".join(str(text).splitlines())
+
+
+def _clip(text: str, limit: int) -> str:
+    """*text* on one line, cut to *limit* bytes."""
+    line = _one_line(text)
+    if _size(line) <= limit:
+        return line
+    return line.encode("utf-8")[:limit].decode("utf-8", "ignore") + "..."
 
 
 def _file_bytes(row: Content.ContentInfo, level: int) -> int:
@@ -316,13 +336,14 @@ class _Walk:
     skip: int
     room: int
     pending: list[str] = field(default_factory=list)
-    resolve: Callable[[str], Target | str] | None = None
+    resolve: Callable[[str], Target | Refusal] | None = None
     folders: dict[str, _Folder] = field(default_factory=dict)
     files: _Files = field(default_factory=_Files)
     unlistable: list[str] = field(default_factory=list)
     unopened: list[str] = field(default_factory=list)
     deferred: list[str] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)
+    hint: str = ""
     used: int = 0
     shown: int = 0
     rows_read: int = 0
@@ -420,12 +441,18 @@ class _Walk:
         batch: list[str] = []
         for name, result in zip(names, pool.map(self.resolve, names)):
             held = _size(shlex.quote(name)) + 1
-            if isinstance(result, Target) and result.scope_id in self.folders:
-                result = "ls: listed above as a subfolder of another folder"
-            if isinstance(result, str):
-                line = f"{name}: {result.removeprefix('ls: ')}"
-                self.refused.append(line)
-                self.used += _size(line) + 1 - held
+            if isinstance(result, Refusal):
+                if not self._refuse(name, held, result):
+                    self.deferred.append(name)
+                continue
+            known = self.folders.get(result.scope_id)
+            if known is not None and known.target:
+                self.used -= held
+                continue
+            if known is not None:
+                # Shown above as a subfolder, with one level less than asked:
+                # the next call lists it as a folder named on its own.
+                self.deferred.append(name)
                 continue
             self.folders[result.scope_id] = _Folder(
                 id=result.scope_id,
@@ -458,13 +485,31 @@ class _Walk:
         else:
             self.unopened.append(parent.id)
 
+    def _refuse(self, name: str, held: int, refusal: Refusal) -> bool:
+        """Record why the folder typed as *name* is not listed; False when the
+        line no longer fits this call, so the folder goes to the next one."""
+        line = f"{name}: {_clip(refusal.text, _REFUSAL_BYTES)}"
+        cost = _size(line) + 3 - held
+        if not self.refused:
+            cost += _size("not listed:") + 1
+        hint = ""
+        if refusal.hint and not self.hint:
+            hint = f"task scope: {_clip(refusal.hint, _HINT_BYTES)}"
+            cost += _size(hint) + 1
+        if self.used + cost > self.room and (self.refused or self.target_opened):
+            return False
+        self.refused.append(line)
+        self.hint = self.hint or hint
+        self.used += cost
+        return True
+
     def _fail(self, parent: _Folder) -> None:
-        if parent.hidden:
-            line = f"{parent.target}: cannot list (not listable)"
-            self.refused.append(line)
-            self.used += _size(line) + 1 - parent.held
-        else:
+        if not parent.hidden:
             self.unlistable.append(parent.id)
+        elif not self._refuse(
+            parent.target, parent.held, Refusal("cannot list (not listable)")
+        ):
+            self.deferred.append(parent.target)
 
     def _learn(self, parent: _Folder, got: _Fetched) -> bool:
         """Take in the files read for *parent*; True when its own files are paged."""
@@ -611,6 +656,7 @@ class _Walk:
                 if is_root:
                     self.root_cut_by_size = True
             parent.opened = True
+            parent.first_row = first_row
             parent.folders_read = first_row + len(rows)
             parent.capped = total > parent.folders_read
             self.window_bytes += prepaid
@@ -799,16 +845,25 @@ def _continue_commands(folder: _Folder, depth: int) -> list[str]:
     if not folder.opened:
         return []
     files_left = not folder.files_complete
-    if folder.capped:
-        skip = folder.folders_read
-        if files_left and not folder.files_failed:
-            skip = min(skip, folder.files_read)
+    if not folder.capped:
+        return [_one_level(folder.id, folder.files_read)] if files_left else []
+    # A command must start past the row this call started at. Without a new
+    # subfolder row there is no tree command; without a new file row the files
+    # continue on their own, from where they stand.
+    moved = folder.folders_read > folder.first_row
+    apart = files_left and (
+        folder.files_failed or not moved or folder.files_read <= folder.first_row
+    )
+    skip = folder.folders_read
+    if files_left and not apart:
+        skip = min(skip, folder.files_read)
+    commands: list[str] = []
+    if moved:
         levels = depth - folder.level
-        commands = [f"unique-cli ls {folder.id} --depth {levels} --skip {skip}"]
-        if folder.files_failed:
-            commands.append(_one_level(folder.id, folder.files_read))
-        return commands
-    return [_one_level(folder.id, folder.files_read)] if files_left else []
+        commands.append(f"unique-cli ls {folder.id} --depth {levels} --skip {skip}")
+    if apart:
+        commands.append(_one_level(folder.id, folder.files_read))
+    return commands
 
 
 def _group_commands(
@@ -937,6 +992,10 @@ def _read_paged_files(walk: _Walk) -> _PerFolder:
     return found
 
 
+def _hint(walk: _Walk) -> list[str]:
+    return [walk.hint] if walk.hint else []
+
+
 def _report(walk: _Walk, label: str) -> str:
     state, folders, depth, skip = walk.state, walk.folders, walk.depth, walk.skip
     root = folders[walk.root_id]
@@ -963,7 +1022,7 @@ def _report(walk: _Walk, label: str) -> str:
     table, commands = _render(walk)
     listed = [f for f in folders.values() if f is not root and not f.hidden]
     if several and not listed and not walk.deferred:
-        return "ls: no folder listed\n" + "\n".join(walk.refused)
+        return "\n".join(["ls: no folder listed", *walk.refused, *_hint(walk)])
     last = [f for f in listed if f.level == depth and not f.opened]
     output = "\n".join(_tree_lines(table)) if table else "(empty)"
     shown_files = sum(len(f.files) for f in folders.values())
@@ -1065,6 +1124,7 @@ def _report(walk: _Walk, label: str) -> str:
     if walk.refused:
         lines.append("not listed:")
         lines.extend(f"  {line}" for line in walk.refused)
+        lines.extend(_hint(walk))
     if commands:
         lines.append("Continue with:")
         lines.extend(f"  {command}" for command in commands)
@@ -1089,12 +1149,12 @@ def list_trees(
     targets: Sequence[str],
     *,
     depth: int,
-    resolve: Callable[[str], Target | str],
+    resolve: Callable[[str], Target | Refusal],
 ) -> str:
     """List each of *targets* with the folders below it, *depth* levels deep, as
     one tree with a row per folder named; *resolve* checks a target as ``ls``
-    does and returns its error text when it may not be listed. Folders that do
-    not fit are named in one command for the next call."""
+    does and says why when it may not be listed. Folders that do not fit are
+    named in one command for the next call."""
     room = TREE_MAX_OUTPUT_BYTES - _NOTES_BYTES
     walk = _Walk(
         state, "", depth + 1, 0, room, list(dict.fromkeys(targets)), resolve=resolve

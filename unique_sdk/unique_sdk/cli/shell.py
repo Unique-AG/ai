@@ -34,6 +34,7 @@ from unique_sdk.cli.commands.mcp import cmd_mcp
 from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
     LS_DEPTH_PAGING_ERROR,
+    LS_SEVERAL_PAGING_ERROR,
     cmd_cd,
     cmd_ls,
     cmd_pwd,
@@ -259,6 +260,7 @@ class UniqueShell(cmd.Cmd):
         all_items = False
         depth = 1
         paging_given = False
+        skip_given = False
         # Accept --limit=20 / --skip=50 like the one-shot CLI does.
         expanded: list[str] = []
         for part in parts:
@@ -285,6 +287,7 @@ class UniqueShell(cmd.Cmd):
                     paging_given = True
                 if part == "--skip":
                     skip = number
+                    skip_given = True
                 elif part in ("--depth", "-d"):
                     depth = number
                 else:
@@ -296,6 +299,9 @@ class UniqueShell(cmd.Cmd):
                 targets.append(part)
         if depth != 1 and paging_given:
             self._print(LS_DEPTH_PAGING_ERROR)
+            return
+        if len(targets) > 1 and (paging_given or skip_given):
+            self._print(LS_SEVERAL_PAGING_ERROR)
             return
         if len(targets) > 1:
             self._print(

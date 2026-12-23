@@ -11,6 +11,7 @@ from unique_sdk.cli.commands.ls_tree import (
     LS_MAX_DEPTH,
     LS_MAX_TARGETS,
     TREE_MAX_OUTPUT_BYTES,
+    Refusal,
     Target,
     list_tree,
     list_trees,
@@ -197,31 +198,31 @@ def _depth_hint(label: str) -> str:
     )
 
 
-def _tree_target(state: ShellState, target: str) -> Target | str:
+def _tree_target(state: ShellState, target: str) -> Target | Refusal:
     """Check one folder of a several-folder listing as ``cmd_ls`` checks its
-    target; the ``ls:`` error text when it may not be listed."""
+    target; a refusal carries the text of that check without its ``ls:``."""
     try:
         resolved_path, scope_id = state.resolve_path(target)
         if scope_id is None:
-            return "ls: the root is listed on its own: unique-cli ls /"
+            return Refusal("the root is listed on its own: unique-cli ls /")
         if not state.folder_navigable(scope_id):
-            return (
-                f"ls: permission denied: target is outside your task scope "
-                f"({state.scope_denial_hint()})."
+            return Refusal(
+                "permission denied: target is outside your task scope",
+                hint=state.scope_denial_hint(),
             )
         # A scope id resolves through the stored path itself: a second lookup
         # would compare that path with its own copy.
         if target.startswith("scope_"):
             if not resolved_path:
-                return f"ls: cannot list {target}: folder {scope_id} has no path"
+                return Refusal(f"cannot list {target}: folder {scope_id} has no path")
         else:
             path_error = _canonical_listing_error(
                 state, target, resolved_path, scope_id
             )
             if path_error:
-                return path_error
+                return Refusal(path_error.removeprefix("ls: "))
     except (ValueError, unique_sdk.UniqueError) as e:
-        return f"ls: {e}"
+        return Refusal(str(e))
     return Target(scope_id, resolved_path.rstrip("/").rsplit("/", 1)[-1])
 
 
@@ -249,14 +250,16 @@ def cmd_ls(
     if more_targets and target is not None:
         if skip or all_items or limit != LS_DEFAULT_LIMIT:
             return LS_SEVERAL_PAGING_ERROR
-        if len(more_targets) >= LS_MAX_TARGETS:
+        targets = list(dict.fromkeys([target, *more_targets]))
+        if len(targets) > LS_MAX_TARGETS:
             return f"ls: at most {LS_MAX_TARGETS} folders in one call"
-        return list_trees(
-            state,
-            [target, *more_targets],
-            depth=depth,
-            resolve=lambda name: _tree_target(state, name),
-        )
+        if len(targets) > 1:
+            return list_trees(
+                state,
+                targets,
+                depth=depth,
+                resolve=lambda name: _tree_target(state, name),
+            )
     if depth > 1 and (all_items or limit != LS_DEFAULT_LIMIT):
         return LS_DEPTH_PAGING_ERROR
     if all_items and limit != LS_DEFAULT_LIMIT:

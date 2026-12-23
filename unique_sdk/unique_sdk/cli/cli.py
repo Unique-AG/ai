@@ -84,6 +84,7 @@ from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
     LS_DEPTH_PAGING_ERROR,
     LS_MAX_LIMIT,
+    LS_SEVERAL_PAGING_ERROR,
     cmd_cd,
     cmd_ls,
     cmd_pwd,
@@ -422,6 +423,10 @@ def ls(
         emit(LS_DEPTH_PAGING_ERROR, is_error=_is_ls_error_output)
         return
     if len(targets) > 1:
+        skip_given = ctx.get_parameter_source("skip") is not ParameterSource.DEFAULT
+        if paging_given or skip_given:
+            emit(LS_SEVERAL_PAGING_ERROR, is_error=_is_ls_error_output)
+            return
         output = cmd_ls(
             LazyState.get(ctx),
             targets[0],
