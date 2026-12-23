@@ -310,38 +310,37 @@ def _link_bases(wrapper: Any, *, depth: int) -> set[str]:
     never inside a list of records."""
     if not isinstance(wrapper, dict):
         return set()
-    own = _own_link_base(wrapper)
-    bases = {own.rstrip("/")} if own else set()
+    bases = _own_link_bases(wrapper)
     if depth < _MAX_WRAPPER_DEPTH:
         for value in wrapper.values():
             bases |= _link_bases(value, depth=depth + 1)
     return bases
 
 
-def _own_link_base(wrapper: dict[str, Any]) -> str | None:
+def _own_link_bases(wrapper: dict[str, Any]) -> set[str]:
+    """The bases named in ``wrapper`` itself, without trailing slashes."""
+    values = [wrapper.get(key) for key in _LINK_BASE_KEYS]
     for holder in _LINK_BASE_HOLDERS:
         links = wrapper.get(holder)
         if isinstance(links, dict):
-            base = _is_http_url(links.get("base"))
-            if base:
-                return base
-    for key in _LINK_BASE_KEYS:
-        base = _is_http_url(wrapper.get(key))
-        if base:
-            return base
-    return None
+            values.append(links.get("base"))
+    return {base.rstrip("/") for base in map(_is_http_url, values) if base}
+
+
+def _joined_url(value: object, *, base: str | None) -> str | None:
+    """``value`` on ``base`` when it is a path from the root, else None."""
+    if not base or not isinstance(value, str):
+        return None
+    path = value.strip()
+    return base + path if path.startswith("/") and not path.startswith("//") else None
 
 
 def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | None:
     """A record's link when its link key holds a path and the result names the base."""
-    if not base:
-        return None
     for key in _URL_KEYS:
-        value = obj.get(key)
-        if isinstance(value, str):
-            path = value.strip()
-            if path.startswith("/") and not path.startswith("//"):
-                return base + path
+        url = _joined_url(obj.get(key), base=base)
+        if url:
+            return url
     return None
 
 
@@ -482,7 +481,7 @@ def _as_content_dict(block: Any) -> dict[str, Any] | None:
     return out
 
 
-def _mapped_records(response: Any, list_path: str | None) -> list[Any]:
+def _mapped_records(response: Any, list_path: str | None) -> tuple[list[Any], Any]:
     """Locate the records a reference mapping applies to, preferring the
     MCP-native ``structuredContent`` then any JSON-in-text block (preamble
     tolerant). ``list_path`` (dotted) points at the array; when unset the parsed
@@ -490,7 +489,8 @@ def _mapped_records(response: Any, list_path: str | None) -> list[Any]:
     plain strings (text titles), so both are kept; a single object is wrapped.
     An empty object/list is ignored (not treated as a record) so the caller can
     still fall back to ``titleFromText`` / the generic heuristic — e.g. an empty
-    ``structuredContent`` alongside a Markdown doc."""
+    ``structuredContent`` alongside a Markdown doc. The second value is the parsed
+    result that holds the records."""
     sources: list[Any] = []
     structured = _response_field(response, "structuredContent") or _response_field(
         response, "structured_content"
@@ -511,10 +511,10 @@ def _mapped_records(response: Any, list_path: str | None) -> list[Any]:
         if isinstance(target, list):
             records = [entry for entry in target if isinstance(entry, (dict, str))]
             if records:
-                return records
+                return records, parsed
         elif isinstance(target, dict) and target:
-            return [target]
-    return []
+            return [target], parsed
+    return [], None
 
 
 _MCP_TEXT_TITLE_DEFAULT_CHARS = 120
@@ -573,7 +573,7 @@ def _record_text(record: Any) -> str | None:
 
 
 def _extract_with_reference_mapping(
-    response: Any, mapping: dict[str, Any]
+    response: Any, mapping: dict[str, Any], *, build_links: bool
 ) -> list[dict[str, Any]]:
     """Destructure a result into ``{title, snippet, details}`` items using an
     admin-configured reference mapping. For a list result, one item per record;
@@ -599,7 +599,8 @@ def _extract_with_reference_mapping(
     except (TypeError, ValueError):
         title_max_chars = _MCP_TEXT_TITLE_DEFAULT_CHARS
 
-    records = _mapped_records(response, list_path)
+    records, result = _mapped_records(response, list_path)
+    base = _link_base(result) if build_links else None
     items: list[dict[str, Any]] = []
     for record in records:
         is_dict = isinstance(record, dict)
@@ -630,9 +631,12 @@ def _extract_with_reference_mapping(
         url = None
         if is_dict:
             if url_path:
-                url = _is_citable_url(_get_by_dotted_path(record, url_path))
+                mapped_url = _get_by_dotted_path(record, url_path)
+                url = _is_citable_url(mapped_url) or _joined_url(mapped_url, base=base)
             if not url:
-                url = _url_from_item(record)
+                url = _url_from_item(record) or _relative_url_from_item(
+                    record, base=base
+                )
         items.append(
             _with_url(
                 {
@@ -699,7 +703,9 @@ def extract_mcp_citation_items(
     result allows to put together.
     """
     if reference_mapping:
-        mapped = _extract_with_reference_mapping(response, reference_mapping)
+        mapped = _extract_with_reference_mapping(
+            response, reference_mapping, build_links=build_links
+        )
         if mapped:
             return mapped
 
