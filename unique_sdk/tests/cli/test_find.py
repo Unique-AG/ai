@@ -495,3 +495,24 @@ def test_find_does_not_print_a_next_command_it_would_refuse(api: FakeApi) -> Non
         out = cmd_find(_state(), "annual", skip=1, limit=2)
     assert "more:" not in out
     assert "rows after 2 cannot be read" in out
+
+
+def test_find_next_command_protects_a_word_with_a_leading_dash(api: FakeApi) -> None:
+    """Purpose: The printed next command runs when a query word starts with a dash.
+    Why this matters: A leading dash is read as an option, so the copied command would fail.
+    Setup summary: Three "-draft" files, --limit 2; the next command puts options first, then --.
+    """
+    api.files = [_file(f"-draft {i}", "scope_r", i) for i in range(3)]
+    out = cmd_find(_state(), "-draft", limit=2)
+    assert "more: unique-cli find --skip 2 --limit 2 -- -draft" in out
+    shell = UniqueShell(_state())
+    printed: list[str] = []
+    with patch.object(shell, "_print", side_effect=printed.append):
+        shell.do_find("--skip 2 --limit 2 -- -draft")
+    assert "-draft 2.pdf" in printed[0]
+    with patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()):
+        result = CliRunner().invoke(
+            main, ["find", "--skip", "2", "--limit", "2", "--", "-draft"]
+        )
+    assert result.exit_code == 0
+    assert "-draft 2.pdf" in result.output

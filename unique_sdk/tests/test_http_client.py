@@ -245,6 +245,10 @@ def test_requests_client_raises_api_connection_error_with_original_error(mock_re
 
 
 def test_async_libraries_not_imported_until_first_async_use():
+    """Importing the SDK and building a sync client loads no async HTTP library.
+
+    Guards CLI start time against a later eager import.
+    """
     import subprocess
     import sys
 
@@ -261,6 +265,7 @@ def test_async_libraries_not_imported_until_first_async_use():
 
 @pytest.mark.asyncio
 async def test_lazy_fallback_resolves_on_first_async_request():
+    """The async fallback client is built on the first async request and reused after."""
     from unique_sdk._http_client import LazyAsyncFallbackClient
 
     inner = MagicMock()

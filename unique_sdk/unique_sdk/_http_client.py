@@ -13,6 +13,10 @@ except ImportError:
 
 
 def __getattr__(name: str) -> Any:
+    """Import ``httpx``, ``anyio`` or ``aiohttp`` on first access and keep it as a module attribute.
+
+    A missing library is kept as ``None``, as the eager imports did.
+    """
     if name in ("httpx", "anyio"):
         try:
             import anyio
@@ -36,6 +40,7 @@ def __getattr__(name: str) -> Any:
 
 
 def _async_lib(name: str) -> Any:
+    """The async library *name*, imported on first use; ``None`` when it is not installed."""
     if name in globals():
         return globals()[name]
     return __getattr__(name)

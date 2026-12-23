@@ -331,6 +331,7 @@ class UniqueShell(cmd.Cmd):
         """Find files by part of their name, in one call.
 
         Usage: find <text> [--folder <path or id>] [--limit N] [--skip N]
+        Put -- before a text that starts with a dash.
 
         Lists files whose title or file name contains every word of <text>,
         ignoring case. Folders are not matched by name. Only files that ls
@@ -350,14 +351,19 @@ class UniqueShell(cmd.Cmd):
         skip = 0
         limit = FIND_DEFAULT_LIMIT
         expanded: list[str] = []
+        literal = False
         for part in parts:
             name, sep, value = part.partition("=")
-            if sep and name in ("--folder", "--limit", "--skip"):
+            if not literal and sep and name in ("--folder", "--limit", "--skip"):
                 expanded.extend([name, value])
             else:
                 expanded.append(part)
+            literal = literal or part == "--"
         it = iter(expanded)
         for part in it:
+            if part == "--":
+                words.extend(it)
+                break
             if part in ("--folder", "--limit", "-l", "--skip"):
                 value = next(it, None)
                 if value is None:

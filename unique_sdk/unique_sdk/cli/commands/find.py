@@ -92,13 +92,16 @@ def _more_line(query: str, folder: str | None, skip: int, limit: int) -> str:
 
 
 def _next_command(query: str, folder: str | None, skip: int, limit: int) -> str:
-    parts = ["unique-cli find", shlex.quote(query)]
+    options: list[str] = []
     if folder is not None:
-        parts.append(f"--folder {shlex.quote(folder)}")
-    parts.append(f"--skip {skip}")
+        options.append(f"--folder {shlex.quote(folder)}")
+    options.append(f"--skip {skip}")
     if limit != FIND_DEFAULT_LIMIT:
-        parts.append(f"--limit {limit}")
-    return " ".join(parts)
+        options.append(f"--limit {limit}")
+    if any(word.startswith("-") for word in query.split()):
+        # A word with a leading dash would be read as an option: options first, then `--`.
+        return " ".join(["unique-cli find", *options, "--", shlex.quote(query)])
+    return " ".join(["unique-cli find", shlex.quote(query), *options])
 
 
 def is_find_error_output(output: str) -> bool:
