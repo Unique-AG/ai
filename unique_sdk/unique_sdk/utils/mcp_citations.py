@@ -312,38 +312,37 @@ def _link_bases(wrapper: Any, *, depth: int) -> set[str]:
     never inside a list of records."""
     if not isinstance(wrapper, dict):
         return set()
-    own = _own_link_base(wrapper)
-    bases = {own.rstrip("/")} if own else set()
+    bases = _own_link_bases(wrapper)
     if depth < _MAX_WRAPPER_DEPTH:
         for value in wrapper.values():
             bases |= _link_bases(value, depth=depth + 1)
     return bases
 
 
-def _own_link_base(wrapper: dict[str, Any]) -> str | None:
+def _own_link_bases(wrapper: dict[str, Any]) -> set[str]:
+    """The bases named in ``wrapper`` itself, without trailing slashes."""
+    values = [wrapper.get(key) for key in _LINK_BASE_KEYS]
     for holder in _LINK_BASE_HOLDERS:
         links = wrapper.get(holder)
         if isinstance(links, dict):
-            base = _is_http_url(links.get("base"))
-            if base:
-                return base
-    for key in _LINK_BASE_KEYS:
-        base = _is_http_url(wrapper.get(key))
-        if base:
-            return base
-    return None
+            values.append(links.get("base"))
+    return {base.rstrip("/") for base in map(_is_http_url, values) if base}
+
+
+def _joined_url(value: object, *, base: str | None) -> str | None:
+    """``value`` on ``base`` when it is a path from the root, else None."""
+    if not base or not isinstance(value, str):
+        return None
+    path = value.strip()
+    return base + path if path.startswith("/") and not path.startswith("//") else None
 
 
 def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | None:
     """A record's link when its link key holds a path and the result names the base."""
-    if not base:
-        return None
     for key in _URL_KEYS:
-        value = obj.get(key)
-        if isinstance(value, str):
-            path = value.strip()
-            if path.startswith("/") and not path.startswith("//"):
-                return base + path
+        url = _joined_url(obj.get(key), base=base)
+        if url:
+            return url
     return None
 
 
@@ -525,7 +524,25 @@ def _as_content_dict(block: Any) -> dict[str, Any] | None:
     return out
 
 
-def _mapped_records(response: Any, list_path: str | None) -> list[Any]:
+def parsed_results(response: Any) -> list[Any]:
+    """What a result holds as JSON: its ``structuredContent``, then every text
+    block that parses (preamble tolerant)."""
+    results: list[Any] = []
+    structured = _response_field(response, "structuredContent") or _response_field(
+        response, "structured_content"
+    )
+    if structured is not None:
+        results.append(structured)
+    for block in _response_field(response, "content") or []:
+        normalized = _as_content_dict(block)
+        if normalized is not None and normalized.get("type") == "text":
+            parsed = loads_embedded_json(normalized.get("text") or "")
+            if parsed is not None:
+                results.append(parsed)
+    return results
+
+
+def _mapped_records(response: Any, list_path: str | None) -> tuple[list[Any], Any]:
     """Locate the records a reference mapping applies to, preferring the
     MCP-native ``structuredContent`` then any JSON-in-text block (preamble
     tolerant). ``list_path`` (dotted) points at the array; when unset the parsed
@@ -533,31 +550,19 @@ def _mapped_records(response: Any, list_path: str | None) -> list[Any]:
     plain strings (text titles), so both are kept; a single object is wrapped.
     An empty object/list is ignored (not treated as a record) so the caller can
     still fall back to ``titleFromText`` / the generic heuristic — e.g. an empty
-    ``structuredContent`` alongside a Markdown doc."""
-    sources: list[Any] = []
-    structured = _response_field(response, "structuredContent") or _response_field(
-        response, "structured_content"
-    )
-    if structured is not None:
-        sources.append(structured)
-    for block in _response_field(response, "content") or []:
-        normalized = _as_content_dict(block)
-        if normalized is not None and normalized.get("type") == "text":
-            parsed = loads_embedded_json(normalized.get("text") or "")
-            if parsed is not None:
-                sources.append(parsed)
-
-    for parsed in sources:
+    ``structuredContent`` alongside a Markdown doc. The second value is the parsed
+    result that holds the records."""
+    for parsed in parsed_results(response):
         target = _get_by_dotted_path(parsed, list_path) if list_path else parsed
         nodes = _connection_nodes(target)
         target = target if nodes is None else nodes
         if isinstance(target, list):
             records = [entry for entry in target if isinstance(entry, (dict, str))]
             if records:
-                return records
+                return records, parsed
         elif isinstance(target, dict) and target:
-            return [target]
-    return []
+            return [target], parsed
+    return [], None
 
 
 _MCP_TEXT_TITLE_DEFAULT_CHARS = 120
@@ -642,7 +647,8 @@ def _extract_with_reference_mapping(
     except (TypeError, ValueError):
         title_max_chars = _MCP_TEXT_TITLE_DEFAULT_CHARS
 
-    records = _mapped_records(response, list_path)
+    records, result = _mapped_records(response, list_path)
+    base = _link_base(result) if build_links else None
     items: list[dict[str, Any]] = []
     for record in records:
         is_dict = isinstance(record, dict)
@@ -673,11 +679,13 @@ def _extract_with_reference_mapping(
         url = None
         if is_dict:
             if url_path:
-                url = _is_citable_url(_get_by_dotted_path(record, url_path))
-            if not url:
-                _, url = _record_title_and_url(
-                    record, title=title, build_links=build_links, base=None, site=site
+                mapped_url = _get_by_dotted_path(record, url_path)
+                url = _is_citable_url(mapped_url) or _joined_url(mapped_url, base=base)
+            if not url or (build_links and _API_PATH in url):
+                _, record_url = _record_title_and_url(
+                    record, title=title, build_links=build_links, base=base, site=site
                 )
+                url = record_url or url
         items.append(
             _with_url(
                 {

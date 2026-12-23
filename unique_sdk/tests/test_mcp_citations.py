@@ -286,3 +286,61 @@ def test_an_absolute_link_wins_over_the_base() -> None:
     items = extract_mcp_citation_items(response, build_links=True)
 
     assert [item["url"] for item in items] == ["https://docs.example/runbook"]
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    "bases",
+    [
+        {
+            "_links": {"base": "https://a.example"},
+            "links": {"base": "https://b.example"},
+        },
+        {"baseUrl": "https://a.example", "base_url": "https://b.example"},
+    ],
+    ids=["link-objects", "base-fields"],
+)
+def test_two_sites_named_side_by_side_give_no_link(bases: dict[str, object]) -> None:
+    response = _text_response(
+        {"results": [{"title": "Runbook", "url": "/pages/42"}], **bases}
+    )
+
+    items = extract_mcp_citation_items(response, build_links=True)
+
+    assert [item.get("url") for item in items] == [None]
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize(
+    ("record", "mapping"),
+    [
+        ({"url": "/pages/42"}, {}),
+        ({"_links": {"webui": "/pages/42"}}, {"urlPath": "_links.webui"}),
+    ],
+    ids=["link-key", "mapped-path"],
+)
+@pytest.mark.parametrize(
+    ("build_links", "url"),
+    [(False, None), (True, "https://acme.example/pages/42")],
+    ids=["off", "on"],
+)
+def test_a_mapped_record_gets_its_relative_link_completed(
+    record: dict[str, object],
+    mapping: dict[str, str],
+    build_links: bool,
+    url: str | None,
+) -> None:
+    response = _text_response(
+        {
+            "results": [{"title": "Runbook", **record}],
+            "_links": {"base": "https://acme.example"},
+        }
+    )
+
+    items = extract_mcp_citation_items(
+        response,
+        reference_mapping={"listPath": "results", "titlePath": "title", **mapping},
+        build_links=build_links,
+    )
+
+    assert [item.get("url") for item in items] == [url]

@@ -25,7 +25,7 @@ from unique_sdk.cli.workspace import manifest_path as workspace_manifest_path
 from unique_sdk.cli.workspace import unique_dir as workspace_unique_dir
 from unique_sdk.utils.mcp_citations import (
     extract_mcp_citation_items,
-    loads_embedded_json,
+    parsed_results,
 )
 from unique_sdk.utils.mcp_item_links import atlassian_site_for_call, atlassian_sites_in
 
@@ -65,6 +65,7 @@ _MCP_REFS_SEED_FILENAME = "mcp-refs-seed.json"
 # Site address per server and cloud id. Kept between turns like the seed, since
 # the agent looks its sites up once per chat.
 _MCP_SITES_FILENAME = "mcp-sites.json"
+_MCP_SITES_LOCK_FILENAME = "mcp-sites.lock"
 
 # Canonical ``toolName`` written to both manifests: the **bare advertised tool
 # name** (the payload ``name`` the agent passes to ``unique-cli mcp``).
@@ -141,6 +142,8 @@ def _write_mcp_refs_seed(seed_path: Path, value: int) -> None:
 
 
 def _replace_json_file(path: Path, value: object) -> None:
+    """Write ``value`` as JSON through a temp file, so a reader never sees half a
+    file. The caller holds the lock when several processes may write."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
@@ -151,6 +154,8 @@ def _replace_json_file(path: Path, value: object) -> None:
 
 
 def _read_mcp_sites(sites_path: Path) -> dict[str, dict[str, str]]:
+    """The remembered site address by cloud id, per server. Empty when the file is
+    missing or malformed."""
     try:
         stored = json.loads(sites_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -165,30 +170,38 @@ def _read_mcp_sites(sites_path: Path) -> dict[str, dict[str, str]]:
 
 
 def _site_of_call(
+    response: Any,
     *,
     sites_path: Path,
     server_name: str | None,
     arguments: dict[str, Any] | None,
-    result_text: str | None,
 ) -> str | None:
     """The Atlassian site a call read from. Sites a result lists are remembered
     per server, so one connector's site never links another's records."""
     if not server_name:
         return atlassian_site_for_call(arguments, sites={})
-    stored = _read_mcp_sites(sites_path)
-    known = stored.get(server_name, {})
-    listed = (
-        atlassian_sites_in(loads_embedded_json(result_text))
-        if result_text and ".atlassian.net" in result_text
-        else {}
-    )
+    listed: dict[str, str] = {}
+    for parsed in parsed_results(response):
+        listed |= atlassian_sites_in(parsed)
+    known = _read_mcp_sites(sites_path).get(server_name, {})
     if not listed.items() <= known.items():
         known = {**known, **listed}
         try:
-            _replace_json_file(sites_path, {**stored, server_name: known})
-        except OSError as exc:
+            _remember_sites(sites_path, server_name=server_name, sites=listed)
+        except (OSError, UnsafeRefsLogPathError) as exc:
             _LOGGER.warning("mcp: failed to remember sites: %s", exc)
     return atlassian_site_for_call(arguments, sites=known)
+
+
+def _remember_sites(
+    sites_path: Path, *, server_name: str, sites: dict[str, str]
+) -> None:
+    """Add ``sites`` to the ones stored for ``server_name``. The lock spans the read
+    and the write, so parallel calls keep each other's sites."""
+    with _locked_turn_refs_manifest(sites_path, lock_filename=_MCP_SITES_LOCK_FILENAME):
+        stored = _read_mcp_sites(sites_path)
+        merged = {**stored.get(server_name, {}), **sites}
+        _replace_json_file(sites_path, {**stored, server_name: merged})
 
 
 def _item_dedup_key(tool_name: str, item: dict[str, Any]) -> str:
@@ -291,10 +304,10 @@ def _annotate_mcp_results_for_citations(
             fallback_text=fallback_text,
             build_links=build_links,
             atlassian_site=_site_of_call(
+                response,
                 sites_path=refs_log_path.parent / _MCP_SITES_FILENAME,
                 server_name=server_name,
                 arguments=arguments,
-                result_text=fallback_text,
             )
             if build_links
             else None,

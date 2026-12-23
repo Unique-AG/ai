@@ -4,6 +4,7 @@ results name the record but carry no link."""
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -263,3 +264,73 @@ def test_no_link_is_built_unless_asked_for(tmp_path: Path, payload: object) -> N
 
     assert rows == [(None, None)]
     assert not (tmp_path / ".unique" / "mcp-sites.json").exists()
+
+
+@pytest.mark.parametrize("structured", [False, True], ids=["text", "structured"])
+def test_sites_are_read_from_the_result_not_from_its_printed_form(
+    tmp_path: Path, structured: bool
+) -> None:
+    pretty = json.dumps(_SITES, indent=2)
+    response = (
+        SimpleNamespace(content=[], structuredContent=_SITES)
+        if structured
+        else SimpleNamespace(content=[{"type": "text", "text": pretty}])
+    )
+    record_mcp_citation_sources(
+        response,
+        tool_name="sites",
+        server_name="srv",
+        unique_dir=tmp_path / ".unique",
+        formatted_text="\n".join(f"[text] {line}" for line in pretty.splitlines()),
+        build_links=True,
+    )
+
+    assert _rows(tmp_path, {"data": _ISSUE}) == [_ISSUE_ROW]
+
+
+def test_connectors_that_list_sites_at_the_same_time_keep_each_others(
+    tmp_path: Path,
+) -> None:
+    servers = [f"srv{n}" for n in range(12)]
+    with ThreadPoolExecutor(max_workers=len(servers)) as pool:
+        list(
+            pool.map(
+                lambda server: record_mcp_citation_sources(
+                    SimpleNamespace(content=[], structuredContent=_SITES),
+                    tool_name="sites",
+                    server_name=server,
+                    unique_dir=tmp_path / ".unique",
+                    formatted_text="",
+                    build_links=True,
+                ),
+                servers,
+            )
+        )
+
+    stored = json.loads((tmp_path / ".unique" / "mcp-sites.json").read_text())
+    assert stored == {server: {"c1": _SITE} for server in servers}
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        (f"{_SITE}/rest/api/3/issue/7", f"{_SITE}/browse/OPS-7"),
+        ("https://desk.example/7", "https://desk.example/7"),
+    ],
+    ids=["api-address", "own-link"],
+)
+def test_a_mapped_link_gives_way_only_when_it_is_an_api_address(
+    tmp_path: Path, address: str, expected: str
+) -> None:
+    rows = _rows(
+        tmp_path,
+        {"issues": [{**_ISSUE, "self": address}]},
+        arguments={"cloudId": _SITE},
+        reference_mapping={
+            "listPath": "issues",
+            "titlePath": "fields.summary",
+            "urlPath": "self",
+        },
+    )
+
+    assert rows == [("Rotate the keys", expected)]
