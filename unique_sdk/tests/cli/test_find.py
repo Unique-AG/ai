@@ -509,6 +509,33 @@ def test_find_reports_a_server_error_from_the_timed_query() -> None:
     assert "boom" in out
 
 
+def test_find_lists_a_file_whose_title_looks_like_an_error(api: FakeApi) -> None:
+    """Purpose: A hit titled `find: ...` is a listing, with exit code 0.
+    Why this matters: Read as an error it went to stderr and stopped an agent's && chain.
+    Setup summary: One file titled "find: budget"; cmd, error predicate and click entry.
+    """
+    api.files = [_file("find: budget", "scope_r", 1)]
+    out = cmd_find(_state(), "budget")
+    assert out.startswith("find: budget")
+    assert not find_module.is_find_error_output(out)
+    assert find_module.is_find_error_output(cmd_find(_state(), ""))
+    with patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()):
+        result = CliRunner().invoke(main, ["find", "budget"])
+    assert result.exit_code == 0
+
+
+def test_word_pattern_matches_both_forms_of_sharp_s() -> None:
+    """Purpose: A query with either one-letter sharp s matches both.
+    Why this matters: `"ß".upper()` is "SS", so the lower-case query missed the capital.
+    Setup summary: Patterns for "ß" and "ẞ" against both letters.
+    """
+    for query in ("ß", "ẞ"):
+        pattern = find_module._word_pattern(query)
+        assert re.fullmatch(pattern, "ß")
+        assert re.fullmatch(pattern, "ẞ")
+        assert not re.fullmatch(pattern, "SS")
+
+
 def test_word_pattern_is_case_insensitive_and_literal() -> None:
     """Purpose: The pattern builder matches both cases and escapes metacharacters.
     Why this matters: The server regex is case-sensitive and treats "." as any char.

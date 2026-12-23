@@ -29,6 +29,8 @@ _TOO_SLOW = (
     "every file in its range: name a smaller folder with --folder."
 )
 _REGEX_METACHARACTERS = frozenset(".^$*+?()[]{}|\\")
+# str.upper() turns "ß" into "SS", so its one-letter capital is named here.
+_SINGLE_LETTER_CAPITAL = {"ß": "ẞ"}
 
 
 def _word_pattern(word: str) -> str:
@@ -37,6 +39,8 @@ def _word_pattern(word: str) -> str:
     for char in word:
         if char in _REGEX_METACHARACTERS:
             parts.append(f"\\{char}")
+        elif char in _SINGLE_LETTER_CAPITAL:
+            parts.append(f"[{char}{_SINGLE_LETTER_CAPITAL[char]}]")
         elif (
             char.lower() != char.upper()
             and len(char.lower()) == 1
@@ -150,7 +154,18 @@ def _next_command(query: str, folder: str | None, skip: int, limit: int) -> str:
 
 
 def is_find_error_output(output: str) -> bool:
-    return output.startswith("find:")
+    """Whether *output* is an error message of ``find``.
+
+    An error is one line that starts with ``find:``. A listing has at least a
+    row and a summary line, so a file titled ``find: ...`` is not read as one.
+
+    Args:
+        output: Text returned by ``cmd_find``.
+
+    Returns:
+        True for an error message.
+    """
+    return output.startswith("find:") and "\n" not in output
 
 
 def cmd_find(
@@ -230,7 +245,7 @@ def cmd_find(
     except _SearchTimeout:
         return _TOO_SLOW.format(seconds=FIND_TIME_LIMIT_S)
     except (ValueError, unique_sdk.UniqueError) as e:
-        return f"find: {e}"
+        return f"find: {' '.join(str(e).splitlines())}"
 
     budget = TREE_MAX_OUTPUT_BYTES - _NOTE_RESERVE_BYTES
     kept = visible
