@@ -1,0 +1,388 @@
+"""Tests for ``find``: locate files by name with one call (UN-32275)."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from click.testing import CliRunner
+
+import unique_sdk
+from unique_sdk.cli.cli import main
+from unique_sdk.cli.commands import find as find_module
+from unique_sdk.cli.commands.find import cmd_find
+from unique_sdk.cli.commands.ls_tree import TREE_MAX_OUTPUT_BYTES
+from unique_sdk.cli.config import Config
+from unique_sdk.cli.shell import UniqueShell
+from unique_sdk.cli.state import ShellState
+
+pytestmark = pytest.mark.ai
+
+PATHS = {
+    "scope_r": "/Reports",
+    "scope_a": "/Reports/A",
+    "scope_x": "/Other",
+}
+CHAINS = {
+    "scope_r": "scope_r",
+    "scope_a": "scope_r/scope_a",
+    "scope_x": "scope_x",
+}
+
+
+def _file(title: str, owner: str, index: int = 0) -> dict[str, Any]:
+    return {
+        "id": f"cont_{index}_{title.lower().replace(' ', '_')}",
+        "key": f"{title}.pdf",
+        "title": f"{title}.pdf",
+        "ownerId": owner,
+        "metadata": {"folderIdPath": f"uniquepathid://{CHAINS[owner]}"},
+    }
+
+
+def _leaves(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for key in ("and", "or"):
+        if key in node:
+            for child in node[key]:
+                yield from _leaves(child)
+            return
+    yield node
+
+
+def _matches(row: dict[str, Any], node: dict[str, Any]) -> bool:
+    if "and" in node:
+        return all(_matches(row, child) for child in node["and"])
+    if "or" in node:
+        return any(_matches(row, child) for child in node["or"])
+    field = node["path"][0]
+    if field == "folderIdPath":
+        return node["value"] in row["metadata"]["folderIdPath"]
+    return re.search(node["value"], str(row.get(field, ""))) is not None
+
+
+class FakeApi:
+    def __init__(self, files: list[dict[str, Any]]) -> None:
+        self.files = files
+        self.filters: list[dict[str, Any]] = []
+        self.takes: list[int] = []
+        self.denied_infos: set[str] = set()
+
+    def content_infos(self, **params: Any) -> dict[str, Any]:
+        flt = params["metadataFilter"]
+        self.filters.append(flt)
+        self.takes.append(params["take"])
+        rows = [r for r in self.files if _matches(r, flt)]
+        skip = params.get("skip", 0)
+        return {
+            "contentInfos": rows[skip : skip + params["take"]],
+            "totalCount": len(rows),
+        }
+
+    def content_info(self, **params: Any) -> dict[str, Any]:
+        if params["contentId"] in self.denied_infos:
+            raise unique_sdk.UniqueError("denied")
+        for row in self.files:
+            if row["id"] == params["contentId"]:
+                return {"contentInfo": [row]}
+        return {"contentInfo": []}
+
+    @staticmethod
+    def folder_path(**params: Any) -> dict[str, Any]:
+        return {"folderPath": PATHS.get(params["scope_id"], "")}
+
+    @staticmethod
+    def folder_info(**params: Any) -> dict[str, Any]:
+        for scope_id, path in PATHS.items():
+            if path == params.get("folderPath") or scope_id == params.get("scopeId"):
+                return {"id": scope_id, "name": path.rsplit("/", 1)[-1]}
+        raise unique_sdk.UniqueError("not found")
+
+
+FILES = [
+    _file("Annual Report 2024", "scope_a", 1),
+    _file("annual budget", "scope_r", 2),
+    _file("Secret Annual Plan", "scope_x", 3),
+    _file("notes (draft) v1.2", "scope_r", 4),
+]
+
+
+@pytest.fixture
+def api() -> Iterator[FakeApi]:
+    fake = FakeApi(list(FILES))
+    with (
+        patch("unique_sdk.Content.get_infos", side_effect=fake.content_infos),
+        patch("unique_sdk.Content.get_info", side_effect=fake.content_info),
+        patch("unique_sdk.Folder.get_folder_path", side_effect=fake.folder_path),
+        patch("unique_sdk.Folder.get_info", side_effect=fake.folder_info),
+    ):
+        yield fake
+
+
+def _state() -> ShellState:
+    state = ShellState(
+        Config(
+            user_id="u1",
+            company_id="c1",
+            api_key="key",
+            app_id="app",
+            api_base="https://example.com",
+        )
+    )
+    state._chat_file_content_ids_cache = set()
+    return state
+
+
+def test_find_matches_words_in_any_order_ignoring_case(api: FakeApi) -> None:
+    """Purpose: One call returns files whose name holds every word, any case.
+    Why this matters: The agent knows the name roughly and must skip browsing.
+    Setup summary: Four files in three folders; query "REPORT annual".
+    """
+    out = cmd_find(_state(), "REPORT annual")
+    assert "Annual Report 2024.pdf" in out
+    assert "/Reports/A" in out
+    assert "annual budget" not in out
+    assert "cont_1_annual_report_2024" in out
+
+
+def test_find_escapes_regex_characters_in_the_query(api: FakeApi) -> None:
+    """Purpose: Characters such as ( and . are matched literally.
+    Why this matters: The server reads the value as a regex; an unescaped "(" fails.
+    Setup summary: Query "(draft) v1.2" sends escaped patterns and finds the file.
+    """
+    out = cmd_find(_state(), "(draft) v1.2")
+    assert "notes (draft) v1.2.pdf" in out
+    sent = json.dumps(api.filters[0])
+    assert "\\\\(" in sent and "\\\\." in sent
+
+
+def test_find_without_scope_searches_everywhere(api: FakeApi) -> None:
+    """Purpose: With no task scope the search covers the whole knowledge base.
+    Why this matters: The point is to skip knowing which folder holds the file.
+    Setup summary: Files outside /Reports are found when no --folder is given.
+    """
+    out = cmd_find(_state(), "annual")
+    assert "Secret Annual Plan.pdf" in out
+    assert "folderIdPath" not in json.dumps(api.filters[0])
+
+
+def test_find_folder_option_limits_the_search_to_that_subtree(api: FakeApi) -> None:
+    """Purpose: --folder restricts results to that folder and below.
+    Why this matters: Agents narrow a search to a customer folder.
+    Setup summary: "annual" under /Reports finds two files, not the /Other one.
+    """
+    out = cmd_find(_state(), "annual", folder="/Reports")
+    assert "Annual Report 2024.pdf" in out
+    assert "annual budget.pdf" in out
+    assert "Secret" not in out
+
+
+def test_find_never_shows_a_file_outside_the_task_scope(api: FakeApi) -> None:
+    """Purpose: A file ls would hide is never shown, even when the server returns it.
+    Why this matters: The task scope is a security boundary.
+    Setup summary: Scope is /Reports; the server also returns a /Other file, which
+    is dropped and counted as hidden.
+    """
+    state = _state()
+    state.workspace_scope_ids = ["scope_r"]
+    state._workspace_scope_paths = ["/Reports"]
+    real = api.content_infos
+
+    def ignore_folder_filter(**params: Any) -> dict[str, Any]:
+        flt = params["metadataFilter"]
+        loose = flt["and"][0] if "and" in flt and "or" in flt["and"][0] else flt
+        return real(**{**params, "metadataFilter": loose})
+
+    with patch("unique_sdk.Content.get_infos", side_effect=ignore_folder_filter):
+        out = cmd_find(state, "annual")
+    assert "Secret Annual Plan" not in out
+    assert "/Other" not in out
+    assert "cont_3_" not in out
+    assert "Annual Report 2024.pdf" in out
+    assert "1 file(s) hidden by task scope" in out
+
+
+def test_find_scope_sends_the_scope_folders_to_the_server(api: FakeApi) -> None:
+    """Purpose: Under a scope the server filter is narrowed to the scope folders.
+    Why this matters: Out-of-scope names are not even fetched.
+    Setup summary: Scope /Reports; the sent filter names scope_r only.
+    """
+    state = _state()
+    state.workspace_scope_ids = ["scope_r"]
+    state._workspace_scope_paths = ["/Reports"]
+    cmd_find(state, "annual")
+    sent = json.dumps(api.filters[0])
+    assert "scope_r" in sent and "scope_x" not in sent
+
+
+def test_find_folder_outside_scope_is_denied_like_ls(api: FakeApi) -> None:
+    """Purpose: --folder outside the task scope fails with permission denied.
+    Why this matters: find must not search a folder that ls refuses to open.
+    Setup summary: Scope /Reports; --folder /Other.
+    """
+    state = _state()
+    state.workspace_scope_ids = ["scope_r"]
+    state._workspace_scope_paths = ["/Reports"]
+    out = cmd_find(state, "annual", folder="/Other")
+    assert out.startswith("find: permission denied")
+    assert api.filters == []
+
+
+def test_find_metadata_filter_scope_hides_files_the_filter_excludes(
+    api: FakeApi,
+) -> None:
+    """Purpose: A per-message filter hides files it excludes, as ls does.
+    Why this matters: read and ls deny them, so find must too.
+    Setup summary: Filter admits folder scope_r and one contentId inside scope_a
+    folder; a file in scope_r that the filter's AND branch excludes is hidden.
+    """
+    state = _state()
+    state.workspace_metadata_filter = {
+        "and": [
+            {
+                "path": ["folderIdPath"],
+                "operator": "contains",
+                "value": "scope_r",
+            },
+            {
+                "path": ["contentId"],
+                "operator": "in",
+                "value": ["cont_1_annual_report_2024"],
+            },
+        ]
+    }
+    state._scope_path_cache.update(
+        {"scope_r": "/Reports", "scope_a": "/Reports/A", "scope_x": "/Other"}
+    )
+    out = cmd_find(state, "annual")
+    ls_visible = {
+        row["id"]
+        for row in FILES
+        if state.folder_navigable(row["ownerId"])
+        and state.is_content_within_workspace(row["id"])
+    }
+    shown = {row["id"] for row in FILES if row["id"] in out}
+    assert shown <= ls_visible
+    assert "cont_3_" not in out
+    assert "cont_2_" not in out
+
+
+def test_find_scope_with_nothing_searchable_reports_it(api: FakeApi) -> None:
+    """Purpose: A filter that grants no folder never falls back to everywhere.
+    Why this matters: An empty root list must not mean "no restriction".
+    Setup summary: Filter holds only a contentId allowlist.
+    """
+    state = _state()
+    state.workspace_metadata_filter = {
+        "path": ["contentId"],
+        "operator": "in",
+        "value": ["cont_1_annual_report_2024"],
+    }
+    out = cmd_find(state, "annual")
+    assert out.startswith("find: no folder in your task scope")
+    assert api.filters == []
+
+
+def test_find_pages_and_names_the_next_command(api: FakeApi) -> None:
+    """Purpose: A result larger than --limit ends with the command for the next page.
+    Why this matters: The agent must reach every hit without guessing.
+    Setup summary: Three "annual" files, --limit 2, then --skip 2.
+    """
+    first = cmd_find(_state(), "annual", limit=2)
+    assert "rows 1-2 of 3 read" in first
+    assert "more: unique-cli find annual --skip 2 --limit 2" in first
+    second = cmd_find(_state(), "annual", skip=2, limit=2)
+    assert "rows 3-3 of 3 read" in second
+    assert "more:" not in second
+
+
+def test_find_cuts_output_at_the_byte_limit(api: FakeApi) -> None:
+    """Purpose: The output never exceeds the shared 24,000 byte limit.
+    Why this matters: Long output wastes the agent's context.
+    Setup summary: 100 files with long names; the result is cut with a next command.
+    """
+    api.files = [
+        _file("budget " + "x" * 400 + str(i), "scope_r", i) for i in range(100)
+    ]
+    out = cmd_find(_state(), "budget", limit=100)
+    assert len(out.encode()) <= TREE_MAX_OUTPUT_BYTES
+    assert "output limit 24000 bytes reached" in out
+    assert "more: unique-cli find budget --skip" in out
+    assert "--limit 100" in out
+
+
+def test_find_no_match_says_folders_are_not_searched(api: FakeApi) -> None:
+    """Purpose: An empty result tells the agent what find does not cover.
+    Why this matters: A folder name query returns nothing; the agent must fall back to ls.
+    Setup summary: Query with no matching file.
+    """
+    out = cmd_find(_state(), "zzzz")
+    assert "no file name matches" in out
+    assert "Folders are not searched by name" in out
+    assert not out.startswith("find:")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"query": "  "}, "give part of a file name"),
+        ({"query": "a" * 101}, "at most"),
+        ({"query": "a b c d e f g"}, "at most"),
+        ({"query": "a", "limit": 0}, "--limit"),
+        ({"query": "a", "limit": 101}, "--limit"),
+        ({"query": "a", "skip": -1}, "--skip"),
+    ],
+)
+def test_find_rejects_bad_arguments(
+    api: FakeApi, kwargs: dict[str, Any], message: str
+) -> None:
+    """Purpose: Bad input fails before any API call.
+    Why this matters: The server caps take at 100 and rejects larger values.
+    Setup summary: Empty, long, many-word, and out-of-range arguments.
+    """
+    out = cmd_find(_state(), **kwargs)
+    assert out.startswith("find:") and message in out
+    assert api.filters == []
+
+
+def test_find_one_shot_exits_non_zero_on_error(api: FakeApi) -> None:
+    """Purpose: The one-shot CLI exits 1 and writes errors to stderr.
+    Why this matters: Agent && chains must stop on a failed find.
+    Setup summary: Run `find` with a limit of 0 through the click group.
+    """
+    runner = CliRunner()
+    with patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()):
+        bad = runner.invoke(main, ["find", "a", "--limit", "0"])
+        good = runner.invoke(main, ["find", "annual", "--folder", "/Reports"])
+    assert bad.exit_code == 1
+    assert good.exit_code == 0
+    assert "Annual Report 2024.pdf" in good.output
+
+
+def test_find_shell_command_parses_options(api: FakeApi) -> None:
+    """Purpose: The interactive shell accepts the same words and options.
+    Why this matters: Both entry points must behave alike.
+    Setup summary: `find annual --folder=/Reports --limit 1` in the shell.
+    """
+    shell = UniqueShell(_state())
+    printed: list[str] = []
+    with patch.object(shell, "_print", side_effect=printed.append):
+        shell.do_find("annual --folder=/Reports --limit 1")
+        shell.do_find("annual --bogus")
+        shell.do_find("annual --limit x")
+    assert "rows 1-1 of 2 read" in printed[0]
+    assert printed[1] == "find: unknown option --bogus"
+    assert printed[2] == "find: --limit needs a whole number"
+
+
+def test_word_pattern_is_case_insensitive_and_literal() -> None:
+    """Purpose: The pattern builder matches both cases and escapes metacharacters.
+    Why this matters: The server regex is case-sensitive and treats "." as any char.
+    Setup summary: Compile the pattern and test it against sample strings.
+    """
+    pattern = re.compile(find_module._word_pattern("a.b(1)"))
+    assert pattern.search("xA.B(1)y")
+    assert not pattern.search("axb(1)")

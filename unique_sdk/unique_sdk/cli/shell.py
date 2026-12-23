@@ -25,6 +25,10 @@ from unique_sdk.cli.commands.files import (
     cmd_upload,
     cmd_versions,
 )
+from unique_sdk.cli.commands.find import (
+    FIND_DEFAULT_LIMIT,
+    cmd_find,
+)
 from unique_sdk.cli.commands.folders import cmd_mkdir, cmd_mvdir, cmd_rmdir
 from unique_sdk.cli.commands.mcp import cmd_mcp
 from unique_sdk.cli.commands.navigation import (
@@ -55,6 +59,7 @@ OVERVIEW_HELP = textwrap.dedent("""\
       pwd                       Print current working directory
       cd <path|scope_id>        Change directory (supports .. and /)
       ls [path]                 List folders and files
+      find <text> [--folder F]  Find files by part of their name
 
     Folder operations:
       mkdir <name>              Create a new folder
@@ -303,6 +308,63 @@ class UniqueShell(cmd.Cmd):
                 all_items=all_items,
                 depth=depth,
             )
+        )
+
+    def do_find(self, arg: str) -> None:
+        """Find files by part of their name, in one call.
+
+        Usage: find <text> [--folder <path or id>] [--limit N] [--skip N]
+
+        Lists files whose title or file name contains every word of <text>,
+        ignoring case. Folders are not matched by name. Only files that ls
+        would list in their folder are shown.
+
+        Examples:
+          /> find annual report
+          /> find budget --folder /Finance
+        """
+        try:
+            parts = shlex.split(arg)
+        except ValueError as e:
+            self._print(f"find: {e}")
+            return
+        words: list[str] = []
+        folder: str | None = None
+        skip = 0
+        limit = FIND_DEFAULT_LIMIT
+        expanded: list[str] = []
+        for part in parts:
+            name, sep, value = part.partition("=")
+            if sep and name in ("--folder", "--limit", "--skip"):
+                expanded.extend([name, value])
+            else:
+                expanded.append(part)
+        it = iter(expanded)
+        for part in it:
+            if part in ("--folder", "--limit", "-l", "--skip"):
+                value = next(it, None)
+                if value is None:
+                    self._print(f"find: {part} needs a value")
+                    return
+                if part == "--folder":
+                    folder = value
+                    continue
+                try:
+                    number = int(value)
+                except ValueError:
+                    self._print(f"find: {part} needs a whole number")
+                    return
+                if part == "--skip":
+                    skip = number
+                else:
+                    limit = number
+            elif part.startswith("-") and len(part) > 1:
+                self._print(f"find: unknown option {part}")
+                return
+            else:
+                words.append(part)
+        self._print(
+            cmd_find(self.state, " ".join(words), folder=folder, skip=skip, limit=limit)
         )
 
     # -- Folder operations --
