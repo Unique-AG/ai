@@ -271,14 +271,20 @@ def _is_citable_url(value: object) -> str | None:
     return _is_http_url(value)
 
 
+def _preferred_url(obj: dict[str, Any]) -> str | None:
+    """The full link a record holds under one of its link keys."""
+    return next(
+        (url for key in _URL_KEYS if (url := _is_citable_url(obj.get(key)))), None
+    )
+
+
 def _url_from_item(obj: dict[str, Any]) -> str | None:
     """First citable URL on a record. Preferred keys, then any string field,
     unless a preferred key is present but empty: the record then has no link.
     Among the other fields an http(s) link wins over an internal one."""
-    for key in _URL_KEYS:
-        url = _is_citable_url(obj.get(key))
-        if url:
-            return url
+    preferred = _preferred_url(obj)
+    if preferred:
+        return preferred
     if any(key in obj and obj[key] in ("", None) for key in _URL_KEYS):
         return None
     for accept in (_is_http_url, _is_citable_url):
@@ -348,7 +354,10 @@ def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | N
 
 
 def _is_api_address(url: str) -> bool:
-    return "/rest/api/" in urlsplit(url).path
+    try:
+        return "/rest/api/" in urlsplit(url).path
+    except ValueError:
+        return False
 
 
 def _record_title_and_url(
@@ -358,14 +367,24 @@ def _record_title_and_url(
     build_links: bool,
     base: str | None,
     site: str | None,
+    mapped_url: object = None,
 ) -> tuple[str | None, str | None]:
-    """A record's title and link. The link it carries wins, unless it is an API
-    address; then the link built for a known record type is used."""
-    own = _url_from_item(record) or _relative_url_from_item(record, base=base)
+    """A record's title and link. A full link under ``mapped_url`` or a link key
+    wins, then a path under one of them on ``base``, then a link in any other
+    field. An API address gives way to the link built for a known record type, or
+    to that path."""
+    on_base = _joined_url(mapped_url, base=base) or _relative_url_from_item(
+        record, base=base
+    )
+    own = (
+        _is_citable_url(mapped_url)
+        or _preferred_url(record)
+        or on_base
+        or _url_from_item(record)
+    )
     if not build_links or (own and not _is_api_address(own)):
         return title, own
-    built = atlassian_item(record, site=site)
-    return built if built else (title, own)
+    return atlassian_item(record, site=site) or (title, on_base or own)
 
 
 def _with_url(item: dict[str, Any], url: str | None) -> dict[str, Any]:
@@ -681,16 +700,14 @@ def _extract_with_reference_mapping(
         url = None
         if is_dict:
             mapped_url = _get_by_dotted_path(record, url_path) if url_path else None
-            url = (
-                _is_citable_url(mapped_url)
-                or _url_from_item(record)
-                or _joined_url(mapped_url, base=base)
+            _, url = _record_title_and_url(
+                record,
+                title=title,
+                build_links=build_links,
+                base=base,
+                site=site,
+                mapped_url=mapped_url,
             )
-            if not url or (build_links and _is_api_address(url)):
-                _, record_url = _record_title_and_url(
-                    record, title=title, build_links=build_links, base=base, site=site
-                )
-                url = record_url or url
         items.append(
             _with_url(
                 {

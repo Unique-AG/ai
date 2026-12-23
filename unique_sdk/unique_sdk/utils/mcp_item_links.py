@@ -24,8 +24,14 @@ _SLACK_PERMALINK = re.compile(
 )
 _SLACK_REPLIES_HEADER = "=== THREAD REPLIES"
 _SLACK_TITLE_CHARS = 80
+_TITLE_CHARS = 200
 # A longer read stays one source, so the Sources block does not outgrow the result.
 _MAX_SLACK_MESSAGES = 30
+
+
+def _one_line(text: str, *, max_chars: int) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= max_chars else line[:max_chars].rstrip() + "…"
 
 
 def _atlassian_site(url: object) -> str | None:
@@ -44,7 +50,7 @@ def _atlassian_site(url: object) -> str | None:
 
 def atlassian_sites_in(parsed: Any) -> dict[str, str]:
     """Site address by cloud id, from the result that lists the reachable sites:
-    ``[{"id", "url"}]`` or ``{"data": {"resources": [{"cloudId", "url"}]}}``."""
+    ``[{"cloudId", "url"}]``, also under ``resources`` or ``data.resources``."""
     if isinstance(parsed, dict):
         data = parsed.get("data")
         parsed = (data if isinstance(data, dict) else parsed).get("resources")
@@ -54,10 +60,10 @@ def atlassian_sites_in(parsed: Any) -> dict[str, str]:
     for entry in parsed:
         if not isinstance(entry, dict):
             continue
-        cloud_id = entry.get("cloudId") or entry.get("id")
+        cloud_id = entry.get("cloudId")
         site = _atlassian_site(entry.get("url"))
         if isinstance(cloud_id, str) and site:
-            sites[cloud_id] = site
+            sites.setdefault(cloud_id, site)
     return sites
 
 
@@ -86,7 +92,11 @@ def atlassian_item(record: Any, *, site: str | None) -> tuple[str, str] | None:
         if not site:
             return None
         summary = fields.get("summary")
-        summary = summary.strip() if isinstance(summary, str) else ""
+        summary = (
+            _one_line(summary, max_chars=_TITLE_CHARS)
+            if isinstance(summary, str)
+            else ""
+        )
         title = f"{key} — {summary}" if summary else key
         return title, f"{site}/browse/{key}"
     title = record.get("title")
@@ -101,7 +111,7 @@ def atlassian_item(record: Any, *, site: str | None) -> tuple[str, str] | None:
         and _CONTENT_ID.fullmatch(content_id)
     ):
         link = f"{site}/wiki/pages/viewpage.action?pageId={content_id}"
-        return title.strip(), link
+        return _one_line(title, max_chars=_TITLE_CHARS), link
     return None
 
 
@@ -143,10 +153,8 @@ def _slack_item(
     *, author: str | None, time: str | None, typed: list[str], url: str
 ) -> dict[str, Any]:
     body = "\n".join(typed).strip()
-    first_line = " ".join(body.partition("\n")[0].split())
-    if len(first_line) > _SLACK_TITLE_CHARS:
-        first_line = first_line[:_SLACK_TITLE_CHARS].rstrip() + "…"
-    name = author or "Slack message"
+    first_line = _one_line(body.partition("\n")[0], max_chars=_SLACK_TITLE_CHARS)
+    name = _one_line(author or "Slack message", max_chars=_SLACK_TITLE_CHARS)
     return {
         "title": f"{name}: {first_line}" if first_line else name,
         "snippet": None,

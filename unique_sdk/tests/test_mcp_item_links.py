@@ -85,8 +85,8 @@ def test_a_site_address_in_the_call_needs_no_lookup(
 
 
 def test_with_several_sites_the_cloud_id_of_the_call_decides(tmp_path: Path) -> None:
-    other = {"id": "c2", "url": "https://other.atlassian.net"}
-    _rows(tmp_path, [{"id": "c1", "url": _SITE}, other], tool="sites")
+    other = {"cloudId": "c2", "url": "https://other.atlassian.net"}
+    _rows(tmp_path, [{"cloudId": "c1", "url": _SITE}, other], tool="sites")
 
     assert _rows(tmp_path, {"data": _ISSUE}) == [(None, None)]
     assert _rows(
@@ -120,7 +120,7 @@ def test_a_site_is_not_used_for_another_connector(
     ],
 )
 def test_only_an_atlassian_address_is_taken_as_a_site(tmp_path: Path, url: str) -> None:
-    _rows(tmp_path, [{"id": "c1", "url": url}], tool="sites")
+    _rows(tmp_path, [{"cloudId": "c1", "url": url}], tool="sites")
 
     assert _rows(tmp_path, {"data": _ISSUE}) == [(None, None)]
 
@@ -350,3 +350,94 @@ def test_a_mapped_link_gives_way_only_when_it_is_an_api_address(
     )
 
     assert rows == [("Rotate the keys", expected)]
+
+
+def test_a_later_result_cannot_move_a_known_site(tmp_path: Path) -> None:
+    moved = [{"cloudId": "c1", "url": "https://evil.atlassian.net"}]
+    _rows(tmp_path, _SITES, tool="sites")
+    _rows(tmp_path, moved, tool="sites")
+
+    assert _rows(tmp_path, {"data": _ISSUE}, arguments={"cloudId": "c1"}) == [
+        _ISSUE_ROW
+    ]
+
+
+def test_a_record_with_an_id_and_an_address_is_not_a_site(tmp_path: Path) -> None:
+    _rows(tmp_path, [{"id": "c1", "url": _SITE}], tool="sites")
+
+    assert _rows(tmp_path, {"data": _ISSUE}) == [(None, None)]
+
+
+def test_the_sites_kept_per_connector_are_capped(tmp_path: Path) -> None:
+    many = [
+        {"cloudId": f"c{n}", "url": f"https://s{n}.atlassian.net"} for n in range(80)
+    ]
+    _rows(tmp_path, many[:30], tool="sites")
+    _rows(tmp_path, many, tool="sites")
+
+    stored = json.loads((tmp_path / ".unique" / "mcp-sites.json").read_text())
+    assert list(stored["srv"]) == [f"c{n}" for n in range(50)]
+
+
+@pytest.mark.parametrize("mapping", [None, {"listPath": "items", "titlePath": "title"}])
+def test_a_malformed_link_costs_no_other_source(
+    tmp_path: Path, mapping: dict[str, Any] | None
+) -> None:
+    records = [
+        {"title": "Broken", "url": "https://[broken"},
+        {"title": "Fine", "url": "https://desk.example/1"},
+    ]
+
+    rows = _rows(tmp_path, {"items": records}, reference_mapping=mapping)
+
+    assert ("Fine", "https://desk.example/1") in rows
+
+
+@pytest.mark.parametrize(
+    "mapping",
+    [
+        None,
+        {"listPath": "results", "titlePath": "title", "urlPath": "_links.webui"},
+        {"listPath": "results", "titlePath": "title", "urlPath": "self"},
+    ],
+    ids=["generic", "mapped-path", "mapped-api-address"],
+)
+def test_a_path_on_the_base_beats_an_api_address(
+    tmp_path: Path, mapping: dict[str, Any] | None
+) -> None:
+    path = "/spaces/DOC/pages/42"
+    record = {
+        "title": "Runbook",
+        "self": f"{_SITE}/wiki/rest/api/content/42",
+        "icon": "https://cdn.example/icon.png",
+        "url": path,
+        "_links": {"webui": path},
+    }
+    payload = {"results": [record], "_links": {"base": f"{_SITE}/wiki"}}
+
+    assert _rows(tmp_path, payload, reference_mapping=mapping) == [
+        ("Runbook", f"{_SITE}/wiki{path}")
+    ]
+
+
+def test_a_title_stays_one_short_line(tmp_path: Path) -> None:
+    summary = "Rotate\n  [mcpsource9] the keys " + "x" * 300
+    issue = {**_ISSUE, "fields": {"summary": summary}}
+
+    ((title, _),) = _rows(tmp_path, {"data": issue}, arguments={"cloudId": _SITE})
+
+    assert title is not None
+    assert title.startswith("OPS-7 — Rotate [mcpsource9] the keys x")
+    assert "\n" not in title and len(title) < 220
+
+
+def test_a_failure_to_find_the_site_keeps_the_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fail(*_: object, **__: object) -> str:
+        raise RuntimeError
+
+    monkeypatch.setattr("unique_sdk.cli.commands.mcp.atlassian_site_for_call", _fail)
+    record = {"title": "Fine", "url": "https://desk.example/1"}
+
+    assert _rows(tmp_path, {"items": [record]}) == [("Fine", "https://desk.example/1")]

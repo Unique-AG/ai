@@ -66,6 +66,7 @@ _MCP_REFS_SEED_FILENAME = "mcp-refs-seed.json"
 # the agent looks its sites up once per chat.
 _MCP_SITES_FILENAME = "mcp-sites.json"
 _MCP_SITES_LOCK_FILENAME = "mcp-sites.lock"
+_MAX_SITES_PER_SERVER = 50
 
 # Canonical ``toolName`` written to both manifests: the **bare advertised tool
 # name** (the payload ``name`` the agent passes to ``unique-cli mcp``).
@@ -177,20 +178,47 @@ def _site_of_call(
     arguments: dict[str, Any] | None,
 ) -> str | None:
     """The Atlassian site a call read from. Sites a result lists are remembered
-    per server, so one connector's site never links another's records."""
+    per server, so one connector's site never links another's records. A known
+    cloud id keeps its first site, so no later result can redirect its links."""
     if not server_name:
         return atlassian_site_for_call(arguments, sites={})
     listed: dict[str, str] = {}
     for parsed in parsed_results(response):
-        listed |= atlassian_sites_in(parsed)
+        listed = {**atlassian_sites_in(parsed), **listed}
     known = _read_mcp_sites(sites_path).get(server_name, {})
-    if not listed.items() <= known.items():
-        known = {**known, **listed}
+    if not listed.keys() <= known.keys():
+        known = _with_new_sites(known, listed)
         try:
             _remember_sites(sites_path, server_name=server_name, sites=listed)
         except (OSError, UnsafeRefsLogPathError) as exc:
             _LOGGER.warning("mcp: failed to remember sites: %s", exc)
     return atlassian_site_for_call(arguments, sites=known)
+
+
+def _with_new_sites(known: dict[str, str], listed: dict[str, str]) -> dict[str, str]:
+    """``known`` plus the ids it lacks, up to the cap."""
+    new = [entry for entry in listed.items() if entry[0] not in known]
+    return known | dict(new[: max(0, _MAX_SITES_PER_SERVER - len(known))])
+
+
+def _site_or_none(
+    response: Any,
+    *,
+    sites_path: Path,
+    server_name: str | None,
+    arguments: dict[str, Any] | None,
+) -> str | None:
+    """``_site_of_call``, where a failure costs the built links, not the sources."""
+    try:
+        return _site_of_call(
+            response,
+            sites_path=sites_path,
+            server_name=server_name,
+            arguments=arguments,
+        )
+    except Exception as exc:
+        _LOGGER.warning("mcp: no site for built links: %s", type(exc).__name__)
+        return None
 
 
 def _remember_sites(
@@ -200,7 +228,7 @@ def _remember_sites(
     and the write, so parallel calls keep each other's sites."""
     with _locked_turn_refs_manifest(sites_path, lock_filename=_MCP_SITES_LOCK_FILENAME):
         stored = _read_mcp_sites(sites_path)
-        merged = {**stored.get(server_name, {}), **sites}
+        merged = _with_new_sites(stored.get(server_name, {}), sites)
         _replace_json_file(sites_path, {**stored, server_name: merged})
 
 
@@ -303,7 +331,7 @@ def _annotate_mcp_results_for_citations(
             reference_mapping=reference_mapping,
             fallback_text=fallback_text,
             build_links=build_links,
-            atlassian_site=_site_of_call(
+            atlassian_site=_site_or_none(
                 response,
                 sites_path=refs_log_path.parent / _MCP_SITES_FILENAME,
                 server_name=server_name,
