@@ -7,6 +7,8 @@ import json
 import re
 from typing import Any
 
+from unique_sdk.utils.mcp_item_links import atlassian_item, slack_items
+
 _MCP_SNIPPET_CHAR_LIMIT = 300
 
 # Keys an MCP tool's JSON result commonly uses for a record's human title.
@@ -329,13 +331,28 @@ def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | N
     return None
 
 
+_API_PATH = "/rest/api/"
+
+
+def _record_title_and_url(
+    record: dict[str, Any], *, title: str | None, base: str | None, site: str | None
+) -> tuple[str | None, str | None]:
+    """A record's title and link. The link it carries wins, unless it is an API
+    address; then the link built for a known record type is used."""
+    own = _url_from_item(record) or _relative_url_from_item(record, base=base)
+    if own and _API_PATH not in own:
+        return title, own
+    built = atlassian_item(record, site=site)
+    return built if built else (title, own)
+
+
 def _with_url(item: dict[str, Any], url: str | None) -> dict[str, Any]:
     if url:
         item["url"] = url
     return item
 
 
-def _titles_from_json(text: str) -> list[dict[str, Any]]:
+def _titles_from_json(text: str, *, site: str | None = None) -> list[dict[str, Any]]:
     """Best-effort: pull a human title out of a JSON result, e.g. an Atlassian
     page/issue returned as JSON-in-text. Tolerates a non-JSON preamble before
     the JSON body and unwraps a container key (``{"issues": [...]}``) so each
@@ -346,14 +363,20 @@ def _titles_from_json(text: str) -> list[dict[str, Any]]:
     parsed = loads_embedded_json(text)
     if parsed is None:
         return []
+    slack = _slack_items_from_parsed(parsed)
+    if slack:
+        return slack
     records, needs_link = _records_from_parsed(parsed)
+    single = parsed.get("data") if isinstance(parsed, dict) else None
+    if isinstance(single, dict) and atlassian_item(single, site=site):
+        records, needs_link = [single], True
     base = _link_base(parsed)
     items: list[dict[str, Any]] = []
     for entry in records:
         title = _title_from_json(entry)
         if not title:
             continue
-        url = _url_from_item(entry) or _relative_url_from_item(entry, base=base)
+        title, url = _record_title_and_url(entry, title=title, base=base, site=site)
         if not url and (needs_link or _titled_by_display_name_only(entry)):
             continue
         items.append(
@@ -368,6 +391,17 @@ def _titles_from_json(text: str) -> list[dict[str, Any]]:
             )
         )
     return items
+
+
+def _slack_items_from_parsed(parsed: Any) -> list[dict[str, Any]]:
+    """Messages of a Slack result, which wraps its whole text in one JSON string."""
+    if not isinstance(parsed, dict):
+        return []
+    for key in ("messages", "results"):
+        text = parsed.get(key)
+        if isinstance(text, str):
+            return slack_items(text)
+    return []
 
 
 def _titled_by_display_name_only(entry: dict[str, Any]) -> bool:
@@ -557,7 +591,7 @@ def _record_text(record: Any) -> str | None:
 
 
 def _extract_with_reference_mapping(
-    response: Any, mapping: dict[str, Any]
+    response: Any, mapping: dict[str, Any], *, site: str | None = None
 ) -> list[dict[str, Any]]:
     """Destructure a result into ``{title, snippet, details}`` items using an
     admin-configured reference mapping. For a list result, one item per record;
@@ -616,7 +650,9 @@ def _extract_with_reference_mapping(
             if url_path:
                 url = _is_citable_url(_get_by_dotted_path(record, url_path))
             if not url:
-                url = _url_from_item(record)
+                _, url = _record_title_and_url(
+                    record, title=title, base=None, site=site
+                )
         items.append(
             _with_url(
                 {
@@ -654,6 +690,7 @@ def extract_mcp_citation_items(
     *,
     reference_mapping: dict[str, Any] | None = None,
     fallback_text: str | None = None,
+    atlassian_site: str | None = None,
 ) -> list[dict[str, Any]]:
     """Context for what the tool retrieved: ``{title, snippet, text}`` per item,
     plus ``url`` and ``details`` when the record has them.
@@ -677,9 +714,14 @@ def extract_mcp_citation_items(
     the whole formatted output). The runner grounds the hallucination check for
     each cited ``[mcpsourceN]`` on it. A ``resource_link`` carries no body, so
     its ``text`` is the link description only.
+
+    ``atlassian_site`` is the site the call read from. Jira issues and Confluence
+    pages name no link of their own, so theirs is built from it.
     """
     if reference_mapping:
-        mapped = _extract_with_reference_mapping(response, reference_mapping)
+        mapped = _extract_with_reference_mapping(
+            response, reference_mapping, site=atlassian_site
+        )
         if mapped:
             return mapped
 
@@ -708,7 +750,9 @@ def extract_mcp_citation_items(
         for block in content:
             normalized = _as_content_dict(block)
             if normalized is not None and normalized.get("type") == "text":
-                items.extend(_titles_from_json(normalized.get("text") or ""))
+                items.extend(
+                    _titles_from_json(normalized.get("text") or "", site=atlassian_site)
+                )
 
     if not items:
         for block in content:
@@ -717,7 +761,7 @@ def extract_mcp_citation_items(
                 items.extend(_titles_from_markdown_list(normalized.get("text") or ""))
 
     if not items and fallback_text:
-        items.extend(_titles_from_json(fallback_text))
+        items.extend(_titles_from_json(fallback_text, site=atlassian_site))
         if not items:
             items.extend(_titles_from_markdown_list(fallback_text))
 

@@ -1,0 +1,249 @@
+"""Links built for Jira issues, Confluence pages and Slack messages, whose
+results name the record but carry no link."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from unique_sdk.cli.commands.mcp import record_mcp_citations
+
+_SITE = "https://acme.atlassian.net"
+_SITES = {"data": {"resources": [{"cloudId": "c1", "url": _SITE}]}}
+_ISSUE = {"id": "7", "key": "OPS-7", "fields": {"summary": "Rotate the keys"}}
+_ISSUE_ROW = ("OPS-7 — Rotate the keys", f"{_SITE}/browse/OPS-7")
+_PAGE = {"id": "42", "type": "page", "title": "Runbook", "spaceId": "9"}
+
+pytestmark = pytest.mark.ai
+
+
+def _rows(
+    tmp_path: Path,
+    payload: object,
+    *,
+    tool: str = "tool",
+    server: str | None = "srv",
+    arguments: dict[str, Any] | None = None,
+    reference_mapping: dict[str, Any] | None = None,
+) -> list[tuple[str | None, str | None]]:
+    """Rows the call adds to the turn's refs manifest."""
+    unique_dir = tmp_path / ".unique"
+    refs = unique_dir / "mcp-refs.jsonl"
+    before = len(refs.read_text().splitlines()) if refs.exists() else 0
+    text = json.dumps(payload)
+    record_mcp_citations(
+        SimpleNamespace(content=[{"type": "text", "text": text}]),
+        tool_name=tool,
+        server_name=server,
+        unique_dir=unique_dir,
+        formatted_text=text,
+        arguments=arguments,
+        reference_mapping=reference_mapping,
+    )
+    rows = [json.loads(line) for line in refs.read_text().splitlines()[before:]]
+    return [(row["title"], row.get("url")) for row in rows]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"data": _ISSUE},
+        {"data": {"isLast": True, "issues": [_ISSUE]}},
+        {"issues": [_ISSUE]},
+        _ISSUE,
+    ],
+)
+def test_an_issue_links_to_the_site_the_chat_looked_up(
+    tmp_path: Path, payload: object
+) -> None:
+    _rows(tmp_path, _SITES, tool="sites")
+
+    assert _rows(tmp_path, payload) == [_ISSUE_ROW]
+
+
+def test_the_site_is_still_known_in_the_next_turn(tmp_path: Path) -> None:
+    _rows(tmp_path, _SITES, tool="sites")
+    (tmp_path / ".unique" / "mcp-refs.jsonl").unlink()
+
+    assert _rows(tmp_path, {"data": _ISSUE}) == [_ISSUE_ROW]
+
+
+@pytest.mark.parametrize("cloud_id", ["acme.atlassian.net", f"{_SITE}/jira"])
+def test_a_site_address_in_the_call_needs_no_lookup(
+    tmp_path: Path, cloud_id: str
+) -> None:
+    rows = _rows(tmp_path, {"data": _ISSUE}, arguments={"cloudId": cloud_id})
+
+    assert rows == [_ISSUE_ROW]
+
+
+def test_with_several_sites_the_cloud_id_of_the_call_decides(tmp_path: Path) -> None:
+    other = {"id": "c2", "url": "https://other.atlassian.net"}
+    _rows(tmp_path, [{"id": "c1", "url": _SITE}, other], tool="sites")
+
+    assert _rows(tmp_path, {"data": _ISSUE}) == [(None, None)]
+    assert _rows(
+        tmp_path, {"data": _ISSUE}, tool="get", arguments={"cloudId": "c2"}
+    ) == [("OPS-7 — Rotate the keys", "https://other.atlassian.net/browse/OPS-7")]
+
+
+def test_an_unknown_cloud_id_builds_no_link(tmp_path: Path) -> None:
+    _rows(tmp_path, _SITES, tool="sites")
+
+    assert _rows(tmp_path, {"data": _ISSUE}, arguments={"cloudId": "c9"}) == [
+        (None, None)
+    ]
+
+
+@pytest.mark.parametrize("server", ["another", None])
+def test_a_site_is_not_used_for_another_connector(
+    tmp_path: Path, server: str | None
+) -> None:
+    _rows(tmp_path, _SITES, tool="sites")
+
+    assert _rows(tmp_path, {"data": _ISSUE}, server=server) == [(None, None)]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.example",
+        "http://acme.atlassian.net",
+        "https://acme.atlassian.net.evil.example",
+    ],
+)
+def test_only_an_atlassian_address_is_taken_as_a_site(tmp_path: Path, url: str) -> None:
+    _rows(tmp_path, [{"id": "c1", "url": url}], tool="sites")
+
+    assert _rows(tmp_path, {"data": _ISSUE}) == [(None, None)]
+
+
+def test_an_api_address_gives_way_to_the_browser_link(tmp_path: Path) -> None:
+    issue = {**_ISSUE, "self": f"{_SITE}/rest/api/3/issue/7"}
+
+    assert _rows(tmp_path, {"issues": [issue]}) == [_ISSUE_ROW]
+
+
+def test_a_mapped_issue_gets_the_link_too(tmp_path: Path) -> None:
+    _rows(tmp_path, _SITES, tool="sites")
+
+    assert _rows(
+        tmp_path,
+        {"data": {"issues": [_ISSUE]}},
+        reference_mapping={"listPath": "data.issues", "titlePath": "fields.summary"},
+    ) == [("Rotate the keys", f"{_SITE}/browse/OPS-7")]
+
+
+def test_a_confluence_page_links_to_the_page(tmp_path: Path) -> None:
+    _rows(tmp_path, _SITES, tool="sites")
+
+    assert _rows(tmp_path, {"data": _PAGE}) == [
+        ("Runbook", f"{_SITE}/wiki/pages/viewpage.action?pageId=42")
+    ]
+
+
+_CHANNEL = """Channel: #ops (C0AAAAAAA)
+
+=== Message from Ada Lin <ada@acme.example> (U0AAAAAAA) at 2026-12-17 10:00:00 CET ===
+Message TS: 1797500000.000100
+> Deploy is done
+> Message TS: 1111111111.111111
+
+=== Message from Bo (U0BBBBBBB) at 2026-12-17 09:00:00 CET ===
+Message TS: 1797490000.000200
+> Starting"""
+
+_THREAD = """Channel: #ops (C0AAAAAAA)
+
+=== THREAD PARENT MESSAGE ===
+From: Ada Lin <ada@acme.example> (U0AAAAAAA)
+Time: 2026-12-17 10:00:00 CET
+Message TS: 1797500000.000100
+> Deploy is done
+
+=== THREAD REPLIES (1 of 1 replies) ===
+
+--- Reply 1 of 1 ---
+From: Bo (U0BBBBBBB)
+Time: 2026-12-17 11:00:00 CET
+Message TS: 1797503600.000300
+> Thanks"""
+
+_SEARCH = """# Search Results for: deploy
+
+### Result 1 of 1
+Channel: #ops (ID: C0AAAAAAA)
+From: Ada Lin <ada@acme.example> (ID: U0AAAAAAA)
+Time: 2026-12-17 10:00:00 CET
+Message_ts: 1797500000.000100
+Permalink: [link](https://acme.slack.com/archives/C0AAAAAAA/p1797500000000100)
+Text:
+> Deploy is done"""
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            {"messages": _CHANNEL},
+            [
+                (
+                    "Ada Lin: Deploy is done",
+                    "https://slack.com/archives/C0AAAAAAA/p1797500000000100",
+                ),
+                (
+                    "Bo: Starting",
+                    "https://slack.com/archives/C0AAAAAAA/p1797490000000200",
+                ),
+            ],
+        ),
+        (
+            {"messages": _THREAD},
+            [
+                (
+                    "Ada Lin: Deploy is done",
+                    "https://slack.com/archives/C0AAAAAAA/p1797500000000100",
+                ),
+                (
+                    "Bo: Thanks",
+                    "https://slack.com/archives/C0AAAAAAA/p1797503600000300"
+                    "?thread_ts=1797500000.000100&cid=C0AAAAAAA",
+                ),
+            ],
+        ),
+        (
+            {"results": _SEARCH},
+            [
+                (
+                    "Ada Lin: Deploy is done",
+                    "https://acme.slack.com/archives/C0AAAAAAA/p1797500000000100",
+                )
+            ],
+        ),
+    ],
+)
+def test_each_slack_message_links_to_itself(
+    tmp_path: Path, payload: object, expected: list[tuple[str, str]]
+) -> None:
+    assert _rows(tmp_path, payload) == expected
+
+
+def test_a_slack_read_without_message_ids_stays_one_source(tmp_path: Path) -> None:
+    concise = "Channel: #ops (C0AAAAAAA)\n\nAda Lin: [2026-12-17 10:00:00 CET]\n> Done"
+
+    assert _rows(tmp_path, {"messages": concise}) == [(None, None)]
+
+
+def test_a_long_slack_read_stays_one_source(tmp_path: Path) -> None:
+    message = (
+        "=== Message from Bo (U0BBBBBBB) at now ===\nMessage TS: {}.000200\n> Hi\n"
+    )
+    messages = "".join(message.format(1797490000 + n) for n in range(31))
+
+    assert _rows(tmp_path, {"messages": f"Channel: #ops (C0AAAAAAA)\n{messages}"}) == [
+        (None, None)
+    ]

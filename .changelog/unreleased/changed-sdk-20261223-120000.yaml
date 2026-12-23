@@ -1,0 +1,7 @@
+component: SDK
+kind: Changed
+body: Jira issues, Confluence pages and Slack messages are now cited with a link to the exact issue, page or message, although their connectors return no link. Slack channel reads and threads with up to 30 messages list each message as its own source.
+time: 2026-12-23T12:00:00.000000Z
+custom:
+    Audience: user
+    Ticket: UN-32141
