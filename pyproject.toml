@@ -80,11 +80,11 @@ constraint-dependencies = [
     "langchain-core>=1.3.3",
     "langchain-openai>=1.1.14",
     "langgraph>=1.2.14",
-    "langgraph-sdk>=0.4.6",
-    "langsmith>=0.8.18",
+    "langgraph-sdk>=0.4.16",
+    "langsmith>=0.16.11",
     # litellm 1.83.5–1.83.13 hard-pin python-dotenv==1.0.1 (upstream regression);
     # 1.83.14 relaxes it; 1.84+ relaxes openai==2.24.0.
-    "litellm>=1.100.4",
+    "litellm>=1.101.0",
     "lxml>=6.1.0",
     "mcp>=1.28.1",
     "mkdocs-material>=9.7.7",
@@ -103,14 +103,18 @@ constraint-dependencies = [
     "starlette>=1.3.1",
     "tornado>=6.5.5",
     "urllib3>=2.8.0",
-    "wcmatch>=11.2",
+    "wcmatch>=13.0",
 ]
 # crawl4ai pins lxml>=5.3,<6.dev0; override to 6.x for XXE fix (Dependabot #742).
-# entangled-cli 2.4.0 (docs) pins filelock<4; override to 4.2.1+ for CVE-2026-112940.
+# entangled-cli 2.4.0 (docs) pins filelock<4; override to 4.3.0+ for its security fixes.
 override-dependencies = [
-    "filelock>=4.2.1",
+    "filelock>=4.3.0",
     "lxml>=6.1.0",
 ]
+
+[tool.uv.audit]
+# GHSA-rr9w-vmjp-9cg9 (pillow ImageMath crash): no fixed release yet.
+ignore-until-fixed = ["GHSA-rr9w-vmjp-9cg9"]
 
 [tool.uv.exclude-newer-package]
 "unique-sdk" = false
