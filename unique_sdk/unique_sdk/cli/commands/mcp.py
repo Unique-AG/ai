@@ -214,6 +214,7 @@ def _annotate_mcp_results_for_citations(
     refs_log_path: Path | None = None,
     reference_mapping: dict[str, Any] | None = None,
     fallback_text: str | None = None,
+    build_links: bool = False,
 ) -> list[tuple[int, dict[str, Any]]]:
     """Assign per-turn ``[mcpsourceN]`` numbers to each retrieved item and append
     the refs manifest. Returns ``[(sourceNumber, item)]`` for the Sources block.
@@ -235,6 +236,7 @@ def _annotate_mcp_results_for_citations(
             response,
             reference_mapping=reference_mapping,
             fallback_text=fallback_text,
+            build_links=build_links,
         )
         with _locked_turn_refs_manifest(
             refs_log_path, lock_filename=_MCP_REFS_LOCK_FILENAME
@@ -503,9 +505,11 @@ def record_mcp_citation_sources(
     unique_dir: Path,
     formatted_text: str,
     reference_mapping: dict[str, Any] | None = None,
+    build_links: bool = False,
 ) -> McpCitationSources:
     """Write both per-turn MCP manifests under the ``.unique`` directory ``unique_dir``, as ``record_mcp_citations``
-    does by calling this, and return the Sources block with the number and label of each source it lists, in order."""
+    does by calling this, and return the Sources block with the number and label of each source it lists, in order.
+    ``build_links`` is the option of ``extract_mcp_citation_items``."""
     _append_mcp_output_manifest(
         tool_name,
         formatted_text,
@@ -519,6 +523,7 @@ def record_mcp_citation_sources(
         refs_log_path=unique_dir / _MCP_REFS_LOG_RELATIVE_PATH.name,
         reference_mapping=reference_mapping,
         fallback_text=formatted_text,
+        build_links=build_links,
     )
     sources = tuple(
         McpCitationSource(number, _citation_label(item, tool_name=tool_name))
