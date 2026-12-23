@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import shlex
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import unique_sdk
-from unique_sdk.cli.commands.ls_tree import TREE_MAX_OUTPUT_BYTES
+from unique_sdk.cli.commands.ls_tree import TREE_MAX_OUTPUT_BYTES, TREE_WORKERS
 from unique_sdk.cli.formatting import _pad_columns
-from unique_sdk.cli.paths import canonical_folder_path
 from unique_sdk.cli.state import ShellState
 
 FIND_DEFAULT_LIMIT = 25
@@ -17,6 +17,10 @@ FIND_MAX_SKIP = 100_000
 FIND_MAX_QUERY_CHARS = 100
 FIND_MAX_WORDS = 6
 _NOTE_RESERVE_BYTES = 800
+_NO_MATCH = (
+    "no file name matches {query!r}. Folders are not searched by name: "
+    "list folders with unique-cli ls."
+)
 _REGEX_METACHARACTERS = frozenset(".^$*+?()[]{}|\\")
 
 
@@ -54,16 +58,14 @@ def _search_roots(state: ShellState) -> list[str]:
     return list(state.workspace_scope_ids)
 
 
-def _scoped(state: ShellState) -> bool:
-    return state.workspace_metadata_filter is not None or bool(
-        state.workspace_scope_ids
-    )
-
-
-def _row_visible(state: ShellState, row: unique_sdk.Content.ContentInfo) -> bool:
+def _row_visible(
+    state: ShellState,
+    row: unique_sdk.Content.ContentInfo,
+    navigable: dict[str, bool],
+) -> bool:
     """Apply the gates ``ls`` applies before it shows a file in a folder."""
     owner = str(row.get("ownerId") or "")
-    if not owner or not state.folder_navigable(owner):
+    if not owner or not navigable.get(owner, False):
         return False
     if state.workspace_metadata_filter is not None:
         return state.is_content_within_workspace(str(row.get("id", "")))
@@ -110,31 +112,29 @@ def cmd_find(
         return f"find: --limit must be between 1 and {FIND_MAX_LIMIT}"
     if not 0 <= skip <= FIND_MAX_SKIP:
         return f"find: --skip must be between 0 and {FIND_MAX_SKIP}"
+    filtered = state.workspace_metadata_filter is not None
     try:
-        roots: list[str]
+        roots: list[str] = []
         if folder is not None:
             _, scope_id = state.resolve_path(folder)
-            if scope_id is None:
-                roots = _search_roots(state)
-            elif not state.folder_navigable(scope_id):
-                return (
-                    f"find: permission denied: folder is outside your task scope "
-                    f"({state.scope_denial_hint()})."
-                )
-            else:
+            if scope_id is not None:
+                if not state.folder_navigable(scope_id):
+                    return (
+                        f"find: permission denied: folder is outside your task scope "
+                        f"({state.scope_denial_hint()})."
+                    )
                 roots = [scope_id]
-        else:
+            elif not filtered:
+                roots = _search_roots(state)
+        elif not filtered:
             roots = _search_roots(state)
-        if _scoped(state) and not roots:
-            return "find: no folder in your task scope can be searched by name"
 
-        name_filter = _name_filter(words)
-        metadata_filter: dict[str, Any] = name_filter
+        clauses: list[dict[str, Any]] = [_name_filter(words)]
+        if state.workspace_metadata_filter is not None:
+            clauses.append(state.workspace_metadata_filter)
         if roots:
-            folder_filter: dict[str, Any] = {
-                "or": [_leaf("folderIdPath", root) for root in roots]
-            }
-            metadata_filter = {"and": [name_filter, folder_filter]}
+            clauses.append({"or": [_leaf("folderIdPath", root) for root in roots]})
+        metadata_filter = clauses[0] if len(clauses) == 1 else {"and": clauses}
         result = unique_sdk.Content.get_infos(
             user_id=state.config.user_id,
             company_id=state.config.company_id,
@@ -145,21 +145,20 @@ def cmd_find(
         rows = list(result.get("contentInfos", []))
         total = int(result.get("totalCount", skip + len(rows)))
 
-        paths: dict[str, str] = {}
+        state.remember_content_infos(rows)
+        owners = list(dict.fromkeys(str(row.get("ownerId") or "") for row in rows))
+        owners = [owner for owner in owners if owner]
+        state.prefetch_scope_paths(owners, workers=TREE_WORKERS)
+        with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
+            navigable = dict(zip(owners, pool.map(state.folder_navigable, owners)))
         visible: list[tuple[int, list[str]]] = []
         for index, row in enumerate(rows):
-            if not _row_visible(state, row):
+            if not _row_visible(state, row, navigable):
                 continue
             owner = str(row["ownerId"])
-            if owner not in paths:
-                try:
-                    paths[owner] = canonical_folder_path(
-                        state.config.user_id, state.config.company_id, owner
-                    )
-                except (ValueError, unique_sdk.UniqueError):
-                    paths[owner] = "(path unavailable)"
+            path = state._resolve_scope_path(owner) or "(path unavailable)"
             name = str(row.get("title") or row.get("key") or "?")
-            visible.append((index, [name, str(row.get("id", "?")), paths[owner]]))
+            visible.append((index, [name, str(row.get("id", "?")), path]))
     except (ValueError, unique_sdk.UniqueError) as e:
         return f"find: {e}"
 
@@ -169,24 +168,32 @@ def cmd_find(
         kept = kept[:-1]
     cut_at = visible[len(kept)][0] if len(kept) < len(visible) else None
 
-    if not rows and skip == 0:
-        return (
-            f"no file name matches {query!r}. Folders are not searched by name: "
-            "list folders with unique-cli ls."
+    if filtered and not kept:
+        text = (
+            f"no further file name matches {query!r}."
+            if skip
+            else _NO_MATCH.format(query=query)
         )
+        if len(rows) == limit:
+            text += f"\nmore: {_next_command(query, folder, skip + len(rows), limit)}"
+        return text
+    if not filtered and not rows and skip == 0:
+        return _NO_MATCH.format(query=query)
     lines = list(_pad_columns([r for _, r in kept])) if kept else []
     rows_read = cut_at if cut_at is not None else len(rows)
     read_to = skip + rows_read
-    hidden = rows_read - len(kept)
-    lines.append(
-        f"{len(kept)} file(s) shown; rows {skip + 1}-{read_to} of {total} read"
-        if rows
-        else f"no rows after {skip} (of {total})"
-    )
-    if hidden:
-        lines.append(f"{hidden} file(s) hidden by task scope")
+    if filtered:
+        lines.append(f"{len(kept)} file(s) shown")
+        more = cut_at is not None or len(rows) == limit
+    else:
+        lines.append(
+            f"{len(kept)} file(s) shown; rows {skip + 1}-{read_to} of {total} read"
+            if rows
+            else f"no rows after {skip} (of {total})"
+        )
+        more = read_to < total
     if cut_at is not None:
         lines.append(f"output limit {TREE_MAX_OUTPUT_BYTES} bytes reached")
-    if read_to < total:
+    if more:
         lines.append(f"more: {_next_command(query, folder, read_to, limit)}")
     return "\n".join(lines)

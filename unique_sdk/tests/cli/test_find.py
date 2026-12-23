@@ -59,6 +59,8 @@ def _matches(row: dict[str, Any], node: dict[str, Any]) -> bool:
     if "or" in node:
         return any(_matches(row, child) for child in node["or"])
     field = node["path"][0]
+    if node["operator"] == "in":
+        return row["id"] in node["value"]
     if field == "folderIdPath":
         return node["value"] in row["metadata"]["folderIdPath"]
     return re.search(node["value"], str(row.get(field, ""))) is not None
@@ -202,7 +204,7 @@ def test_find_never_shows_a_file_outside_the_task_scope(api: FakeApi) -> None:
     assert "/Other" not in out
     assert "cont_3_" not in out
     assert "Annual Report 2024.pdf" in out
-    assert "1 file(s) hidden by task scope" in out
+    assert "hidden" not in out
 
 
 def test_find_scope_sends_the_scope_folders_to_the_server(api: FakeApi) -> None:
@@ -270,20 +272,85 @@ def test_find_metadata_filter_scope_hides_files_the_filter_excludes(
     assert "cont_2_" not in out
 
 
-def test_find_scope_with_nothing_searchable_reports_it(api: FakeApi) -> None:
-    """Purpose: A filter that grants no folder never falls back to everywhere.
-    Why this matters: An empty root list must not mean "no restriction".
-    Setup summary: Filter holds only a contentId allowlist.
-    """
+def _filtered_state() -> ShellState:
     state = _state()
     state.workspace_metadata_filter = {
-        "path": ["contentId"],
-        "operator": "in",
-        "value": ["cont_1_annual_report_2024"],
+        "and": [
+            {"path": ["folderIdPath"], "operator": "contains", "value": "scope_r"},
+            {
+                "path": ["contentId"],
+                "operator": "in",
+                "value": ["cont_1_annual_report_2024"],
+            },
+        ]
     }
+    state._scope_path_cache.update(
+        {"scope_r": "/Reports", "scope_a": "/Reports/A", "scope_x": "/Other"}
+    )
+    return state
+
+
+def test_find_sends_the_per_message_filter_to_the_server(api: FakeApi) -> None:
+    """Purpose: Under a per-message filter the server query contains that filter.
+    Why this matters: Excluded files must never be fetched, so nothing about their
+    names can reach the output.
+    Setup summary: Filter and name query; the sent filter holds both, and the
+    folder clause only when --folder is given.
+    """
+    state = _filtered_state()
+    cmd_find(state, "annual")
+    sent = api.filters[0]
+    assert sent["and"][1] == state.workspace_metadata_filter
+    assert len(sent["and"]) == 2
+    cmd_find(state, "annual", folder="/Reports")
+    assert api.filters[1]["and"][1] == state.workspace_metadata_filter
+    assert len(api.filters[1]["and"]) == 3
     out = cmd_find(state, "annual")
-    assert out.startswith("find: no folder in your task scope")
-    assert api.filters == []
+    assert "Annual Report 2024.pdf" in out
+    assert "annual budget" not in out and "Secret" not in out
+
+
+def test_find_output_does_not_depend_on_files_the_filter_excludes(
+    api: FakeApi,
+) -> None:
+    """Purpose: Names of excluded files cannot be told apart through find's output.
+    Why this matters: A hidden count or a total per name query lets an agent rebuild
+    titles of files the task scope hides.
+    Setup summary: A server that ignores the filter and returns only excluded rows
+    (limit 1 and a full page of 2) must print the same as a server returning
+    nothing, except for a trailing more: line on a full page.
+    """
+    excluded = [FILES[1], FILES[2]]
+
+    def serve(rows: list[dict[str, Any]], total: int = 7) -> Any:
+        def fake(**params: Any) -> dict[str, Any]:
+            return {"contentInfos": rows[: params["take"]], "totalCount": total}
+
+        return fake
+
+    def run(rows: list[dict[str, Any]], total: int = 7, **kwargs: Any) -> str:
+        with patch("unique_sdk.Content.get_infos", side_effect=serve(rows, total)):
+            return cmd_find(_filtered_state(), "annual", **kwargs)
+
+    for kwargs, rows in (
+        ({"limit": 1}, excluded[:1]),
+        ({"limit": 2}, excluded),
+        ({"limit": 25}, excluded),
+        ({"limit": 1, "skip": 3}, excluded[:1]),
+    ):
+        empty = run([], **kwargs)
+        out = run(rows, **kwargs)
+        assert out.split("\nmore:")[0] == empty
+        assert not re.search(r"\d", out.replace(repr("annual"), "").split("more:")[0])
+        assert "hidden" not in out and "rows " not in out and "7" not in out
+        assert ("more:" in out) == (len(rows) == kwargs["limit"])
+
+    admitted = [FILES[0]]
+    clean = run(admitted, total=1, limit=25)
+    mixed = run(admitted + excluded, total=9, limit=25)
+    assert mixed == clean
+    assert "Annual Report 2024.pdf" in clean
+    assert "hidden" not in clean and "of 9" not in mixed
 
 
 def test_find_pages_and_names_the_next_command(api: FakeApi) -> None:
