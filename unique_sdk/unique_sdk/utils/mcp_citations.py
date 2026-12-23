@@ -351,7 +351,7 @@ def _with_url(item: dict[str, Any], url: str | None) -> dict[str, Any]:
     return item
 
 
-def _titles_from_json(text: str) -> list[dict[str, Any]]:
+def _titles_from_json(text: str, *, build_links: bool) -> list[dict[str, Any]]:
     """Best-effort: pull a human title out of a JSON result, e.g. an Atlassian
     page/issue returned as JSON-in-text. Tolerates a non-JSON preamble before
     the JSON body and unwraps a container key (``{"issues": [...]}``) so each
@@ -363,7 +363,7 @@ def _titles_from_json(text: str) -> list[dict[str, Any]]:
     if parsed is None:
         return []
     records, needs_link = _records_from_parsed(parsed)
-    base = _link_base(parsed)
+    base = _link_base(parsed) if build_links else None
     items: list[dict[str, Any]] = []
     for entry in records:
         title = _title_from_json(entry)
@@ -670,6 +670,7 @@ def extract_mcp_citation_items(
     *,
     reference_mapping: dict[str, Any] | None = None,
     fallback_text: str | None = None,
+    build_links: bool = False,
 ) -> list[dict[str, Any]]:
     """Context for what the tool retrieved: ``{title, snippet, text}`` per item,
     plus ``url`` and ``details`` when the record has them.
@@ -693,6 +694,9 @@ def extract_mcp_citation_items(
     the whole formatted output). The runner grounds the hallucination check for
     each cited ``[mcpsourceN]`` on it. A ``resource_link`` carries no body, so
     its ``text`` is the link description only.
+
+    With ``build_links``, a record that carries no full link gets the one the
+    result allows to put together.
     """
     if reference_mapping:
         mapped = _extract_with_reference_mapping(response, reference_mapping)
@@ -724,7 +728,11 @@ def extract_mcp_citation_items(
         for block in content:
             normalized = _as_content_dict(block)
             if normalized is not None and normalized.get("type") == "text":
-                items.extend(_titles_from_json(normalized.get("text") or ""))
+                items.extend(
+                    _titles_from_json(
+                        normalized.get("text") or "", build_links=build_links
+                    )
+                )
 
     if not items:
         for block in content:
@@ -733,7 +741,7 @@ def extract_mcp_citation_items(
                 items.extend(_titles_from_markdown_list(normalized.get("text") or ""))
 
     if not items and fallback_text:
-        items.extend(_titles_from_json(fallback_text))
+        items.extend(_titles_from_json(fallback_text, build_links=build_links))
         if not items:
             items.extend(_titles_from_markdown_list(fallback_text))
 

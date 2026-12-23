@@ -1,7 +1,7 @@
 component: SDK
-kind: Changed
-body: Sources from connectors that return relative links, such as Confluence search, now open the page they cite.
+kind: Added
+body: Add an off-by-default `build_links` option to the MCP citation functions, which completes relative links such as those of Confluence search.
 time: 2026-12-23T11:00:00.000000Z
 custom:
-    Audience: user
+    Audience: developer
     Ticket: UN-32141

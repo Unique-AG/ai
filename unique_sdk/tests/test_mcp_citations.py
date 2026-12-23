@@ -196,7 +196,7 @@ def test_a_relative_link_is_joined_to_the_base_the_result_names() -> None:
         }
     )
 
-    items = extract_mcp_citation_items(response)
+    items = extract_mcp_citation_items(response, build_links=True)
 
     assert [(item["title"], item["url"]) for item in items] == [
         ("Runbook", "https://acme.atlassian.net/wiki/spaces/ops/pages/42/Runbook")
@@ -204,10 +204,24 @@ def test_a_relative_link_is_joined_to_the_base_the_result_names() -> None:
 
 
 @pytest.mark.ai
+def test_a_relative_link_stays_out_unless_links_are_built() -> None:
+    response = _text_response(
+        {
+            "results": [{"title": "Runbook", "url": "/pages/42"}],
+            "_links": {"base": "https://acme.atlassian.net/wiki"},
+        }
+    )
+
+    items = extract_mcp_citation_items(response)
+
+    assert [(item["title"], item.get("url")) for item in items] == [("Runbook", None)]
+
+
+@pytest.mark.ai
 def test_a_relative_link_without_a_base_is_no_link() -> None:
     response = _text_response({"results": [{"title": "Runbook", "url": "/pages/42"}]})
 
-    items = extract_mcp_citation_items(response)
+    items = extract_mcp_citation_items(response, build_links=True)
 
     assert [item.get("url") for item in items] == [None]
 
@@ -222,7 +236,7 @@ def test_only_a_rooted_path_is_joined_to_the_base(path: str) -> None:
         }
     )
 
-    items = extract_mcp_citation_items(response)
+    items = extract_mcp_citation_items(response, build_links=True)
 
     assert [item.get("url") for item in items] == [None]
 
@@ -255,7 +269,7 @@ def test_a_relative_link_is_joined_only_when_the_result_names_one_site(
         }
     )
 
-    items = extract_mcp_citation_items(response)
+    items = extract_mcp_citation_items(response, build_links=True)
 
     assert [item["url"] for item in items if item.get("url")] == links
 
@@ -269,6 +283,6 @@ def test_an_absolute_link_wins_over_the_base() -> None:
         }
     )
 
-    items = extract_mcp_citation_items(response)
+    items = extract_mcp_citation_items(response, build_links=True)
 
     assert [item["url"] for item in items] == ["https://docs.example/runbook"]
