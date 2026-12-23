@@ -284,6 +284,28 @@ def test_download_content(mock_sdk, tmp_path):
         assert result.read_text() == "test content"
 
 
+@pytest.mark.ai
+@patch("unique_toolkit.content.functions.request_content_by_id")
+def test_download_content__raises__with_path_in_content_name(mock_request, tmp_path):
+    """A content_name carrying a path must not write outside the output directory."""
+    victim = tmp_path / "victim.txt"
+    victim.write_text("original")
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    mock_request.return_value = Mock(status_code=200, content=b"overwritten")
+
+    with pytest.raises(ValueError, match="directory components"):
+        download_content(
+            user_id="user123",
+            company_id="company123",
+            content_id="content123",
+            content_name="../../victim.txt",
+            dir_path=output_dir,
+        )
+
+    assert victim.read_text() == "original"
+
+
 @patch("unique_toolkit.content.functions.request_content_by_id")
 def test_download_content_to_memory(mock_request):
     # Setup

@@ -765,6 +765,13 @@ def _extract_filename(content_disposition: str) -> str | None:
     return None
 
 
+def _file_path_in_dir(directory: str, filename: str) -> Path:
+    """Join filename onto directory; raise ValueError on directory components."""
+    if filename == ".." or Path(filename).name != filename:
+        raise ValueError("Filename must not contain directory components")
+    return Path(directory) / filename
+
+
 def download_content_to_file_by_id(
     user_id: str,
     company_id: str,
@@ -797,13 +804,13 @@ def download_content_to_file_by_id(
 
     if response.status_code == 200:
         if filename:
-            content_path = Path(random_dir) / filename
+            content_path = _file_path_in_dir(random_dir, filename)
         else:
             extracted = _extract_filename(
                 response.headers.get("Content-Disposition", "")
             )
             if extracted:
-                content_path = Path(random_dir) / extracted
+                content_path = _file_path_in_dir(random_dir, extracted)
             else:
                 error_msg = "Error downloading file: Filename could not be determined"
                 logger.error(error_msg)
@@ -903,7 +910,7 @@ def download_content(
     response = request_content_by_id(user_id, company_id, content_id, chat_id)
 
     random_dir = tempfile.mkdtemp(dir=dir_path)
-    content_path = Path(random_dir) / content_name
+    content_path = _file_path_in_dir(random_dir, content_name)
 
     if response.status_code == 200:
         with open(content_path, "wb") as file:
