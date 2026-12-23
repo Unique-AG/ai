@@ -131,15 +131,69 @@ def test_cmd_ls_default_shows_50_and_says_the_rest_is_hidden() -> None:
 
 
 @pytest.mark.ai
-def test_cmd_ls_complete_listing_keeps_the_old_output() -> None:
-    """Purpose: A listing that fits has no note.
-    Why this matters: Existing callers parse the summary line.
-    Setup summary: 3 files, 2 folders.
+def test_cmd_ls_complete_listing_has_no_paging_note() -> None:
+    """Purpose: A listing that fits keeps its summary line and has no paging note.
+    Why this matters: Existing callers parse the summary line; with no subfolder
+    it stays the last line.
+    Setup summary: 3 files, 2 folders; then 3 files and no folder.
     """
     with _Backend(files=3, folders=2):
         out = cmd_ls(_state())
-    assert out.endswith("2 folder(s), 3 file(s)")
-    assert "showing" not in out
+    assert "\n2 folder(s), 3 file(s)" in out
+    assert "showing" not in out and "more:" not in out
+    with _Backend(files=3):
+        assert cmd_ls(_state()).endswith("0 folder(s), 3 file(s)")
+
+
+@pytest.mark.ai
+def test_cmd_ls_names_depth_when_the_folder_has_subfolders() -> None:
+    """Purpose: A first one-level listing with subfolders ends with the --depth command.
+    Why this matters: Without it agents listed every subfolder with its own call.
+    Setup summary: 2 folders and 3 files listed plainly, paged, and from the root;
+    only the plain listing of a folder names --depth.
+    """
+    hint = "\nsubfolders with their contents: unique-cli ls /Reports --depth 2"
+    root = _state()
+    root._path, root._scope_id = "/", None
+    with _Backend(files=3, folders=2):
+        out = cmd_ls(_state())
+        others = [
+            cmd_ls(_state(), skip=1),
+            cmd_ls(_state(), limit=10),
+            cmd_ls(_state(), all_items=True),
+            cmd_ls(root),
+        ]
+    assert out.endswith("2 folder(s), 3 file(s)" + hint)
+    assert all("--depth" not in other for other in others)
+    assert all("folder(s)" in other for other in others)
+
+
+@pytest.mark.ai
+def test_depth_hint_for_a_dashed_name_runs_in_cli_and_shell() -> None:
+    """Purpose: The --depth hint for a folder named "-team" is a command that runs.
+    Why this matters: Copied as `ls -team --depth 2`, the name is read as an option.
+    Setup summary: Hint text, then the hinted words through click and the shell.
+    """
+    hint = navigation._depth_hint("-team")
+    assert hint.endswith("unique-cli ls --depth 2 -- -team")
+    assert navigation._depth_hint("/Reports").endswith(
+        "unique-cli ls /Reports --depth 2"
+    )
+    with (
+        patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()),
+        patch("unique_sdk.cli.cli.cmd_ls", return_value="ok") as cli_ls,
+    ):
+        result = CliRunner().invoke(main, ["ls", "--depth", "2", "--", "-team"])
+    assert result.exit_code == 0, result.output
+    assert "-team" in cli_ls.call_args.args + tuple(cli_ls.call_args.kwargs.values())
+    shell = UniqueShell(_state())
+    with (
+        patch.object(shell, "_print"),
+        patch("unique_sdk.cli.shell.cmd_ls", return_value="ok") as shell_ls,
+    ):
+        shell.do_ls("--depth 2 -- -team")
+    assert shell_ls.call_args.args[1] == "-team"
+    assert shell_ls.call_args.kwargs["depth"] == 2
 
 
 @pytest.mark.ai
@@ -396,11 +450,11 @@ def test_shell_do_ls_parses_flags(arg: str, expected: dict[str, Any]) -> None:
 
 
 @pytest.mark.ai
-@pytest.mark.parametrize("arg", ["--limit", "--limit x", "--bogus", "/A /B"])
+@pytest.mark.parametrize("arg", ["--limit", "--limit x", "--bogus"])
 def test_shell_do_ls_rejects_bad_arguments(arg: str) -> None:
     """Purpose: Bad REPL arguments print an ls error and call nothing.
     Why this matters: A typo must not list the wrong folder.
-    Setup summary: Missing value, non-number, unknown flag, two targets.
+    Setup summary: Missing value, non-number, unknown flag.
     """
     shell = UniqueShell(_state())
     with (

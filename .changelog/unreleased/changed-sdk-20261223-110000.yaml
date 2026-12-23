@@ -1,0 +1,7 @@
+component: SDK
+kind: Changed
+body: '`unique-cli ls <folder> --depth N` needs far fewer calls to list a tree whole. Each folder is charged what it prints (its subfolders and its own files), in trees above 500 files and in continuation calls too, and a folder is listed whole or left unopened. One continuation command now names every unopened folder that fits the next call (`unique-cli ls <id> <id> ... --depth K`, up to 50 folders, listed as one tree), in place of one command per folder. A tree of 51 folders that took 18 calls on QA now takes one; on random trees the calls for a whole listing drop by about 80 percent. A `--skip` continuation shows each of the target''s own files once. A first one-level `ls` of a folder with subfolders now ends with the `--depth 2` command for it.'
+time: 2026-12-23T11:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32275

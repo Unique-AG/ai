@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import re
 import shlex
 from collections.abc import Callable, Iterable, Iterator
@@ -15,7 +16,11 @@ from click.testing import CliRunner
 import unique_sdk
 from unique_sdk.cli.cli import main
 from unique_sdk.cli.commands import ls_tree
-from unique_sdk.cli.commands.navigation import cmd_ls, is_ls_error_output
+from unique_sdk.cli.commands.navigation import (
+    LS_SEVERAL_PAGING_ERROR,
+    cmd_ls,
+    is_ls_error_output,
+)
 from unique_sdk.cli.config import Config
 from unique_sdk.cli.shell import UniqueShell
 from unique_sdk.cli.state import ShellState
@@ -277,18 +282,20 @@ def test_big_tree_lists_files_within_depth_per_folder(
 ) -> None:
     """Purpose: A tree with more files than the cap still lists the files in range.
     Why this matters: Big trees hold few files near the top; hiding them made --depth useless.
-    Setup summary: 6 files in the tree, cap 3, depth 2: the 3 files within 2 levels show.
+    Setup summary: 6 files in the tree, cap 3, depth 2: the 3 files within 2 levels
+    show; each subfolder is counted on its own, so A1 names the files below it.
     """
     monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
     out = cmd_ls(_state(), depth=2)
     for name in ("top.pdf", "in_a.pdf", "in_b.pdf"):
         assert name in out
-    assert "in_a1.pdf" not in out and "below" not in out
+    assert "in_a1.pdf" not in out
+    assert "A1/ (+2 files below)" in out
     assert "6 files in this tree (all levels): files are listed folder by folder" in out
     assert "file limit" not in out
     assert api.content_filters[0] == ls_tree._subtree_filter("scope_r")
-    assert len(api.content_filters) == 1 + 3
-    assert all("and" in f for f in api.content_filters[1:])
+    assert "and" in api.content_filters[1]
+    assert sorted(f["value"] for f in api.content_filters[2:]) == ["scope_a", "scope_b"]
 
 
 def test_big_tree_stops_at_file_limit_shallow_first(
@@ -296,15 +303,14 @@ def test_big_tree_stops_at_file_limit_shallow_first(
 ) -> None:
     monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 2)
     out = cmd_ls(_state(), depth=3)
-    assert "file limit 2 reached: some folders' files are not listed" in out
+    assert (
+        "file limit (2 files shown and 2000 read per call) reached: 1 folder(s)" in out
+    )
     assert "top.pdf" in out and "in_b.pdf" in out
     assert "2 file(s) shown" in out
     assert "in_a1.pdf" not in out and "in_a.pdf" not in out
-    assert "A/ (partly listed)" in out and "A1/ (partly listed)" in out
-    assert out.endswith(
-        "Continue with:\n  unique-cli ls scope_a --limit 200\n"
-        "  unique-cli ls scope_a1 --limit 200"
-    )
+    assert "A/ (not opened)" in out and "A1/" not in out
+    assert out.endswith("Continue with:\n  unique-cli ls scope_a --depth 2")
 
 
 def test_subtree_files_page_past_one_hundred(api: FakeApi) -> None:
@@ -466,6 +472,7 @@ def test_big_tree_folder_query_failure_is_reported(
 ) -> None:
     monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
     api.denied_file_folders = {"scope_b"}
+    api.overcounted_subtree = True
     out = cmd_ls(_state(), depth=2)
     assert "not listable: scope_b" in out
     assert "top.pdf" in out and "in_a.pdf" in out
@@ -479,6 +486,7 @@ def test_big_tree_folder_total_without_rows_is_reported(
     """A folder whose pages end before its reported total keeps its rows and is named."""
     monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
     api.overcounted_file_folders = {"scope_a"}
+    api.overcounted_subtree = True
     out = cmd_ls(_state(), depth=2)
     assert "not listable: scope_a" in out
     assert "in_a.pdf" in out and "in_b.pdf" in out
@@ -499,9 +507,10 @@ def test_big_tree_scan_limit_is_named(
     monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 5)
     monkeypatch.setattr(ls_tree, "TREE_MAX_SCANNED", 2)
     api.files = list(FILES) + [_file(f"x{i}", "scope_a1x") for i in range(3)]
-    out = cmd_ls(_state(), depth=2)
-    assert "stopped after reading 2 files: some folders' files are not listed" in out
-    assert "file limit" not in out
+    out = cmd_ls(_state(), depth=3)
+    assert "file limit (5 files shown and 2 read per call) reached: 1 folder(s)" in out
+    assert "A1/ (not opened)" in out
+    assert out.endswith("Continue with:\n  unique-cli ls scope_a1 --limit 200")
 
 
 def test_parent_with_too_many_subfolders_is_marked(
@@ -556,9 +565,8 @@ def test_big_tree_first_pages_respect_scan_budget(
     monkeypatch.setattr(ls_tree, "TREE_MAX_SCANNED", 3)
     monkeypatch.setattr(ls_tree, "TREE_WORKERS", 1)
     out = cmd_ls(_state(), depth=5)
-    assert "stopped after reading 3 files" in out or "file limit 3 reached" in out
-    per_folder_calls = [f for f in api.content_filters if "and" in f]
-    assert len(per_folder_calls) <= 4
+    assert "file limit (3 files shown and 3 read per call) reached" in out
+    assert len(api.content_filters) <= 6
 
 
 @pytest.mark.parametrize("args", [["--limit", "50"], ["-l", "50"]])
@@ -594,10 +602,11 @@ def _build_tree(
     top_files: Callable[[int], int] = lambda i: 0,
     root_files: int = 0,
     name_tail: str = "",
+    sub_files: int = 0,
 ) -> set[str]:
-    """Replace /Reports with *top* folders P000.., each with ``subs(i)`` empty
-    subfolders and ``top_files(i)`` files; return every folder and file id.
-    *name_tail* is appended to every folder name and file title."""
+    """Replace /Reports with *top* folders P000.., each with ``subs(i)``
+    subfolders of *sub_files* files and ``top_files(i)`` files; return every
+    folder and file id. *name_tail* is appended to every folder name and file title."""
     ids: set[str] = set()
     files: list[dict[str, Any]] = [
         _file(f"r{k:03d}", "scope_r") for k in range(root_files)
@@ -616,6 +625,10 @@ def _build_tree(
             monkeypatch.setitem(ID_CHAINS, cid, f"scope_r/{pid}/{cid}")
             monkeypatch.setitem(FOLDERS, cid, [])
             ids.add(cid)
+            files += [
+                _file(f"{cid.removeprefix('scope_')}_s{k}", cid)
+                for k in range(sub_files)
+            ]
         monkeypatch.setitem(FOLDERS, pid, children)
         ids.add(pid)
         files += [_file(f"p{i:03d}_{k}", pid) for k in range(top_files(i))]
@@ -686,7 +699,9 @@ def test_task_scope_checks_only_folders_that_fit(
     assert "200 folder(s)" in out
     assert "rows hidden by task scope included) reached: 98 folder(s) not opened" in out
     assert out.count("(not opened)") == 98
-    assert out.count("--depth 1\n") + out.endswith("--depth 1") == 98
+    commands = out.split("Continue with:\n")[1].splitlines()
+    assert [len(c.split()) - 4 for c in commands] == [50, 48]
+    assert all(c.endswith(" --depth 1") for c in commands)
 
 
 def test_walk_cut_with_many_files_marks_unopened_folders(
@@ -708,10 +723,15 @@ _ID = re.compile(r"\b(?:scope|cont)_\w+")
 
 
 def _follow(
-    make_state: Callable[[], ShellState], start: str, *, max_bytes: int = 10**9
+    make_state: Callable[[], ShellState],
+    start: str,
+    *,
+    max_bytes: int = 10**9,
+    outputs: list[str] | None = None,
 ) -> tuple[set[str], int]:
     """Run *start*, then every command the outputs print, each in a fresh shell;
-    every output must stay within *max_bytes*."""
+    every output must stay within *max_bytes* and is appended to *outputs*.
+    No output may print the command that produced it or one printed before."""
     seen: set[str] = set()
     queue, done = [start], set[str]()
     while queue:
@@ -721,25 +741,35 @@ def _follow(
         done.add(command)
         assert len(done) < 500
         args = shlex.split(command)[2:]
-        target = args[0]
-        opts = dict(zip(args[1::2], (int(v) for v in args[2::2])))
+        flags = next((i for i, a in enumerate(args) if a.startswith("--")), len(args))
+        targets, rest = args[:flags], args[flags:]
+        opts = dict(zip(rest[0::2], (int(v) for v in rest[1::2])))
         out = cmd_ls(
             make_state(),
-            target,
+            targets[0],
             depth=opts.get("--depth", 1),
             skip=opts.get("--skip", 0),
             limit=opts.get("--limit", 50),
+            more_targets=targets[1:],
         )
         assert is_ls_error_output(out) is False, out
+        assert "not listed:" not in out, out
+        if outputs is not None:
+            outputs.append(out)
         assert len(out.encode("utf-8")) <= max_bytes, (command, len(out.encode()))
         for line in out.splitlines():
             text = line.strip()
+            printed = None
             if text.startswith("unique-cli ls "):
-                queue.append(text)
+                printed = text
             elif text.startswith("more: "):
-                queue.append(text.removeprefix("more: ").split(" (or:")[0])
+                printed = text.removeprefix("more: ").split(" (or:")[0]
             elif not text.startswith("not listable"):
                 seen.update(_ID.findall(line))
+            if printed is not None:
+                assert printed != command, f"repeats its own call: {command}"
+                assert printed not in done and printed not in queue, printed
+                queue.append(printed)
     return seen, len(done)
 
 
@@ -877,8 +907,10 @@ def test_root_file_failure_never_moves_backwards(
 def test_last_level_folders_are_marked_when_files_listed_per_folder(
     api: FakeApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Folders at the last level never look empty when files are listed folder by folder."""
+    """Folders at the last level never look empty when the files under them
+    could not be counted."""
     monkeypatch.setattr(ls_tree, "TREE_MAX_FILES", 3)
+    api.overcounted_subtree = True
     out = cmd_ls(_state(), depth=2)
     assert "A1/ (contents not listed)" in out
     assert "Folders at level 2 are shown without their contents. To open one" in out
@@ -991,3 +1023,597 @@ def test_size_cut_target_always_moves_forward(
     _build_tree(monkeypatch, api, top=3, subs=lambda i: 0)
     out = cmd_ls(_state(), depth=2)
     assert "unique-cli ls scope_r --depth 2 --skip 1" in out
+
+
+def _add_files(api: FakeApi, owner: str, count: int) -> set[str]:
+    rows = [_file(f"{owner.removeprefix('scope_')}_d{k}", owner) for k in range(count)]
+    api.files = [*api.files, *rows]
+    return {str(r["id"]) for r in rows}
+
+
+def test_tree_that_fits_the_output_is_listed_in_one_call(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A tree whose two levels fit the output limit needs no continuation.
+    Why this matters: On QA a tree of about 11 KB stopped at 8,687 bytes and took 18 calls.
+    Setup summary: 80 folders with one subfolder and 2 files each, 6 files in the
+    target, 3 deeper files per subfolder that are only counted; real limits.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=80,
+        subs=lambda i: 1,
+        top_files=lambda i: 2,
+        root_files=6,
+    )
+    for i in range(80):
+        _add_files(api, f"scope_p{i:03d}_c00", 3)
+    out = cmd_ls(_state(), depth=2)
+    assert "Continue with" not in out and "not opened" not in out
+    assert set(_ID.findall(out)) == expected
+    assert "160 folder(s), 166 file(s) shown, up to 2 level(s) deep" in out
+    assert out.count("(+3 files below)") == 80
+    assert len(out.encode("utf-8")) <= 24_000
+
+
+def test_folder_is_opened_only_when_its_own_files_fit(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A folder is listed with all its files or not opened at all.
+    Why this matters: Folders shown without their files each cost one more call;
+    the folders left over are all named in one command.
+    Setup summary: 100 folders with 3 files each and 40-character name tails, real
+    limits; every opened folder lists its files, and two calls reach every id.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=100,
+        subs=lambda i: 0,
+        top_files=lambda i: 3,
+        name_tail="x" * 40,
+    )
+    first = cmd_ls(_state(), depth=2)
+    opened = first.count("/  scope_p")
+    left = first.count("/ (not opened) (+3 files below)  scope_p")
+    assert 60 < opened < 100 and opened + left == 100
+    assert f"100 folder(s), {3 * opened} file(s) shown" in first
+    assert "partly listed" not in first
+    assert f"output limit (24000 bytes per call) reached: {left} folder(s)" in first
+    command = first.split("Continue with:\n")[1]
+    assert "\n" not in command and command.endswith(" --depth 1")
+    assert len(command.split()) - 4 == left
+    seen, commands = _follow(
+        _state, "unique-cli ls scope_r --depth 2", max_bytes=24_000
+    )
+    assert seen == expected
+    assert commands == 2
+
+
+def test_subfolder_larger_than_the_output_is_reached_by_its_command(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A subfolder whose files exceed the whole output stays unopened,
+    and the folders after it are still listed.
+    Why this matters: On QA such a first subfolder ended the call after one row.
+    Setup summary: 3 folders, the first with 190 files of 110-character titles
+    (about 25 KB); every printed command is followed within the byte limit.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=3,
+        subs=lambda i: 0,
+        top_files=lambda i: 190 if i == 0 else 2,
+        name_tail="x" * 100,
+    )
+    first = cmd_ls(_state(), depth=2)
+    assert first.startswith("P000" + "x" * 100 + "/ (not opened)")
+    assert "3 folder(s), 4 file(s) shown" in first
+    assert first.endswith("Continue with:\n  unique-cli ls scope_p000 --limit 200")
+    seen, _ = _follow(_state, "unique-cli ls scope_r --depth 2", max_bytes=24_000)
+    assert seen == expected
+
+
+def test_task_scope_hides_a_folder_in_a_tree_listed_whole(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A small tree under a task scope lists only what the scope allows.
+    Why this matters: Counting every file up front must not show a hidden one.
+    Setup summary: 20 folders with 2 subfolders and 3 files each; the scope
+    excludes one folder, whose ids never appear, and one call lists the rest.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=20,
+        subs=lambda i: 2,
+        top_files=lambda i: 3,
+        root_files=5,
+    )
+    expected = {i for i in expected if "p003" not in i}
+
+    def make_state() -> ShellState:
+        state = _state()
+        state.workspace_metadata_filter = {
+            "and": [
+                {"path": ["folderIdPath"], "operator": "contains", "value": "scope_r"},
+                {
+                    "path": ["folderIdPath"],
+                    "operator": "notContains",
+                    "value": "scope_p003",
+                },
+            ]
+        }
+        return state
+
+    def content_info(**params: Any) -> dict[str, Any]:
+        return {"contentInfo": [r for r in api.files if r["id"] == params["contentId"]]}
+
+    with patch("unique_sdk.Content.get_info", side_effect=content_info):
+        seen, commands = _follow(
+            make_state, "unique-cli ls scope_r --depth 2", max_bytes=24_000
+        )
+    assert seen == expected
+    assert commands == 1
+
+
+@pytest.mark.parametrize("seed", range(16))
+def test_random_trees_stay_within_the_limit_and_reach_every_id(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, seed: int
+) -> None:
+    """Purpose: Whatever the shape, no output passes the byte limit and no id is lost.
+    Why this matters: The room is now filled close to the limit, so one wrong
+    estimate would be cut by the harness.
+    Setup summary: 16 seeded trees (1 to 150 folders, 0 to 6 subfolders with 0 to 3
+    files, 0 to 12 files per folder, up to 150 files in the target, names up to
+    120 characters, some multi-byte, some subfolder totals over-reported), at
+    depth 2 (deeper files counted) and depth 3 (deeper files listed).
+    """
+    rng = random.Random(seed)
+    sub_counts = [rng.randint(0, 6) for _ in range(150)]
+    file_counts = [rng.randint(0, 12) for _ in range(150)]
+    sub_files = rng.choice([0, 0, 1, 3])
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=rng.randint(1, 150),
+        subs=lambda i: sub_counts[i],
+        top_files=lambda i: file_counts[i],
+        root_files=rng.choice([0, 4, 60, 150]),
+        name_tail=rng.choice(["", "x" * 30, "ü" * 60]),
+        sub_files=sub_files,
+    )
+    if seed % 4 == 3:
+        api.overcounted_folders = {
+            f"scope_p{i:03d}" for i in range(0, 150, 3) if sub_counts[i]
+        }
+    depth = 2 + seed % 2
+    if depth == 2:
+        expected = {i for i in expected if "_s" not in i}
+    seen, _ = _follow(
+        _state, f"unique-cli ls scope_r --depth {depth}", max_bytes=24_000
+    )
+    assert seen == expected
+
+
+@pytest.mark.parametrize(
+    ("shape", "overcounted"),
+    [
+        ({"top": 110, "subs": 1, "files": 3, "tail": "w" * 20}, True),
+        ({"top": 190, "files": 1, "root_files": 150, "tail": "x" * 40}, False),
+        ({"top": 20, "files": 0, "root_files": 300, "tail": "y" * 60}, False),
+        ({"top": 0, "root_files": 300, "tail": "y" * 60}, False),
+        ({"top": 20, "subs": 9, "sub_files": 2, "tail": "z" * 84}, False),
+        ({"top": 30, "subs": 5, "files": 16}, False),
+    ],
+)
+@pytest.mark.parametrize("depth", [2, 3])
+def test_tight_shapes_stay_within_the_output_limit(
+    api: FakeApi,
+    monkeypatch: pytest.MonkeyPatch,
+    shape: dict[str, Any],
+    overcounted: bool,
+    depth: int,
+) -> None:
+    """Purpose: Shapes that fill a call to the last bytes stay within the limit.
+    Why this matters: Each shape passed the limit once a single charge was left
+    out: the room of a partly listed folder, the target's own files, the file
+    count on a folder row, or the marker of an unopened folder.
+    Setup summary: Six trees from the review of the first budget change, at
+    depth 2 and 3, real limits; every printed command is followed.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=shape["top"],
+        subs=lambda i: shape.get("subs", 0),
+        top_files=lambda i: shape.get("files", 0),
+        root_files=shape.get("root_files", 0),
+        name_tail=shape.get("tail", ""),
+        sub_files=shape.get("sub_files", 0),
+    )
+    if overcounted:
+        api.overcounted_folders = {f"scope_p{i:03d}" for i in range(shape["top"])}
+    if depth == 2:
+        expected = {i for i in expected if "_s" not in i}
+    seen, _ = _follow(
+        _state, f"unique-cli ls scope_r --depth {depth}", max_bytes=24_000
+    )
+    assert seen == expected
+
+
+def test_several_folders_are_listed_as_one_tree(api: FakeApi) -> None:
+    """Purpose: Several folders named in one call come back as one tree.
+    Why this matters: One continuation command can now name every folder a call
+    left unopened, in place of one call per folder.
+    Setup summary: A and B, one level each: a row per folder named, its files
+    and subfolders one step in, and the files below A1 counted.
+    """
+    out = cmd_ls(_state(), "scope_a", more_targets=["scope_b"])
+    assert out.splitlines()[:5] == [
+        "A/  scope_a",
+        "  A1/ (+2 files below)  scope_a1",
+        "  in_a.pdf  cont_in_a",
+        "B/  scope_b",
+        "  in_b.pdf  cont_in_b",
+    ]
+    assert (
+        "3 folder(s), 2 file(s) shown, up to 1 level(s) deep in 2 of the folders named"
+        in out
+    )
+    assert "Continue with" not in out
+    assert "top.pdf" not in out
+    deeper = cmd_ls(_state(), "scope_a", depth=2, more_targets=["scope_b"])
+    assert "    A1x/ (+1 files below)  scope_a1x" in deeper
+    assert "    in_a1.pdf  cont_in_a1" in deeper
+
+
+def test_folder_outside_task_scope_is_denied_among_several(api: FakeApi) -> None:
+    """Purpose: Each folder of a several-folder call passes the task scope check.
+    Why this matters: A second target must not be a way around the scope
+    (UN-21780, UN-28458).
+    Setup summary: The scope admits B only; A is refused with the denial of a
+    single target and nothing of it is read, B is listed.
+    """
+
+    def make_state() -> ShellState:
+        state = _state()
+        state.workspace_metadata_filter = {
+            "path": ["folderIdPath"],
+            "operator": "contains",
+            "value": "scope_b",
+        }
+        return state
+
+    def content_info(**params: Any) -> dict[str, Any]:
+        return {"contentInfo": [r for r in api.files if r["id"] == params["contentId"]]}
+
+    single = cmd_ls(make_state(), "scope_a", depth=2)
+    with patch("unique_sdk.Content.get_info", side_effect=content_info):
+        out = cmd_ls(make_state(), "scope_a", depth=2, more_targets=["scope_b"])
+    assert single == (
+        "ls: permission denied: target is outside your task scope "
+        "(folders: /Reports/B)."
+    )
+    assert out.endswith(
+        "not listed:\n"
+        "  scope_a: permission denied: target is outside your task scope\n"
+        "task scope: folders: /Reports/B"
+    )
+    assert out.startswith("B/  scope_b\n  in_b.pdf  cont_in_b")
+    assert "in_a" not in out and "A1" not in out
+    assert "scope_a" not in api.folder_calls
+    assert all(f.get("value") != "scope_a" for f in api.content_filters)
+    alone = cmd_ls(make_state(), "scope_a", depth=2, more_targets=["scope_a1"])
+    assert is_ls_error_output(alone)
+    assert alone.count("permission denied") == 2
+    assert alone.count("task scope: folders: /Reports/B") == 1
+
+
+def test_several_folders_take_no_paging_and_at_most_fifty(api: FakeApi) -> None:
+    """Paging flags and more than 50 folders are refused before anything is read."""
+    for kwargs in ({"skip": 5}, {"limit": 20}, {"all_items": True}):
+        out = cmd_ls(_state(), "scope_a", more_targets=["scope_b"], **kwargs)
+        assert out == LS_SEVERAL_PAGING_ERROR
+    many = [f"scope_x{i}" for i in range(ls_tree.LS_MAX_TARGETS)]
+    out = cmd_ls(_state(), "scope_a", depth=2, more_targets=many)
+    assert out == "ls: at most 50 folders in one call"
+    assert api.folder_calls == []
+
+
+def test_click_and_shell_pass_several_folders() -> None:
+    """Both entry points hand every folder after the first to ``more_targets``."""
+    with (
+        patch("unique_sdk.cli.cli.cmd_ls", return_value="ok") as cmd,
+        patch("unique_sdk.cli.cli.LazyState.get", return_value=MagicMock()),
+    ):
+        result = CliRunner().invoke(main, ["ls", "scope_a", "scope_b", "--depth", "2"])
+    assert result.exit_code == 0, result.output
+    assert cmd.call_args.args[1] == "scope_a"
+    assert cmd.call_args.kwargs["more_targets"] == ("scope_b",)
+    assert cmd.call_args.kwargs["depth"] == 2
+    shell = UniqueShell(_state())
+    with patch("unique_sdk.cli.shell.cmd_ls", return_value="ok") as cmd:
+        shell.do_ls("scope_a scope_b scope_a1 --depth 2")
+    assert cmd.call_args.args[1] == "scope_a"
+    assert cmd.call_args.kwargs["more_targets"] == ["scope_b", "scope_a1"]
+
+
+def test_unopened_folders_are_grouped_into_few_commands() -> None:
+    """Purpose: Unopened folders share commands sized for one call each.
+    Why this matters: One command per folder was the call count of large trees.
+    Setup summary: Known sizes fill a command up to the room; a single folder
+    with one level left gets a one-level command; unknown sizes count as 1,000
+    bytes; more than 12 commands fall back to 50 folders each.
+    """
+    sized = ls_tree._group_commands(
+        {2: [("a", 90), ("b", 60), ("c", 30)], 1: [("d", None)]}, 100
+    )
+    assert sized == [
+        "unique-cli ls a --depth 2",
+        "unique-cli ls b c --depth 2",
+        "unique-cli ls d --limit 200",
+    ]
+    unknown = ls_tree._group_commands({3: [(f"f{i}", None) for i in range(7)]}, 3_000)
+    assert unknown == [
+        "unique-cli ls f0 f1 f2 --depth 3",
+        "unique-cli ls f3 f4 f5 --depth 3",
+        "unique-cli ls f6 --depth 3",
+    ]
+    big = ls_tree._group_commands({2: [(f"g{i}", 5_000) for i in range(120)]}, 100)
+    assert [len(c.split()) - 4 for c in big] == [50, 50, 20]
+
+
+def test_tree_above_the_file_limit_is_followed_in_few_calls(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A tree with more files than one call reads is packed like a small one.
+    Why this matters: Above 500 files every folder was split half and half
+    between folders and files, about one call per folder.
+    Setup summary: 40 folders of 20 files with 40-character tails, 800 files,
+    about 55 KB of rows: five calls reach every id, each within the limit.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=40,
+        subs=lambda i: 0,
+        top_files=lambda i: 20,
+        name_tail="x" * 40,
+    )
+    outputs: list[str] = []
+    seen, commands = _follow(
+        _state, "unique-cli ls scope_r --depth 2", max_bytes=24_000, outputs=outputs
+    )
+    assert seen == expected
+    assert commands <= 5
+    assert "800 files in this tree (all levels)" in outputs[0]
+    assert "partly listed" not in outputs[0]
+    assert len(outputs[0].encode("utf-8")) > 18_000
+
+
+def test_continued_target_lists_each_of_its_files_once(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A target cut by its subfolders shows its files window by window.
+    Why this matters: ``--skip`` moves folders and files alike, so files shown
+    past the cut came back in the next call.
+    Setup summary: 150 files in the target and 150 folders with 110-character
+    names, more rows than one call holds; across all calls every file of the
+    target is a row exactly once.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=150,
+        subs=lambda i: 0,
+        root_files=150,
+        name_tail="x" * 106,
+    )
+    outputs: list[str] = []
+    seen, _ = _follow(
+        _state, "unique-cli ls scope_r --depth 2", max_bytes=24_000, outputs=outputs
+    )
+    assert seen == expected
+    assert "--depth 2 --skip" in outputs[0]
+    rows = [line for out in outputs for line in out.splitlines() if "cont_r" in line]
+    assert len(rows) == 150
+
+
+def test_continuation_past_the_read_limit_moves_forward(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: A target cut at 200 subfolders continues past them, whatever was read.
+    Why this matters: Counting the subfolders used up the 2,000 files one call
+    reads, the target's own files were then not read, and the continuation was
+    ``--skip 0``: the same call again, with 23 ids never reached.
+    Setup summary: 210 folders, each with one subfolder of 10 files, 3 files in
+    the target, depth 2: one command for the subfolders after 200, one for the
+    target's files; every printed command is new and every id is reached.
+    """
+    expected = _build_tree(
+        monkeypatch,
+        api,
+        top=210,
+        subs=lambda i: 1,
+        root_files=3,
+        sub_files=10,
+    )
+    expected = {i for i in expected if "_s" not in i}
+    first = cmd_ls(_state(), depth=2)
+    assert "folder limit 200 reached: showing subfolders 1-200 of 210." in first
+    assert "stopped after reading 2003 files" in first
+    assert "  unique-cli ls scope_r --depth 2 --skip 200\n" in first
+    assert "  unique-cli ls scope_r --limit 200\n" in first
+    assert "--skip 0" not in first and "cont_r" not in first
+    seen, _ = _follow(_state, "unique-cli ls scope_r --depth 2", max_bytes=24_000)
+    assert seen == expected
+
+
+def test_cut_folder_without_a_new_row_prints_no_repeat() -> None:
+    """Purpose: A continuation always starts past the row its call started at.
+    Why this matters: ``--skip`` takes the smaller of the rows read per kind; with
+    no row of one kind it named the call that printed it.
+    Setup summary: A cut folder at rows 200 to 400: files read up to the cut
+    share one command; no file row read gives the files their own command; no
+    subfolder row read gives no tree command at all.
+    """
+
+    def folder(**fields: Any) -> ls_tree._Folder:
+        base: dict[str, Any] = {"opened": True, "capped": True, "first_row": 200}
+        return ls_tree._Folder(id="scope_x", name="X", level=0, **{**base, **fields})
+
+    tree_at_400 = "unique-cli ls scope_x --depth 2 --skip 400"
+    whole = folder(folders_read=400, files_read=400)
+    assert ls_tree._continue_commands(whole, 2) == [tree_at_400]
+    part = folder(folders_read=400, files_read=260)
+    assert ls_tree._continue_commands(part, 2) == [
+        "unique-cli ls scope_x --depth 2 --skip 260"
+    ]
+    no_file = folder(folders_read=400, files_read=200)
+    assert ls_tree._continue_commands(no_file, 2) == [
+        tree_at_400,
+        "unique-cli ls scope_x --skip 200 --limit 200",
+    ]
+    no_row = folder(folders_read=200, files_read=200, files_complete=True)
+    assert ls_tree._continue_commands(no_row, 2) == []
+    files_only = folder(folders_read=200, files_read=230)
+    assert ls_tree._continue_commands(files_only, 2) == [
+        "unique-cli ls scope_x --skip 230 --limit 200"
+    ]
+
+
+@pytest.mark.parametrize("denied_first", [False, True])
+def test_refused_folders_stay_within_the_output_limit(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, denied_first: bool
+) -> None:
+    """Purpose: Refusals are part of the 24,000 bytes of a several-folder call.
+    Why this matters: Each refused folder repeated the description of the task
+    scope outside the budget: 8 listed folders and 42 refusals printed 39 KB.
+    Setup summary: 50 folders named, the task scope admits 8 with 60 files
+    each, more than one call holds, named before or after the other 42; every
+    call stays within the limit, names the scope once, refuses each of the 42
+    once with the text of a single denied ``ls`` and lists none of them.
+    """
+    _build_tree(
+        monkeypatch,
+        api,
+        top=50,
+        subs=lambda i: 0,
+        top_files=lambda i: 60,
+        name_tail="x" * 30,
+    )
+    allowed = [f"scope_p{i:03d}" for i in range(8)]
+    denied = [f"scope_p{i:03d}" for i in range(8, 50)]
+
+    def make_state() -> ShellState:
+        state = _state()
+        state.workspace_metadata_filter = {
+            "or": [
+                {"path": ["folderIdPath"], "operator": "contains", "value": fid}
+                for fid in allowed
+            ]
+        }
+        return state
+
+    def content_info(**params: Any) -> dict[str, Any]:
+        return {"contentInfo": [r for r in api.files if r["id"] == params["contentId"]]}
+
+    single = cmd_ls(make_state(), denied[0], depth=2)
+    hint = single.removeprefix(
+        "ls: permission denied: target is outside your task scope ("
+    ).removesuffix(").")
+    assert hint != single and len(hint) > 300
+    outputs: list[str] = []
+    queue = [denied + allowed if denied_first else allowed + denied]
+    with patch("unique_sdk.Content.get_info", side_effect=content_info):
+        while queue:
+            assert len(outputs) < 10
+            targets = queue.pop(0)
+            out = cmd_ls(make_state(), targets[0], more_targets=targets[1:])
+            outputs.append(out)
+            for line in out.splitlines():
+                if line.startswith("  unique-cli ls "):
+                    args = shlex.split(line)[2:]
+                    queue.append([a for a in args if a.startswith("scope_")])
+    assert max(len(out.encode("utf-8")) for out in outputs) <= 24_000
+    assert all(out.count(f"task scope: {hint}") <= 1 for out in outputs)
+    assert all(out.count(hint) <= 1 for out in outputs)
+    everything = "\n".join(outputs)
+    refusal = "permission denied: target is outside your task scope"
+    for fid in denied:
+        assert everything.count(f"{fid}: {refusal}\n") == 1
+        assert f"/  {fid}" not in everything
+        assert fid not in api.folder_calls
+    for fid in allowed:
+        assert everything.count(f"/  {fid}\n") == 1
+
+
+def test_folder_named_below_another_named_folder_loses_no_id(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Purpose: Every folder named is listed as deep as asked, also below another one.
+    Why this matters: A1 named after its parent A was refused as "listed above"
+    while A showed it one level short: its files were counted, never listed.
+    Setup summary: ``ls A A1`` lists A1 once, as a folder named on its own, with
+    its file; A named by id and by path is listed once; a subfolder named after
+    eight other folders, when its parent is already shown, gets its own command.
+    """
+    out = cmd_ls(_state(), "scope_a", more_targets=["scope_a1"])
+    assert out.startswith(
+        "A/  scope_a\n"
+        "  in_a.pdf  cont_in_a\n"
+        "A1/  scope_a1\n"
+        "  A1x/  scope_a1x\n"
+        "  in_a1.pdf  cont_in_a1\n"
+    )
+    assert "not listed" not in out and out.count("scope_a1\n") == 1
+    with patch("unique_sdk.Folder.get_info", return_value={"id": "scope_a"}):
+        twice = cmd_ls(_state(), "scope_a", more_targets=["scope_b", "/Reports/A"])
+    assert twice.count("A/  scope_a\n") == 1
+    assert "not listed" not in twice and "Continue with" not in twice
+
+    expected = _build_tree(
+        monkeypatch, api, top=9, subs=lambda i: 1, top_files=lambda i: 1, sub_files=2
+    )
+    named = [f"scope_p{i:03d}" for i in range(9)] + ["scope_p000_c00"]
+    first = cmd_ls(_state(), named[0], more_targets=named[1:])
+    assert "  C00/ (+2 files below)  scope_p000_c00\n" in first
+    assert "not listed:" not in first and "cont_p000_c00_s0" not in first
+    assert first.endswith("Continue with:\n  unique-cli ls scope_p000_c00 --limit 200")
+    seen, calls = _follow(_state, f"unique-cli ls {' '.join(named)}")
+    assert {"cont_p000_c00_s0", "cont_p000_c00_s1"} <= seen
+    assert seen == {i for i in expected if "_s" not in i or "p000_c00" in i}
+    assert calls == 2
+    deeper = cmd_ls(_state(), named[0], depth=2, more_targets=named[1:])
+    assert deeper.endswith("Continue with:\n  unique-cli ls scope_p000_c00 --depth 2")
+
+
+def test_repeated_folders_count_once_and_paging_flags_are_refused(
+    api: FakeApi,
+) -> None:
+    """A folder named many times is one target; ``--skip 0`` and ``--limit 50``
+    typed with several folders are refused like any other paging value."""
+    assert cmd_ls(_state(), "scope_a", more_targets=["scope_a"] * 60) == cmd_ls(
+        _state(), "scope_a"
+    )
+    repeated = ["scope_b"] * 60
+    assert "B/  scope_b" in cmd_ls(_state(), "scope_a", more_targets=repeated)
+    for flags in (["--skip", "0"], ["--limit", "50"]):
+        with (
+            patch("unique_sdk.cli.cli.cmd_ls", return_value="ok") as cmd,
+            patch("unique_sdk.cli.cli.LazyState.get", return_value=MagicMock()),
+        ):
+            result = CliRunner().invoke(main, ["ls", "scope_a", "scope_b", *flags])
+        assert result.exit_code != 0 and LS_SEVERAL_PAGING_ERROR in result.output
+        cmd.assert_not_called()
+    shell = UniqueShell(_state())
+    with (
+        patch("unique_sdk.cli.shell.cmd_ls") as cmd,
+        patch.object(shell, "_print") as printed,
+    ):
+        shell.do_ls("scope_a scope_b --skip 0")
+    cmd.assert_not_called()
+    assert printed.call_args.args[0] == LS_SEVERAL_PAGING_ERROR
