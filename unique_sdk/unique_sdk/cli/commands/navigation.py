@@ -183,6 +183,13 @@ def _window_note(
     return note
 
 
+def _depth_hint(label: str) -> str:
+    return (
+        "\nsubfolders with their contents: "
+        f"unique-cli ls {shlex.quote(label)} --depth 2"
+    )
+
+
 def cmd_ls(
     state: ShellState,
     target: str | None = None,
@@ -389,6 +396,7 @@ def cmd_ls(
             for f in files
         ]
         label = target if target is not None else resolved_path
+        first_default_window = skip == 0 and limit == LS_DEFAULT_LIMIT
 
         def render(rows: int) -> str:
             kept_folders = [f for f, ok in zip(folders[:rows], folder_ok) if ok]
@@ -405,6 +413,8 @@ def cmd_ls(
                 size_cut=rows < max(len(folders), len(files)),
             )
             output = format_ls(kept_folders, kept_files)
+            if scope_id and kept_folders and first_default_window:
+                note += _depth_hint(label)
             if scoped:
                 # ``files`` is only the current API page, so the in-scope count is
                 # per-page, not the folder total. Report it as the shown-in-scope

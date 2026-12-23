@@ -237,6 +237,7 @@ class UniqueShell(cmd.Cmd):
           DIR   Q1/           scope_jkl012              2025-01-15 08:00
           FILE  annual.pdf    cont_mno345     5.4 MB    2025-03-01 12:00
           1 folder(s), 1 file(s)
+          subfolders with their contents: unique-cli ls /Reports --depth 2
 
           /> ls /Reports/Q1
           /> ls scope_abc123

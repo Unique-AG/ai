@@ -132,14 +132,39 @@ def test_cmd_ls_default_shows_50_and_says_the_rest_is_hidden() -> None:
 
 @pytest.mark.ai
 def test_cmd_ls_complete_listing_keeps_the_old_output() -> None:
-    """Purpose: A listing that fits has no note.
+    """Purpose: A listing that fits has no paging note.
     Why this matters: Existing callers parse the summary line.
-    Setup summary: 3 files, 2 folders.
+    Setup summary: 3 files, 2 folders; then 3 files and no folder.
     """
     with _Backend(files=3, folders=2):
         out = cmd_ls(_state())
-    assert out.endswith("2 folder(s), 3 file(s)")
-    assert "showing" not in out
+    assert "\n2 folder(s), 3 file(s)" in out
+    assert "showing" not in out and "more:" not in out
+    with _Backend(files=3):
+        assert cmd_ls(_state()).endswith("0 folder(s), 3 file(s)")
+
+
+@pytest.mark.ai
+def test_cmd_ls_names_depth_when_the_folder_has_subfolders() -> None:
+    """Purpose: A first one-level listing with subfolders ends with the --depth command.
+    Why this matters: Without it agents listed every subfolder with its own call.
+    Setup summary: 2 folders and 3 files listed plainly, paged, and from the root;
+    only the plain listing of a folder names --depth.
+    """
+    hint = "\nsubfolders with their contents: unique-cli ls /Reports --depth 2"
+    root = _state()
+    root._path, root._scope_id = "/", None
+    with _Backend(files=3, folders=2):
+        out = cmd_ls(_state())
+        others = [
+            cmd_ls(_state(), skip=1),
+            cmd_ls(_state(), limit=10),
+            cmd_ls(_state(), all_items=True),
+            cmd_ls(root),
+        ]
+    assert out.endswith("2 folder(s), 3 file(s)" + hint)
+    assert all("--depth" not in other for other in others)
+    assert all("folder(s)" in other for other in others)
 
 
 @pytest.mark.ai
