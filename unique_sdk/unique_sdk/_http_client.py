@@ -57,6 +57,7 @@ def new_http_client_async_fallback(*args, **kwargs) -> "HTTPClient":
 
 
 def new_lazy_http_client_async_fallback() -> "HTTPClient":
+    """An async fallback client that imports its HTTP library on first use."""
     return LazyAsyncFallbackClient()
 
 
@@ -382,25 +383,51 @@ class NoImportFoundAsyncClient(HTTPClient):
 
 
 class LazyAsyncFallbackClient(HTTPClient):
+    """Async fallback that builds the real client on first use.
+
+    Building it imports ``httpx`` or ``aiohttp``, which a process that only
+    makes sync requests never needs.
+    """
+
     def __init__(self) -> None:
         super().__init__()
         self._resolved: HTTPClient | None = None
+        self._resolve_lock = threading.Lock()
 
     def _resolve(self) -> HTTPClient:
+        """Return the real client; threads racing on first use share one."""
         if self._resolved is None:
-            self._resolved = new_http_client_async_fallback()
+            with self._resolve_lock:
+                if self._resolved is None:
+                    self._resolved = new_http_client_async_fallback()
         return self._resolved
 
-    def request(self, method, url, headers, post_data=None):
+    def request(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        post_data: Any = None,
+    ) -> tuple[Any, int, Mapping[str, str]]:
+        """Send a sync request through the real client."""
         return self._resolve().request(method, url, headers, post_data)
 
-    def close(self):
+    def close(self) -> None:
+        """Close the real client if one was built."""
         if self._resolved is not None:
             self._resolved.close()
 
-    async def request_async(self, method, url, headers, post_data=None):
+    async def request_async(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        post_data: Any = None,
+    ) -> tuple[Any, int, Mapping[str, str]]:
+        """Send an async request through the real client."""
         return await self._resolve().request_async(method, url, headers, post_data)
 
-    async def close_async(self):
+    async def close_async(self) -> None:
+        """Close the real client if one was built."""
         if self._resolved is not None:
             await self._resolved.close_async()

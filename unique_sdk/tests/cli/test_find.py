@@ -453,3 +453,45 @@ def test_word_pattern_is_case_insensitive_and_literal() -> None:
     pattern = re.compile(find_module._word_pattern("a.b(1)"))
     assert pattern.search("xA.B(1)y")
     assert not pattern.search("axb(1)")
+
+
+def test_find_keeps_a_letter_whose_other_case_is_two_letters_literal() -> None:
+    """Purpose: A letter such as ß, whose upper case is "SS", is matched as itself.
+    Why this matters: A character class [ßSS] would also match a plain "S".
+    Setup summary: The pattern for "Straße" holds ß outside any class.
+    """
+    pattern = find_module._word_pattern("Straße")
+    assert "[ßSS]" not in pattern
+    assert re.search(pattern, "strasse") is None
+    assert re.search(pattern, "STRAßE") is not None
+
+
+def test_find_shows_a_row_whose_name_is_longer_than_the_output(api: FakeApi) -> None:
+    """Purpose: A page always shows at least one row and its next command moves on.
+    Why this matters: A row above the output limit would repeat its own page forever.
+    Setup summary: Two files with 30,000-character titles; the first call shows both, clipped.
+    """
+    api.files = [
+        {
+            **_file("budget " + "y" * 30_000 + str(i), "scope_r", i),
+            "id": f"cont_long{i}",
+        }
+        for i in range(2)
+    ]
+    out = cmd_find(_state(), "budget")
+    assert len(out.encode()) <= TREE_MAX_OUTPUT_BYTES
+    assert "2 file(s) shown" in out
+    assert "…" in out
+    assert "more:" not in out
+
+
+def test_find_does_not_print_a_next_command_it_would_refuse(api: FakeApi) -> None:
+    """Purpose: Past the largest --skip the output says so and prints no command.
+    Why this matters: The agent would copy a command that fails.
+    Setup summary: Five matches, skip limit patched to 2, page read from row 2.
+    """
+    api.files = [_file(f"annual {i}", "scope_r", i) for i in range(5)]
+    with patch.object(find_module, "FIND_MAX_SKIP", 2):
+        out = cmd_find(_state(), "annual", skip=1, limit=2)
+    assert "more:" not in out
+    assert "rows after 2 cannot be read" in out

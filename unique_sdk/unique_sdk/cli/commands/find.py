@@ -21,6 +21,7 @@ _NO_MATCH = (
     "no file name matches {query!r}. Folders are not searched by name: "
     "list folders with unique-cli ls."
 )
+_CELL_MAX_CHARS = 300
 _REGEX_METACHARACTERS = frozenset(".^$*+?()[]{}|\\")
 
 
@@ -30,7 +31,11 @@ def _word_pattern(word: str) -> str:
     for char in word:
         if char in _REGEX_METACHARACTERS:
             parts.append(f"\\{char}")
-        elif char.lower() != char.upper():
+        elif (
+            char.lower() != char.upper()
+            and len(char.lower()) == 1
+            and len(char.upper()) == 1
+        ):
             parts.append(f"[{char.lower()}{char.upper()}]")
         else:
             parts.append(char)
@@ -70,6 +75,20 @@ def _row_visible(
     if state.workspace_metadata_filter is not None:
         return state.is_content_within_workspace(str(row.get("id", "")))
     return True
+
+
+def _clip(text: str) -> str:
+    """Keep one row far below the output limit, so a page always shows a row."""
+    if len(text) <= _CELL_MAX_CHARS:
+        return text
+    return text[: _CELL_MAX_CHARS - 1] + "…"
+
+
+def _more_line(query: str, folder: str | None, skip: int, limit: int) -> str:
+    """The continuation command, or a note when ``--skip`` cannot go that far."""
+    if skip > FIND_MAX_SKIP:
+        return f"rows after {FIND_MAX_SKIP} cannot be read: use more words or --folder"
+    return f"more: {_next_command(query, folder, skip, limit)}"
 
 
 def _next_command(query: str, folder: str | None, skip: int, limit: int) -> str:
@@ -158,13 +177,16 @@ def cmd_find(
             owner = str(row["ownerId"])
             path = state._resolve_scope_path(owner) or "(path unavailable)"
             name = str(row.get("title") or row.get("key") or "?")
-            visible.append((index, [name, str(row.get("id", "?")), path]))
+            visible.append((index, [_clip(name), str(row.get("id", "?")), _clip(path)]))
     except (ValueError, unique_sdk.UniqueError) as e:
         return f"find: {e}"
 
     budget = TREE_MAX_OUTPUT_BYTES - _NOTE_RESERVE_BYTES
     kept = visible
-    while kept and len("\n".join(_pad_columns([r for _, r in kept])).encode()) > budget:
+    while (
+        len(kept) > 1
+        and len("\n".join(_pad_columns([r for _, r in kept])).encode()) > budget
+    ):
         kept = kept[:-1]
     cut_at = visible[len(kept)][0] if len(kept) < len(visible) else None
 
@@ -175,7 +197,7 @@ def cmd_find(
             else _NO_MATCH.format(query=query)
         )
         if len(rows) == limit:
-            text += f"\nmore: {_next_command(query, folder, skip + len(rows), limit)}"
+            text += "\n" + _more_line(query, folder, skip + len(rows), limit)
         return text
     if not filtered and not rows and skip == 0:
         return _NO_MATCH.format(query=query)
@@ -195,5 +217,5 @@ def cmd_find(
     if cut_at is not None:
         lines.append(f"output limit {TREE_MAX_OUTPUT_BYTES} bytes reached")
     if more:
-        lines.append(f"more: {_next_command(query, folder, read_to, limit)}")
+        lines.append(_more_line(query, folder, read_to, limit))
     return "\n".join(lines)
