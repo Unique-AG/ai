@@ -245,7 +245,7 @@ def test_requests_client_raises_api_connection_error_with_original_error(mock_re
 
 
 def test_async_libraries_not_imported_until_first_async_use():
-    """Importing the SDK and building a sync client loads no async HTTP library.
+    """Importing the SDK and building its default requestor loads no async HTTP library.
 
     Guards CLI start time against a later eager import.
     """
@@ -254,9 +254,7 @@ def test_async_libraries_not_imported_until_first_async_use():
 
     code = (
         "import sys, unique_sdk\n"
-        "from unique_sdk._http_client import new_default_http_client, "
-        "new_lazy_http_client_async_fallback\n"
-        "new_default_http_client(async_fallback_client=new_lazy_http_client_async_fallback())\n"
+        "unique_sdk.APIRequestor(user_id=None, company_id=None)\n"
         "loaded = [m for m in ('httpx', 'anyio', 'aiohttp') if m in sys.modules]\n"
         "assert not loaded, loaded\n"
     )
