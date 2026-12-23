@@ -1,0 +1,17 @@
+component: Toolkit
+kind: Security
+body: >-
+  A JSON-schema string passed to `BaseModelType` can no longer run Python code
+  through a `$ref` target name. Jambo turns the root `title` and the last
+  segment of a `#/$defs/...` `$ref` into forward-reference strings that
+  pydantic evaluates, so a recursive schema with a crafted name executed code
+  while the model was built. `convert_to_base_model_type` now raises
+  `ValueError` when a `$ref` points at a name that is not a valid identifier.
+  The check does not tell recursive from non-recursive schemas, so a schema
+  that was safe before is now rejected too, for example one whose `$defs` key
+  contains a space and is referenced by a `$ref`. Schemas with identifier
+  names, including recursive ones, are unchanged.
+time: 2026-12-21T08:56:28+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32192
