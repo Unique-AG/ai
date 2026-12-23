@@ -228,7 +228,7 @@ class UniqueShell(cmd.Cmd):
     def do_ls(self, arg: str) -> None:
         """List folders and files in a directory.
 
-        Usage: ls [target] [--limit N] [--skip N] [--all] [--depth N]
+        Usage: ls [target ...] [--limit N] [--skip N] [--all] [--depth N]
 
         Without arguments, lists the current directory. With an argument,
         lists the specified folder (by name, path, or scope ID).
@@ -246,13 +246,14 @@ class UniqueShell(cmd.Cmd):
 
           /> ls /Reports/Q1
           /> ls scope_abc123
+          /> ls scope_abc123 scope_def456 --depth 2
         """
         try:
             parts = shlex.split(arg)
         except ValueError as e:
             self._print(f"ls: {e}")
             return
-        target: str | None = None
+        targets: list[str] = []
         skip = 0
         limit = LS_DEFAULT_LIMIT
         all_items = False
@@ -291,18 +292,28 @@ class UniqueShell(cmd.Cmd):
             elif part.startswith("-") and len(part) > 1:
                 self._print(f"ls: unknown option {part}")
                 return
-            elif target is None:
-                target = part
             else:
-                self._print("ls: expected at most one target")
-                return
+                targets.append(part)
         if depth != 1 and paging_given:
             self._print(LS_DEPTH_PAGING_ERROR)
+            return
+        if len(targets) > 1:
+            self._print(
+                cmd_ls(
+                    self.state,
+                    targets[0],
+                    skip=skip,
+                    limit=limit,
+                    all_items=all_items,
+                    depth=depth,
+                    more_targets=targets[1:],
+                )
+            )
             return
         self._print(
             cmd_ls(
                 self.state,
-                target,
+                targets[0] if targets else None,
                 skip=skip,
                 limit=limit,
                 all_items=all_items,

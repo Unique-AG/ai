@@ -422,11 +422,11 @@ def test_shell_do_ls_parses_flags(arg: str, expected: dict[str, Any]) -> None:
 
 
 @pytest.mark.ai
-@pytest.mark.parametrize("arg", ["--limit", "--limit x", "--bogus", "/A /B"])
+@pytest.mark.parametrize("arg", ["--limit", "--limit x", "--bogus"])
 def test_shell_do_ls_rejects_bad_arguments(arg: str) -> None:
     """Purpose: Bad REPL arguments print an ls error and call nothing.
     Why this matters: A typo must not list the wrong folder.
-    Setup summary: Missing value, non-number, unknown flag, two targets.
+    Setup summary: Missing value, non-number, unknown flag.
     """
     shell = UniqueShell(_state())
     with (
