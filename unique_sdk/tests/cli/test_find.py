@@ -14,7 +14,7 @@ from click.testing import CliRunner
 import unique_sdk
 from unique_sdk.cli.cli import main
 from unique_sdk.cli.commands import find as find_module
-from unique_sdk.cli.commands.find import cmd_find
+from unique_sdk.cli.commands.find import FIND_DEFAULT_LIMIT, cmd_find
 from unique_sdk.cli.commands.ls_tree import TREE_MAX_OUTPUT_BYTES
 from unique_sdk.cli.config import Config
 from unique_sdk.cli.shell import UniqueShell
@@ -443,6 +443,30 @@ def test_find_shell_command_parses_options(api: FakeApi) -> None:
     assert "rows 1-1 of 2 read" in printed[0]
     assert printed[1] == "find: unknown option --bogus"
     assert printed[2] == "find: --limit needs a whole number"
+
+
+def test_find_shell_command_reads_a_double_dash_as_an_option_value() -> None:
+    """Purpose: A `--` that follows `--folder` is the folder, and later options still count.
+    Why this matters: Reading it as the end of options reported `--limit=2` as unknown.
+    Setup summary: `find --folder -- --limit=2 annual`, then a real `--` before a dashed word.
+    """
+    shell = UniqueShell(_state())
+    printed: list[str] = []
+    with (
+        patch.object(shell, "_print", side_effect=printed.append),
+        patch("unique_sdk.cli.shell.cmd_find", return_value="ok") as find,
+    ):
+        shell.do_find("--folder -- --limit=2 annual")
+        shell.do_find("--folder -- --skip 4 -- -draft --limit")
+    assert printed == ["ok", "ok"]
+    assert find.call_args_list[0].args[1] == "annual"
+    assert find.call_args_list[0].kwargs == {"folder": "--", "skip": 0, "limit": 2}
+    assert find.call_args_list[1].args[1] == "-draft --limit"
+    assert find.call_args_list[1].kwargs == {
+        "folder": "--",
+        "skip": 4,
+        "limit": FIND_DEFAULT_LIMIT,
+    }
 
 
 def test_word_pattern_is_case_insensitive_and_literal() -> None:

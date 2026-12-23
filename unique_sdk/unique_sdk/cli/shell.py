@@ -350,42 +350,39 @@ class UniqueShell(cmd.Cmd):
         folder: str | None = None
         skip = 0
         limit = FIND_DEFAULT_LIMIT
-        expanded: list[str] = []
-        literal = False
-        for part in parts:
-            name, sep, value = part.partition("=")
-            if not literal and sep and name in ("--folder", "--limit", "--skip"):
-                expanded.extend([name, value])
-            else:
-                expanded.append(part)
-            literal = literal or part == "--"
-        it = iter(expanded)
+        it = iter(parts)
         for part in it:
             if part == "--":
                 words.extend(it)
                 break
-            if part in ("--folder", "--limit", "-l", "--skip"):
-                value = next(it, None)
+            name, sep, inline = part.partition("=")
+            value: str | None
+            if sep and name in ("--folder", "--limit", "--skip"):
+                option, value = name, inline
+            elif part in ("--folder", "--limit", "-l", "--skip"):
+                # The next token is this option's value, also when it is "--".
+                option, value = part, next(it, None)
                 if value is None:
                     self._print(f"find: {part} needs a value")
                     return
-                if part == "--folder":
-                    folder = value
-                    continue
-                try:
-                    number = int(value)
-                except ValueError:
-                    self._print(f"find: {part} needs a whole number")
-                    return
-                if part == "--skip":
-                    skip = number
-                else:
-                    limit = number
             elif part.startswith("-") and len(part) > 1:
                 self._print(f"find: unknown option {part}")
                 return
             else:
                 words.append(part)
+                continue
+            if option == "--folder":
+                folder = value
+                continue
+            try:
+                number = int(value)
+            except ValueError:
+                self._print(f"find: {option} needs a whole number")
+                return
+            if option == "--skip":
+                skip = number
+            else:
+                limit = number
         self._print(
             cmd_find(self.state, " ".join(words), folder=folder, skip=skip, limit=limit)
         )
