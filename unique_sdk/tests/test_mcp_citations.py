@@ -228,6 +228,39 @@ def test_only_a_rooted_path_is_joined_to_the_base(path: str) -> None:
 
 
 @pytest.mark.ai
+@pytest.mark.parametrize(
+    ("second_base", "links"),
+    [
+        (
+            "https://a.example/wiki/",
+            ["https://a.example/wiki/pages/1", "https://a.example/wiki/pages/2"],
+        ),
+        ("https://b.example/wiki", []),
+    ],
+    ids=["one-site", "two-sites"],
+)
+def test_a_relative_link_is_joined_only_when_the_result_names_one_site(
+    second_base: str, links: list[str]
+) -> None:
+    response = _text_response(
+        {
+            "first": {
+                "pages": [{"title": "Runbook", "url": "/pages/1"}],
+                "_links": {"base": "https://a.example/wiki"},
+            },
+            "second": {
+                "pages": [{"title": "Handbook", "url": "/pages/2"}],
+                "_links": {"base": second_base},
+            },
+        }
+    )
+
+    items = extract_mcp_citation_items(response)
+
+    assert [item["url"] for item in items if item.get("url")] == links
+
+
+@pytest.mark.ai
 def test_an_absolute_link_wins_over_the_base() -> None:
     response = _text_response(
         {

@@ -290,12 +290,35 @@ _LINK_BASE_HOLDERS = ("_links", "links")
 _LINK_BASE_KEYS = ("baseUrl", "base_url")
 
 
-def _link_base(wrapper: Any, *, depth: int = 0) -> str | None:
+def _link_base(result: Any) -> str | None:
     """The http(s) base a result states for its relative links, such as
     Confluence's ``{"_links": {"base": "https://acme.atlassian.net/wiki"}}``.
-    Searches wrapper objects only, never inside a list of records."""
+
+    Args:
+        result: The parsed JSON result.
+
+    Returns:
+        The base, or ``None`` when the result names none or several: a relative
+        link could then open the wrong site.
+    """
+    bases = _link_bases(result, depth=0)
+    return bases.pop() if len(bases) == 1 else None
+
+
+def _link_bases(wrapper: Any, *, depth: int) -> set[str]:
+    """Every base named in the wrapper objects down to ``_MAX_WRAPPER_DEPTH``,
+    never inside a list of records."""
     if not isinstance(wrapper, dict):
-        return None
+        return set()
+    own = _own_link_base(wrapper)
+    bases = {own.rstrip("/")} if own else set()
+    if depth < _MAX_WRAPPER_DEPTH:
+        for value in wrapper.values():
+            bases |= _link_bases(value, depth=depth + 1)
+    return bases
+
+
+def _own_link_base(wrapper: dict[str, Any]) -> str | None:
     for holder in _LINK_BASE_HOLDERS:
         links = wrapper.get(holder)
         if isinstance(links, dict):
@@ -306,13 +329,6 @@ def _link_base(wrapper: Any, *, depth: int = 0) -> str | None:
         base = _is_http_url(wrapper.get(key))
         if base:
             return base
-    if depth >= _MAX_WRAPPER_DEPTH:
-        return None
-    for value in wrapper.values():
-        if isinstance(value, dict):
-            base = _link_base(value, depth=depth + 1)
-            if base:
-                return base
     return None
 
 
@@ -325,7 +341,7 @@ def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | N
         if isinstance(value, str):
             path = value.strip()
             if path.startswith("/") and not path.startswith("//"):
-                return base.rstrip("/") + path
+                return base + path
     return None
 
 
