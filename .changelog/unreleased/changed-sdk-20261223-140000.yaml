@@ -1,7 +1,0 @@
-component: SDK
-kind: Changed
-body: '`import unique_sdk` and every `unique-cli` call start faster: the async HTTP libraries (`httpx`, `anyio`, `aiohttp`) are loaded on the first async request instead of at import. CLI import CPU time drops by about 40 % (288 ms to 161 ms on a laptop). A process that makes async requests pays that import once, at its first async request.'
-time: 2026-12-23T14:00:00.000000+01:00
-custom:
-    Audience: developer
-    Ticket: UN-32275
