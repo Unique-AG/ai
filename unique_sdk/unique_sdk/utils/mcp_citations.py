@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from unique_sdk.utils.mcp_item_links import atlassian_item, slack_items
 
@@ -346,7 +347,8 @@ def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | N
     return None
 
 
-_API_PATH = "/rest/api/"
+def _is_api_address(url: str) -> bool:
+    return "/rest/api/" in urlsplit(url).path
 
 
 def _record_title_and_url(
@@ -360,7 +362,7 @@ def _record_title_and_url(
     """A record's title and link. The link it carries wins, unless it is an API
     address; then the link built for a known record type is used."""
     own = _url_from_item(record) or _relative_url_from_item(record, base=base)
-    if not build_links or (own and _API_PATH not in own):
+    if not build_links or (own and not _is_api_address(own)):
         return title, own
     built = atlassian_item(record, site=site)
     return built if built else (title, own)
@@ -678,10 +680,13 @@ def _extract_with_reference_mapping(
         )
         url = None
         if is_dict:
-            if url_path:
-                mapped_url = _get_by_dotted_path(record, url_path)
-                url = _is_citable_url(mapped_url) or _joined_url(mapped_url, base=base)
-            if not url or (build_links and _API_PATH in url):
+            mapped_url = _get_by_dotted_path(record, url_path) if url_path else None
+            url = (
+                _is_citable_url(mapped_url)
+                or _url_from_item(record)
+                or _joined_url(mapped_url, base=base)
+            )
+            if not url or (build_links and _is_api_address(url)):
                 _, record_url = _record_title_and_url(
                     record, title=title, build_links=build_links, base=base, site=site
                 )

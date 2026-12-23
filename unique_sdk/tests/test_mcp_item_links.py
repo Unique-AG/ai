@@ -131,6 +131,18 @@ def test_an_api_address_gives_way_to_the_browser_link(tmp_path: Path) -> None:
     assert _rows(tmp_path, {"issues": [issue]}) == [_ISSUE_ROW]
 
 
+def test_an_api_path_in_the_query_keeps_the_records_own_link(tmp_path: Path) -> None:
+    own = "https://desk.example/7?next=/rest/api/3/issue/7"
+
+    rows = _rows(
+        tmp_path,
+        {"issues": [{**_ISSUE, "url": own}]},
+        arguments={"cloudId": _SITE},
+    )
+
+    assert [url for _, url in rows] == [own]
+
+
 def test_a_mapped_issue_gets_the_link_too(tmp_path: Path) -> None:
     _rows(tmp_path, _SITES, tool="sites")
 
@@ -316,8 +328,12 @@ def test_connectors_that_list_sites_at_the_same_time_keep_each_others(
     [
         (f"{_SITE}/rest/api/3/issue/7", f"{_SITE}/browse/OPS-7"),
         ("https://desk.example/7", "https://desk.example/7"),
+        (
+            "https://desk.example/7?next=/rest/api/3/issue/7",
+            "https://desk.example/7?next=/rest/api/3/issue/7",
+        ),
     ],
-    ids=["api-address", "own-link"],
+    ids=["api-address", "own-link", "api-path-in-the-query"],
 )
 def test_a_mapped_link_gives_way_only_when_it_is_an_api_address(
     tmp_path: Path, address: str, expected: str
