@@ -131,9 +131,10 @@ def test_cmd_ls_default_shows_50_and_says_the_rest_is_hidden() -> None:
 
 
 @pytest.mark.ai
-def test_cmd_ls_complete_listing_keeps_the_old_output() -> None:
-    """Purpose: A listing that fits has no paging note.
-    Why this matters: Existing callers parse the summary line.
+def test_cmd_ls_complete_listing_has_no_paging_note() -> None:
+    """Purpose: A listing that fits keeps its summary line and has no paging note.
+    Why this matters: Existing callers parse the summary line; with no subfolder
+    it stays the last line.
     Setup summary: 3 files, 2 folders; then 3 files and no folder.
     """
     with _Backend(files=3, folders=2):
