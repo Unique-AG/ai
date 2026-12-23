@@ -180,6 +180,43 @@ unique-cli ls /Reports --depth 3
 
 ---
 
+### find
+
+Find files by part of their name in one call, instead of listing folder after folder with `ls`. Folders are not matched by name.
+
+**Synopsis:**
+
+```
+find <text> [--folder F] [--limit N] [--skip N]
+```
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `text` | Part of a file name. Every word (at most 6, 100 characters) must appear in the title or the file name, in any order. Case is ignored. |
+| `--folder` | Optional. Search only this folder (name, path, or scope ID) and below. Defaults to the whole knowledge base, or the task scope when one is set. |
+| `--limit` | Files to read per call, 1-100 (default 25). |
+| `--skip` | Rows to skip (default 0). |
+
+**Output:** one row per file with `NAME  ID  FOLDER`, then a line with the rows read and the total. A result that exceeds 24,000 bytes is cut and ends with `more: unique-cli find ... --skip N`.
+
+**Task scope:** a file is shown only when `ls` would list it in its folder. Files the scope hides are never printed, and under a per-message filter the output carries no total. With `--folder` outside the scope, the command fails with `permission denied`, like `ls`.
+
+**Speed:** the server checks the name of every file in the search range, so the time grows with the number of files (about 0.4 s for 66,000 files, measured on one test environment). `--folder` narrows the range through an indexed folder filter. A search that has no answer after 20 seconds stops with `find: no result after 20 s, search stopped ...`.
+
+**Paging:** the server returns matches in no fixed order (UN-32344), so a later `--skip` page can repeat or miss a row. Prefer more words or `--folder` over paging.
+
+**Examples:**
+
+```bash
+unique-cli find "annual report"
+unique-cli find budget --folder /Finance
+unique-cli find budget --folder /Finance --skip 25
+```
+
+---
+
 ## Folder Operations
 
 ### mkdir
