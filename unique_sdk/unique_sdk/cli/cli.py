@@ -76,6 +76,7 @@ from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
     LS_DEPTH_PAGING_ERROR,
     LS_MAX_LIMIT,
+    LS_SEVERAL_PAGING_ERROR,
     cmd_cd,
     cmd_ls,
     cmd_pwd,
@@ -333,7 +334,7 @@ def cd(ctx: click.Context, target: str) -> None:
 
 
 @main.command()
-@click.argument("target", required=False, default=None)
+@click.argument("targets", nargs=-1)
 @click.option(
     "--limit",
     "-l",
@@ -367,7 +368,7 @@ def cd(ctx: click.Context, target: str) -> None:
 @click.pass_context
 def ls(
     ctx: click.Context,
-    target: str | None,
+    targets: tuple[str, ...],
     limit: int,
     skip: int,
     all_items: bool,
@@ -395,13 +396,15 @@ def ls(
       unique-cli ls /Reports --skip 50    Next page of a large folder
       unique-cli ls /Reports --all        Up to 1000 folders and files
       unique-cli ls /Reports --depth 3    Three levels as one tree
+      unique-cli ls scope_a scope_b --depth 2    Several folders as one tree
 
     \b
     With --depth N (up to 5), folders up to N levels deep and the files in
     the folders above level N are shown as an indented tree of NAME and ID.
     Files inside level-N folders are counted as "(+K files below)".
     At most 200 folders and 500 files: a cut listing ends with
-    "Continue with:" and the exact commands that list the rest.
+    "Continue with:" and the exact commands that list the rest; one such
+    command can name several folders, which are then listed as one tree.
     --skip starts the target's own subfolders and files at that row.
     """
     paging_given = any(
@@ -411,9 +414,25 @@ def ls(
     if depth != 1 and paging_given:
         emit(LS_DEPTH_PAGING_ERROR, is_error=_is_ls_error_output)
         return
+    if len(targets) > 1:
+        skip_given = ctx.get_parameter_source("skip") is not ParameterSource.DEFAULT
+        if paging_given or skip_given:
+            emit(LS_SEVERAL_PAGING_ERROR, is_error=_is_ls_error_output)
+            return
+        output = cmd_ls(
+            LazyState.get(ctx),
+            targets[0],
+            skip=skip,
+            limit=limit,
+            all_items=all_items,
+            depth=depth,
+            more_targets=targets[1:],
+        )
+        emit(output, is_error=_is_ls_error_output)
+        return
     output = cmd_ls(
         LazyState.get(ctx),
-        target,
+        targets[0] if targets else None,
         skip=skip,
         limit=limit,
         all_items=all_items,

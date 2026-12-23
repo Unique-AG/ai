@@ -1,0 +1,7 @@
+component: SDK
+kind: Changed
+body: Sources from connectors that return relative links, such as Confluence search, now open the page they cite.
+time: 2026-12-23T11:00:00.000000Z
+custom:
+    Audience: user
+    Ticket: UN-32141
