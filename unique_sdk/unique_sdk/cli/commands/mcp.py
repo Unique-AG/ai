@@ -267,6 +267,7 @@ def _annotate_mcp_results_for_citations(
     reference_mapping: dict[str, Any] | None = None,
     fallback_text: str | None = None,
     arguments: dict[str, Any] | None = None,
+    build_links: bool = False,
 ) -> list[tuple[int, dict[str, Any]]]:
     """Assign per-turn ``[mcpsourceN]`` numbers to each retrieved item and append
     the refs manifest. Returns ``[(sourceNumber, item)]`` for the Sources block.
@@ -288,12 +289,15 @@ def _annotate_mcp_results_for_citations(
             response,
             reference_mapping=reference_mapping,
             fallback_text=fallback_text,
+            build_links=build_links,
             atlassian_site=_site_of_call(
                 sites_path=refs_log_path.parent / _MCP_SITES_FILENAME,
                 server_name=server_name,
                 arguments=arguments,
                 result_text=fallback_text,
-            ),
+            )
+            if build_links
+            else None,
         )
         with _locked_turn_refs_manifest(
             refs_log_path, lock_filename=_MCP_REFS_LOCK_FILENAME
@@ -519,7 +523,6 @@ def record_mcp_citations(
     unique_dir: Path,
     formatted_text: str,
     reference_mapping: dict[str, Any] | None = None,
-    arguments: dict[str, Any] | None = None,
 ) -> str:
     """Write both per-turn MCP manifests under ``unique_dir`` and return the
     ``[mcpsourceN]`` citation Sources block for the agent.
@@ -539,8 +542,6 @@ def record_mcp_citations(
       serves as the per-item ``text`` of the title-less fallback chip, so a
       cited ``[mcpsourceN]`` without extractable records still grounds on the
       whole output.
-    - ``arguments`` are the call's arguments. An Atlassian ``cloudId`` there picks
-      the site that Jira and Confluence links are built from.
 
     Best-effort and never raises: the underlying manifest writers swallow their
     own errors, and ``_annotate_mcp_results_for_citations`` owns the per-turn
@@ -554,7 +555,6 @@ def record_mcp_citations(
         unique_dir=unique_dir,
         formatted_text=formatted_text,
         reference_mapping=reference_mapping,
-        arguments=arguments,
     ).block
 
 
@@ -567,9 +567,12 @@ def record_mcp_citation_sources(
     formatted_text: str,
     reference_mapping: dict[str, Any] | None = None,
     arguments: dict[str, Any] | None = None,
+    build_links: bool = False,
 ) -> McpCitationSources:
     """Write both per-turn MCP manifests under the ``.unique`` directory ``unique_dir``, as ``record_mcp_citations``
-    does by calling this, and return the Sources block with the number and label of each source it lists, in order."""
+    does by calling this, and return the Sources block with the number and label of each source it lists, in order.
+    ``build_links`` is the option of ``extract_mcp_citation_items``. An Atlassian ``cloudId`` in the call's ``arguments``
+    picks the site that Jira and Confluence links are built from."""
     _append_mcp_output_manifest(
         tool_name,
         formatted_text,
@@ -584,6 +587,7 @@ def record_mcp_citation_sources(
         reference_mapping=reference_mapping,
         fallback_text=formatted_text,
         arguments=arguments,
+        build_links=build_links,
     )
     sources = tuple(
         McpCitationSource(number, _citation_label(item, tool_name=tool_name))
@@ -746,7 +750,6 @@ def cmd_mcp(
         unique_dir=workspace_unique_dir(),
         formatted_text=formatted,
         reference_mapping=state.mcp_tool_reference_mappings.get(name),
-        arguments=arguments,
     )
     # Sources block FIRST: large outputs get spilled/truncated tail-first by
     # the agent harness, and a trailing block is what partial reads miss.

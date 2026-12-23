@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from unique_sdk.cli.commands.mcp import record_mcp_citations
+from unique_sdk.cli.commands.mcp import record_mcp_citation_sources
 
 _SITE = "https://acme.atlassian.net"
 _SITES = {"data": {"resources": [{"cloudId": "c1", "url": _SITE}]}}
@@ -29,13 +29,14 @@ def _rows(
     server: str | None = "srv",
     arguments: dict[str, Any] | None = None,
     reference_mapping: dict[str, Any] | None = None,
+    build_links: bool = True,
 ) -> list[tuple[str | None, str | None]]:
     """Rows the call adds to the turn's refs manifest."""
     unique_dir = tmp_path / ".unique"
     refs = unique_dir / "mcp-refs.jsonl"
     before = len(refs.read_text().splitlines()) if refs.exists() else 0
     text = json.dumps(payload)
-    record_mcp_citations(
+    record_mcp_citation_sources(
         SimpleNamespace(content=[{"type": "text", "text": text}]),
         tool_name=tool,
         server_name=server,
@@ -43,6 +44,7 @@ def _rows(
         formatted_text=text,
         arguments=arguments,
         reference_mapping=reference_mapping,
+        build_links=build_links,
     )
     rows = [json.loads(line) for line in refs.read_text().splitlines()[before:]]
     return [(row["title"], row.get("url")) for row in rows]
@@ -247,3 +249,17 @@ def test_a_long_slack_read_stays_one_source(tmp_path: Path) -> None:
     assert _rows(tmp_path, {"messages": f"Channel: #ops (C0AAAAAAA)\n{messages}"}) == [
         (None, None)
     ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{"data": _ISSUE}, {"data": _PAGE}, {"messages": _CHANNEL}, {"results": _SEARCH}],
+    ids=["issue", "page", "slack-read", "slack-search"],
+)
+def test_no_link_is_built_unless_asked_for(tmp_path: Path, payload: object) -> None:
+    _rows(tmp_path, _SITES, tool="sites", build_links=False)
+
+    rows = _rows(tmp_path, payload, build_links=False)
+
+    assert rows == [(None, None)]
+    assert not (tmp_path / ".unique" / "mcp-sites.json").exists()

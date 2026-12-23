@@ -1,7 +1,7 @@
 component: SDK
-kind: Changed
-body: Jira issues, Confluence pages and Slack messages are now cited with a link to the exact issue, page or message, although their connectors return no link. Slack channel reads and threads with up to 30 messages list each message as its own source.
+kind: Added
+body: The `build_links` option of the MCP citation functions also builds links to Jira issues, Confluence pages and Slack messages, whose connectors return none. `record_mcp_citation_sources` takes the call's `arguments` for it.
 time: 2026-12-23T12:00:00.000000Z
 custom:
-    Audience: user
+    Audience: developer
     Ticket: UN-32141
