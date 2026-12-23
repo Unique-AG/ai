@@ -127,7 +127,7 @@ class APIRequestor(object):
             self._client = unique_sdk.default_http_client
         else:
             unique_sdk.default_http_client = _http_client.new_default_http_client(
-                async_fallback_client=_http_client.new_http_client_async_fallback(),
+                async_fallback_client=_http_client.new_lazy_http_client_async_fallback(),
             )
             self._client = unique_sdk.default_http_client
 

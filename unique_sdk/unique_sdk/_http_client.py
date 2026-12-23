@@ -3,25 +3,47 @@ import threading
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
+import unique_sdk
+from unique_sdk import _error
+
 try:
     import requests
 except ImportError:
     requests = None
 
-try:
-    import anyio
-    import httpx
-except ImportError:
-    httpx = None
-    anyio = None
 
-try:
-    import aiohttp
-except ImportError:
-    aiohttp = None
+def __getattr__(name: str) -> Any:
+    """Import ``httpx``, ``anyio`` or ``aiohttp`` on first access and keep it as a module attribute.
 
-import unique_sdk
-from unique_sdk import _error
+    A missing library is kept as ``None``, as the eager imports did.
+    """
+    if name in ("httpx", "anyio"):
+        try:
+            import anyio
+            import httpx
+        except ImportError:
+            globals()["httpx"] = None
+            globals()["anyio"] = None
+        else:
+            globals()["httpx"] = httpx
+            globals()["anyio"] = anyio
+        return globals()[name]
+    if name == "aiohttp":
+        try:
+            import aiohttp
+        except ImportError:
+            globals()["aiohttp"] = None
+        else:
+            globals()["aiohttp"] = aiohttp
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _async_lib(name: str) -> Any:
+    """The async library *name*, imported on first use; ``None`` when it is not installed."""
+    if name in globals():
+        return globals()[name]
+    return __getattr__(name)
 
 
 def new_default_http_client(*args, **kwargs) -> "HTTPClient":
@@ -30,13 +52,18 @@ def new_default_http_client(*args, **kwargs) -> "HTTPClient":
 
 
 def new_http_client_async_fallback(*args, **kwargs) -> "HTTPClient":
-    if httpx:
+    if _async_lib("httpx"):
         impl = HTTPXClient
-    elif aiohttp:
+    elif _async_lib("aiohttp"):
         impl = AIOHTTPClient
     else:
         impl = NoImportFoundAsyncClient
     return impl(*args, **kwargs)
+
+
+def new_lazy_http_client_async_fallback() -> "HTTPClient":
+    """An async fallback client that imports its HTTP library on first use."""
+    return LazyAsyncFallbackClient()
 
 
 class HTTPClient(object):
@@ -156,6 +183,8 @@ class HTTPXClient(HTTPClient):
     ):
         super(HTTPXClient, self).__init__(**kwargs)
 
+        httpx = _async_lib("httpx")
+        anyio = _async_lib("anyio")
         assert httpx is not None
         assert anyio is not None
 
@@ -245,7 +274,7 @@ class AIOHTTPClient(HTTPClient):
     ):
         super(AIOHTTPClient, self).__init__(**kwargs)
 
-        if aiohttp is None:
+        if _async_lib("aiohttp") is None:
             raise ImportError(
                 "Unexpected: tried to initialize AIOHTTPClient but the aiohttp module is not present."
             )
@@ -255,6 +284,7 @@ class AIOHTTPClient(HTTPClient):
 
     @property
     def _session(self):
+        aiohttp = _async_lib("aiohttp")
         assert aiohttp is not None
 
         if self._cached_session is None:
@@ -355,3 +385,54 @@ class NoImportFoundAsyncClient(HTTPClient):
 
     async def close_async(self):
         self.raise_async_client_import_error()
+
+
+class LazyAsyncFallbackClient(HTTPClient):
+    """Async fallback that builds the real client on first use.
+
+    Building it imports ``httpx`` or ``aiohttp``, which a process that only
+    makes sync requests never needs.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._resolved: HTTPClient | None = None
+        self._resolve_lock = threading.Lock()
+
+    def _resolve(self) -> HTTPClient:
+        """Return the real client; threads racing on first use share one."""
+        if self._resolved is None:
+            with self._resolve_lock:
+                if self._resolved is None:
+                    self._resolved = new_http_client_async_fallback()
+        return self._resolved
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        post_data: Any = None,
+    ) -> tuple[Any, int, Mapping[str, str]]:
+        """Send a sync request through the real client."""
+        return self._resolve().request(method, url, headers, post_data)
+
+    def close(self) -> None:
+        """Close the real client if one was built."""
+        if self._resolved is not None:
+            self._resolved.close()
+
+    async def request_async(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        post_data: Any = None,
+    ) -> tuple[Any, int, Mapping[str, str]]:
+        """Send an async request through the real client."""
+        return await self._resolve().request_async(method, url, headers, post_data)
+
+    async def close_async(self) -> None:
+        """Close the real client if one was built."""
+        if self._resolved is not None:
+            await self._resolved.close_async()
