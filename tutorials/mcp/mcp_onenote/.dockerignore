@@ -3,7 +3,7 @@ src/node_modules
 .git
 *.txt
 *.json.bak
-**/.msal-cache.json
-**/.access-token.txt
+**/.msal-cache.json*
+**/.access-token.txt*
 **/.cache-id
 **/.env
