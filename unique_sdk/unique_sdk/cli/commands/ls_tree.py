@@ -74,6 +74,7 @@ class _Known:
 
     own: dict[str, tuple[int, int]]
     below: dict[str, int]
+    hold_limit: int
 
     def files(self, folder_id: str, level: int) -> int:
         """Bytes of the file rows directly in *folder_id*, a folder at *level*."""
@@ -92,8 +93,10 @@ class _Known:
 
     def hold(self, folder_id: str, level: int) -> int:
         """Bytes kept for a folder above the last level until it is opened: enough
-        for it to stay unopened, and for its own files once it is opened."""
-        return max(self.unopened(folder_id), self.files(folder_id, level))
+        for it to stay unopened, and for its own files unless they pass *hold_limit*;
+        such a folder is opened only when room is left for it."""
+        files = self.files(folder_id, level)
+        return max(self.unopened(folder_id), files if files <= self.hold_limit else 0)
 
 
 def _folder_bytes(
@@ -440,7 +443,7 @@ def _path_ids(row: Content.ContentInfo) -> list[str]:
     return [p for p in str(raw).removeprefix("uniquepathid://").split("/") if p]
 
 
-def _known(rows: list[Content.ContentInfo]) -> _Known:
+def _known(rows: list[Content.ContentInfo], hold_limit: int) -> _Known:
     own: dict[str, tuple[int, int]] = {}
     below: dict[str, int] = {}
     for row in rows:
@@ -449,7 +452,7 @@ def _known(rows: list[Content.ContentInfo]) -> _Known:
         own[owner] = (count + 1, size + _file_bytes(row, 0))
         for folder_id in {owner, *_path_ids(row)}:
             below[folder_id] = below.get(folder_id, 0) + 1
-    return _Known(own, below)
+    return _Known(own, below, hold_limit)
 
 
 def _anchor(
@@ -575,7 +578,7 @@ def list_tree(
     room = TREE_MAX_OUTPUT_BYTES - _NOTES_BYTES
     counted = total_files is not None and total_files <= TREE_MAX_FILES
     files_need = room // 2
-    known = _known(rows) if counted else None
+    known = _known(rows, files_need) if counted else None
     if known is not None and known.files(scope_id, 0) > files_need:
         known = None
     if known is not None:

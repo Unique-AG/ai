@@ -1065,8 +1065,9 @@ def test_folder_is_opened_only_when_its_own_files_fit(
 def test_subfolder_larger_than_the_output_is_reached_by_its_command(
     api: FakeApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Purpose: A first subfolder whose files exceed the whole output stays unopened.
-    Why this matters: Its rows must not be printed past the limit, and must not be lost.
+    """Purpose: A subfolder whose files exceed the whole output stays unopened,
+    and the folders after it are still listed.
+    Why this matters: On QA such a first subfolder ended the call after one row.
     Setup summary: 3 folders, the first with 190 files of 110-character titles
     (about 25 KB); every printed command is followed within the byte limit.
     """
@@ -1080,8 +1081,8 @@ def test_subfolder_larger_than_the_output_is_reached_by_its_command(
     )
     first = cmd_ls(_state(), depth=2)
     assert first.startswith("P000" + "x" * 100 + "/ (not opened)")
-    assert "  unique-cli ls scope_p000 --depth 1" in first
-    assert "  unique-cli ls scope_r --depth 2 --skip 1" in first
+    assert "3 folder(s), 4 file(s) shown" in first
+    assert first.endswith("Continue with:\n  unique-cli ls scope_p000 --depth 1")
     seen, _ = _follow(_state, "unique-cli ls scope_r --depth 2", max_bytes=24_000)
     assert seen == expected
 
