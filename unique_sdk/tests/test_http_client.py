@@ -1,5 +1,5 @@
 # import threading
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 
@@ -242,3 +242,39 @@ def test_requests_client_raises_api_connection_error_with_original_error(mock_re
         client.request("GET", "https://mock-url", {"header": "value"})
 
     assert "(Original error) Network error" in str(excinfo.value)
+
+
+def test_async_libraries_not_imported_until_first_async_use():
+    """Importing the SDK and building a sync client loads no async HTTP library.
+
+    Guards CLI start time against a later eager import.
+    """
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, unique_sdk\n"
+        "from unique_sdk._http_client import new_default_http_client, "
+        "new_lazy_http_client_async_fallback\n"
+        "new_default_http_client(async_fallback_client=new_lazy_http_client_async_fallback())\n"
+        "loaded = [m for m in ('httpx', 'anyio', 'aiohttp') if m in sys.modules]\n"
+        "assert not loaded, loaded\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.asyncio
+async def test_lazy_fallback_resolves_on_first_async_request():
+    """The async fallback client is built on the first async request and reused after."""
+    from unique_sdk._http_client import LazyAsyncFallbackClient
+
+    inner = MagicMock()
+    inner.request_async = AsyncMock(return_value=(b"{}", 200, {}))
+    with patch(
+        "unique_sdk._http_client.new_http_client_async_fallback", return_value=inner
+    ) as factory:
+        client = LazyAsyncFallbackClient()
+        factory.assert_not_called()
+        assert await client.request_async("GET", "http://x", {}) == (b"{}", 200, {})
+        await client.request_async("GET", "http://x", {})
+        factory.assert_called_once()
