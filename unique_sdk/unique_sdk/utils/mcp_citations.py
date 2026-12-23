@@ -6,6 +6,9 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
+
+from unique_sdk.utils.mcp_item_links import atlassian_item, slack_items
 
 _MCP_SNIPPET_CHAR_LIMIT = 300
 
@@ -268,14 +271,20 @@ def _is_citable_url(value: object) -> str | None:
     return _is_http_url(value)
 
 
+def _preferred_url(obj: dict[str, Any]) -> str | None:
+    """The full link a record holds under one of its link keys."""
+    return next(
+        (url for key in _URL_KEYS if (url := _is_citable_url(obj.get(key)))), None
+    )
+
+
 def _url_from_item(obj: dict[str, Any]) -> str | None:
     """First citable URL on a record. Preferred keys, then any string field,
     unless a preferred key is present but empty: the record then has no link.
     Among the other fields an http(s) link wins over an internal one."""
-    for key in _URL_KEYS:
-        url = _is_citable_url(obj.get(key))
-        if url:
-            return url
+    preferred = _preferred_url(obj)
+    if preferred:
+        return preferred
     if any(key in obj and obj[key] in ("", None) for key in _URL_KEYS):
         return None
     for accept in (_is_http_url, _is_citable_url):
@@ -344,13 +353,49 @@ def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | N
     return None
 
 
+def _is_api_address(url: str) -> bool:
+    try:
+        return "/rest/api/" in urlsplit(url).path
+    except ValueError:
+        return False
+
+
+def _record_title_and_url(
+    record: dict[str, Any],
+    *,
+    title: str | None,
+    build_links: bool,
+    base: str | None,
+    site: str | None,
+    mapped_url: object = None,
+) -> tuple[str | None, str | None]:
+    """A record's title and link. A full link under ``mapped_url`` or a link key
+    wins, then a path under one of them on ``base``, then a link in any other
+    field. An API address gives way to the link built for a known record type, or
+    to that path."""
+    on_base = _joined_url(mapped_url, base=base) or _relative_url_from_item(
+        record, base=base
+    )
+    own = (
+        _is_citable_url(mapped_url)
+        or _preferred_url(record)
+        or on_base
+        or _url_from_item(record)
+    )
+    if not build_links or (own and not _is_api_address(own)):
+        return title, own
+    return atlassian_item(record, site=site) or (title, on_base or own)
+
+
 def _with_url(item: dict[str, Any], url: str | None) -> dict[str, Any]:
     if url:
         item["url"] = url
     return item
 
 
-def _titles_from_json(text: str, *, build_links: bool) -> list[dict[str, Any]]:
+def _titles_from_json(
+    text: str, *, build_links: bool, site: str | None
+) -> list[dict[str, Any]]:
     """Best-effort: pull a human title out of a JSON result, e.g. an Atlassian
     page/issue returned as JSON-in-text. Tolerates a non-JSON preamble before
     the JSON body and unwraps a container key (``{"issues": [...]}``) so each
@@ -361,14 +406,22 @@ def _titles_from_json(text: str, *, build_links: bool) -> list[dict[str, Any]]:
     parsed = loads_embedded_json(text)
     if parsed is None:
         return []
+    slack = _slack_items_from_parsed(parsed) if build_links else []
+    if slack:
+        return slack
     records, needs_link = _records_from_parsed(parsed)
+    single = parsed.get("data") if isinstance(parsed, dict) else None
+    if build_links and isinstance(single, dict) and atlassian_item(single, site=site):
+        records, needs_link = [single], True
     base = _link_base(parsed) if build_links else None
     items: list[dict[str, Any]] = []
     for entry in records:
         title = _title_from_json(entry)
         if not title:
             continue
-        url = _url_from_item(entry) or _relative_url_from_item(entry, base=base)
+        title, url = _record_title_and_url(
+            entry, title=title, build_links=build_links, base=base, site=site
+        )
         if not url and (needs_link or _titled_by_display_name_only(entry)):
             continue
         items.append(
@@ -383,6 +436,17 @@ def _titles_from_json(text: str, *, build_links: bool) -> list[dict[str, Any]]:
             )
         )
     return items
+
+
+def _slack_items_from_parsed(parsed: Any) -> list[dict[str, Any]]:
+    """Messages of a Slack result, which wraps its whole text in one JSON string."""
+    if not isinstance(parsed, dict):
+        return []
+    for key in ("messages", "results"):
+        text = parsed.get(key)
+        if isinstance(text, str):
+            return slack_items(text)
+    return []
 
 
 def _titled_by_display_name_only(entry: dict[str, Any]) -> bool:
@@ -481,6 +545,24 @@ def _as_content_dict(block: Any) -> dict[str, Any] | None:
     return out
 
 
+def parsed_results(response: Any) -> list[Any]:
+    """What a result holds as JSON: its ``structuredContent``, then every text
+    block that parses (preamble tolerant)."""
+    results: list[Any] = []
+    structured = _response_field(response, "structuredContent") or _response_field(
+        response, "structured_content"
+    )
+    if structured is not None:
+        results.append(structured)
+    for block in _response_field(response, "content") or []:
+        normalized = _as_content_dict(block)
+        if normalized is not None and normalized.get("type") == "text":
+            parsed = loads_embedded_json(normalized.get("text") or "")
+            if parsed is not None:
+                results.append(parsed)
+    return results
+
+
 def _mapped_records(response: Any, list_path: str | None) -> tuple[list[Any], Any]:
     """Locate the records a reference mapping applies to, preferring the
     MCP-native ``structuredContent`` then any JSON-in-text block (preamble
@@ -491,20 +573,7 @@ def _mapped_records(response: Any, list_path: str | None) -> tuple[list[Any], An
     still fall back to ``titleFromText`` / the generic heuristic — e.g. an empty
     ``structuredContent`` alongside a Markdown doc. The second value is the parsed
     result that holds the records."""
-    sources: list[Any] = []
-    structured = _response_field(response, "structuredContent") or _response_field(
-        response, "structured_content"
-    )
-    if structured is not None:
-        sources.append(structured)
-    for block in _response_field(response, "content") or []:
-        normalized = _as_content_dict(block)
-        if normalized is not None and normalized.get("type") == "text":
-            parsed = loads_embedded_json(normalized.get("text") or "")
-            if parsed is not None:
-                sources.append(parsed)
-
-    for parsed in sources:
+    for parsed in parsed_results(response):
         target = _get_by_dotted_path(parsed, list_path) if list_path else parsed
         nodes = _connection_nodes(target)
         target = target if nodes is None else nodes
@@ -573,7 +642,7 @@ def _record_text(record: Any) -> str | None:
 
 
 def _extract_with_reference_mapping(
-    response: Any, mapping: dict[str, Any], *, build_links: bool
+    response: Any, mapping: dict[str, Any], *, build_links: bool, site: str | None
 ) -> list[dict[str, Any]]:
     """Destructure a result into ``{title, snippet, details}`` items using an
     admin-configured reference mapping. For a list result, one item per record;
@@ -631,11 +700,13 @@ def _extract_with_reference_mapping(
         url = None
         if is_dict:
             mapped_url = _get_by_dotted_path(record, url_path) if url_path else None
-            url = (
-                _is_citable_url(mapped_url)
-                or _url_from_item(record)
-                or _joined_url(mapped_url, base=base)
-                or _relative_url_from_item(record, base=base)
+            _, url = _record_title_and_url(
+                record,
+                title=title,
+                build_links=build_links,
+                base=base,
+                site=site,
+                mapped_url=mapped_url,
             )
         items.append(
             _with_url(
@@ -675,6 +746,7 @@ def extract_mcp_citation_items(
     reference_mapping: dict[str, Any] | None = None,
     fallback_text: str | None = None,
     build_links: bool = False,
+    atlassian_site: str | None = None,
 ) -> list[dict[str, Any]]:
     """Context for what the tool retrieved: ``{title, snippet, text}`` per item,
     plus ``url`` and ``details`` when the record has them.
@@ -700,11 +772,13 @@ def extract_mcp_citation_items(
     its ``text`` is the link description only.
 
     With ``build_links``, a record that carries no full link gets the one the
-    result allows to put together.
+    result allows to put together. ``atlassian_site`` is the site the call
+    read from: Jira issues and Confluence pages name no link of their own, so
+    theirs is built from it.
     """
     if reference_mapping:
         mapped = _extract_with_reference_mapping(
-            response, reference_mapping, build_links=build_links
+            response, reference_mapping, build_links=build_links, site=atlassian_site
         )
         if mapped:
             return mapped
@@ -736,7 +810,9 @@ def extract_mcp_citation_items(
             if normalized is not None and normalized.get("type") == "text":
                 items.extend(
                     _titles_from_json(
-                        normalized.get("text") or "", build_links=build_links
+                        normalized.get("text") or "",
+                        build_links=build_links,
+                        site=atlassian_site,
                     )
                 )
 
@@ -747,7 +823,11 @@ def extract_mcp_citation_items(
                 items.extend(_titles_from_markdown_list(normalized.get("text") or ""))
 
     if not items and fallback_text:
-        items.extend(_titles_from_json(fallback_text, build_links=build_links))
+        items.extend(
+            _titles_from_json(
+                fallback_text, build_links=build_links, site=atlassian_site
+            )
+        )
         if not items:
             items.extend(_titles_from_markdown_list(fallback_text))
 
