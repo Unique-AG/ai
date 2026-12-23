@@ -286,6 +286,49 @@ def _url_from_item(obj: dict[str, Any]) -> str | None:
     return None
 
 
+_LINK_BASE_HOLDERS = ("_links", "links")
+_LINK_BASE_KEYS = ("baseUrl", "base_url")
+
+
+def _link_base(wrapper: Any, *, depth: int = 0) -> str | None:
+    """The http(s) base a result states for its relative links, such as
+    Confluence's ``{"_links": {"base": "https://acme.atlassian.net/wiki"}}``.
+    Searches wrapper objects only, never inside a list of records."""
+    if not isinstance(wrapper, dict):
+        return None
+    for holder in _LINK_BASE_HOLDERS:
+        links = wrapper.get(holder)
+        if isinstance(links, dict):
+            base = _is_http_url(links.get("base"))
+            if base:
+                return base
+    for key in _LINK_BASE_KEYS:
+        base = _is_http_url(wrapper.get(key))
+        if base:
+            return base
+    if depth >= _MAX_WRAPPER_DEPTH:
+        return None
+    for value in wrapper.values():
+        if isinstance(value, dict):
+            base = _link_base(value, depth=depth + 1)
+            if base:
+                return base
+    return None
+
+
+def _relative_url_from_item(obj: dict[str, Any], *, base: str | None) -> str | None:
+    """A record's link when its link key holds a path and the result names the base."""
+    if not base:
+        return None
+    for key in _URL_KEYS:
+        value = obj.get(key)
+        if isinstance(value, str):
+            path = value.strip()
+            if path.startswith("/") and not path.startswith("//"):
+                return base.rstrip("/") + path
+    return None
+
+
 def _with_url(item: dict[str, Any], url: str | None) -> dict[str, Any]:
     if url:
         item["url"] = url
@@ -304,12 +347,13 @@ def _titles_from_json(text: str) -> list[dict[str, Any]]:
     if parsed is None:
         return []
     records, needs_link = _records_from_parsed(parsed)
+    base = _link_base(parsed)
     items: list[dict[str, Any]] = []
     for entry in records:
         title = _title_from_json(entry)
         if not title:
             continue
-        url = _url_from_item(entry)
+        url = _url_from_item(entry) or _relative_url_from_item(entry, base=base)
         if not url and (needs_link or _titled_by_display_name_only(entry)):
             continue
         items.append(
