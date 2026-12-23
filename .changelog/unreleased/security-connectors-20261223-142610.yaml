@@ -1,0 +1,6 @@
+component: Connectors
+kind: Security
+body: Search proxy image patches published vulnerabilities in its Python dependencies.
+time: 2026-12-23T14:26:10.375544+01:00
+custom:
+    Audience: operator
