@@ -192,10 +192,14 @@ def _window_note(
 
 
 def _depth_hint(label: str) -> str:
-    return (
-        "\nsubfolders with their contents: "
-        f"unique-cli ls {shlex.quote(label)} --depth 2"
+    quoted = shlex.quote(label)
+    # A name with a leading dash would be read as an option: options first, then `--`.
+    command = (
+        f"unique-cli ls --depth 2 -- {quoted}"
+        if label.startswith("-")
+        else f"unique-cli ls {quoted} --depth 2"
     )
+    return f"\nsubfolders with their contents: {command}"
 
 
 def _tree_target(state: ShellState, target: str) -> Target | Refusal:

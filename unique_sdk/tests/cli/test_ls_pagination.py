@@ -169,6 +169,34 @@ def test_cmd_ls_names_depth_when_the_folder_has_subfolders() -> None:
 
 
 @pytest.mark.ai
+def test_depth_hint_for_a_dashed_name_runs_in_cli_and_shell() -> None:
+    """Purpose: The --depth hint for a folder named "-team" is a command that runs.
+    Why this matters: Copied as `ls -team --depth 2`, the name is read as an option.
+    Setup summary: Hint text, then the hinted words through click and the shell.
+    """
+    hint = navigation._depth_hint("-team")
+    assert hint.endswith("unique-cli ls --depth 2 -- -team")
+    assert navigation._depth_hint("/Reports").endswith(
+        "unique-cli ls /Reports --depth 2"
+    )
+    with (
+        patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()),
+        patch("unique_sdk.cli.cli.cmd_ls", return_value="ok") as cli_ls,
+    ):
+        result = CliRunner().invoke(main, ["ls", "--depth", "2", "--", "-team"])
+    assert result.exit_code == 0, result.output
+    assert "-team" in cli_ls.call_args.args + tuple(cli_ls.call_args.kwargs.values())
+    shell = UniqueShell(_state())
+    with (
+        patch.object(shell, "_print"),
+        patch("unique_sdk.cli.shell.cmd_ls", return_value="ok") as shell_ls,
+    ):
+        shell.do_ls("--depth 2 -- -team")
+    assert shell_ls.call_args.args[1] == "-team"
+    assert shell_ls.call_args.kwargs["depth"] == 2
+
+
+@pytest.mark.ai
 def test_cmd_ls_skip_pages_to_the_next_rows() -> None:
     """Purpose: --skip reaches rows past the first page.
     Why this matters: Needles at position 51+ must be reachable.

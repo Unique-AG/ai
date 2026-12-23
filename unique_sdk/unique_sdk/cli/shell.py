@@ -258,14 +258,19 @@ class UniqueShell(cmd.Cmd):
         skip_given = False
         # Accept --limit=20 / --skip=50 like the one-shot CLI does.
         expanded: list[str] = []
+        literal = False
         for part in parts:
             name, sep, value = part.partition("=")
-            if sep and name in ("--limit", "--skip", "--depth"):
+            if not literal and sep and name in ("--limit", "--skip", "--depth"):
                 expanded.extend([name, value])
             else:
                 expanded.append(part)
+            literal = literal or part == "--"
         it = iter(expanded)
         for part in it:
+            if part == "--":
+                targets.extend(it)
+                break
             if part in ("--all", "-a"):
                 all_items = True
                 paging_given = True
