@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import shlex
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import unique_sdk
 from unique_sdk.cli.commands.ls_tree import (
     LS_MAX_DEPTH,
+    LS_MAX_TARGETS,
     TREE_MAX_OUTPUT_BYTES,
+    Refusal,
+    Target,
     list_tree,
+    list_trees,
 )
 from unique_sdk.cli.formatting import format_ls
 from unique_sdk.cli.metadata_filter import (
@@ -25,6 +29,10 @@ LS_PAGE_SIZE = 100
 LS_DEFAULT_LIMIT = 50
 LS_MAX_LIMIT = 1000
 LS_DEPTH_PAGING_ERROR = "ls: --depth cannot be combined with --limit or --all"
+LS_SEVERAL_PAGING_ERROR = (
+    "ls: several folders are listed as one tree: --skip, --limit and --all "
+    "take a single folder"
+)
 _ROOT_DEPTH_NOTE = (
     "\n--depth lists one level at the root; run it on a folder: "
     "unique-cli ls <folder> --depth N"
@@ -183,6 +191,45 @@ def _window_note(
     return note
 
 
+def _depth_hint(label: str) -> str:
+    quoted = shlex.quote(label)
+    # A name with a leading dash would be read as an option: options first, then `--`.
+    command = (
+        f"unique-cli ls --depth 2 -- {quoted}"
+        if label.startswith("-")
+        else f"unique-cli ls {quoted} --depth 2"
+    )
+    return f"\nsubfolders with their contents: {command}"
+
+
+def _tree_target(state: ShellState, target: str) -> Target | Refusal:
+    """Check one folder of a several-folder listing as ``cmd_ls`` checks its
+    target; a refusal carries the text of that check without its ``ls:``."""
+    try:
+        resolved_path, scope_id = state.resolve_path(target)
+        if scope_id is None:
+            return Refusal("the root is listed on its own: unique-cli ls /")
+        if not state.folder_navigable(scope_id):
+            return Refusal(
+                "permission denied: target is outside your task scope",
+                hint=state.scope_denial_hint(),
+            )
+        # A scope id resolves through the stored path itself: a second lookup
+        # would compare that path with its own copy.
+        if target.startswith("scope_"):
+            if not resolved_path:
+                return Refusal(f"cannot list {target}: folder {scope_id} has no path")
+        else:
+            path_error = _canonical_listing_error(
+                state, target, resolved_path, scope_id
+            )
+            if path_error:
+                return Refusal(path_error.removeprefix("ls: "))
+    except (ValueError, unique_sdk.UniqueError) as e:
+        return Refusal(str(e))
+    return Target(scope_id, resolved_path.rstrip("/").rsplit("/", 1)[-1])
+
+
 def cmd_ls(
     state: ShellState,
     target: str | None = None,
@@ -191,6 +238,7 @@ def cmd_ls(
     limit: int = LS_DEFAULT_LIMIT,
     all_items: bool = False,
     depth: int = 1,
+    more_targets: Sequence[str] = (),
 ) -> str:
     """List folders and files at the given (or current) path.
 
@@ -198,9 +246,24 @@ def cmd_ls(
     (``all_items`` raises *limit* to ``LS_MAX_LIMIT``). When more exist, the
     output says which rows are shown and ends with the ``ls`` call for the rest.
     A *depth* above 1 lists that many folder levels as one tree (``ls_tree``).
+    With *more_targets*, *target* and each of them is listed *depth* levels
+    deep in one tree, every folder checked as a single target is.
     """
     if not 1 <= depth <= LS_MAX_DEPTH:
         return f"ls: --depth must be between 1 and {LS_MAX_DEPTH}"
+    if more_targets and target is not None:
+        if skip or all_items or limit != LS_DEFAULT_LIMIT:
+            return LS_SEVERAL_PAGING_ERROR
+        targets = list(dict.fromkeys([target, *more_targets]))
+        if len(targets) > LS_MAX_TARGETS:
+            return f"ls: at most {LS_MAX_TARGETS} folders in one call"
+        if len(targets) > 1:
+            return list_trees(
+                state,
+                targets,
+                depth=depth,
+                resolve=lambda name: _tree_target(state, name),
+            )
     if depth > 1 and (all_items or limit != LS_DEFAULT_LIMIT):
         return LS_DEPTH_PAGING_ERROR
     if all_items and limit != LS_DEFAULT_LIMIT:
@@ -389,6 +452,7 @@ def cmd_ls(
             for f in files
         ]
         label = target if target is not None else resolved_path
+        first_default_window = skip == 0 and limit == LS_DEFAULT_LIMIT
 
         def render(rows: int) -> str:
             kept_folders = [f for f, ok in zip(folders[:rows], folder_ok) if ok]
@@ -405,6 +469,8 @@ def cmd_ls(
                 size_cut=rows < max(len(folders), len(files)),
             )
             output = format_ls(kept_folders, kept_files)
+            if scope_id and kept_folders and first_default_window:
+                note += _depth_hint(label)
             if scoped:
                 # ``files`` is only the current API page, so the in-scope count is
                 # per-page, not the folder total. Report it as the shown-in-scope
