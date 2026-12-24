@@ -203,6 +203,17 @@ def test_find_scope_sends_the_scope_folders_to_the_server(api: FakeApi) -> None:
     assert "scope_r" in sent and "scope_x" not in sent
 
 
+def test_find_refuses_a_folder_path_that_resolves_to_an_ancestor(api: FakeApi) -> None:
+    """A path the server answers with an ancestor folder is refused before any search."""
+    with patch(
+        "unique_sdk.Folder.get_info", return_value={"id": "scope_r", "name": "Reports"}
+    ):
+        out = cmd_find(_state(), "annual", folder="/Reports/A/Deeper")
+    assert out == "find: cannot search /Reports/A/Deeper: resolved to /Reports instead"
+    assert find_module.is_find_error_output(out)
+    assert api.filters == []
+
+
 def test_find_folder_outside_scope_is_denied_like_ls(api: FakeApi) -> None:
     """--folder outside the task scope fails with permission denied."""
     state = _state()

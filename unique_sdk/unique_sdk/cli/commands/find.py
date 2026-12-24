@@ -11,6 +11,7 @@ from typing import Any
 import unique_sdk
 from unique_sdk.cli.commands.ls_tree import TREE_MAX_OUTPUT_BYTES, TREE_WORKERS
 from unique_sdk.cli.formatting import _pad_columns
+from unique_sdk.cli.paths import canonical_folder_path, same_folder_path
 from unique_sdk.cli.state import ShellState
 
 FIND_DEFAULT_LIMIT = 25
@@ -150,17 +151,8 @@ def _next_command(query: str, folder: str | None, skip: int, limit: int) -> str:
 
 
 def is_find_error_output(output: str) -> bool:
-    """Whether *output* is an error message of ``find``.
-
-    An error is one line that starts with ``find:``. A listing has at least a
-    row and a summary line, so a file titled ``find: ...`` is not read as one.
-
-    Args:
-        output: Text returned by ``cmd_find``.
-
-    Returns:
-        True for an error message.
-    """
+    """True for an error of ``find``: one line that starts with ``find:``. A listing
+    has more lines, so a file titled ``find: ...`` is not read as an error."""
     return output.startswith("find:") and "\n" not in output
 
 
@@ -191,13 +183,23 @@ def cmd_find(
         roots: list[str] = []
         next_folder = folder
         if folder is not None:
-            _, scope_id = state.resolve_path(folder)
+            resolved_path, scope_id = state.resolve_path(folder)
             if scope_id is not None:
                 if not state.folder_navigable(scope_id):
                     return (
                         f"find: permission denied: folder is outside your task scope "
                         f"({state.scope_denial_hint()})."
                     )
+                # The lookup by path can hand back an ancestor of the folder named.
+                if not folder.startswith("scope_"):
+                    actual = canonical_folder_path(
+                        state.config.user_id, state.config.company_id, scope_id
+                    )
+                    if not same_folder_path(actual, resolved_path):
+                        return (
+                            f"find: cannot search {_clip(folder)}: "
+                            f"resolved to {_clip(actual)} instead"
+                        )
                 roots = [scope_id]
                 # A long path repeated in the next command could pass the output limit.
                 next_folder = scope_id
