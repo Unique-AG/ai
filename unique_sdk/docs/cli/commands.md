@@ -109,6 +109,7 @@ FILE  annual.pdf         cont_mno345      5.4 MB    2025-03-01 12:00
 FILE  summary.docx       cont_xyz789      128 KB    2025-03-10 09:15
 2 folder(s), 2 file(s)
 subfolders with their contents: unique-cli ls /Reports --depth 2
+file by name: unique-cli find <part of name> --folder scope_abc123
 ```
 
 Each line shows:
@@ -121,7 +122,7 @@ Each line shows:
 | Size | File size (human-readable). Empty for folders. |
 | Updated | Last modification date |
 
-The summary line shows total counts. When the folder has subfolders, the first listing of it (no `--skip`, `--limit` or `--all`) ends with the `--depth` command that lists them with their contents in one call.
+The summary line shows total counts. When the folder has subfolders, the first listing of it (no `--skip`, `--limit` or `--all`) ends with the `--depth` command that lists them with their contents in one call, and with the `find` command that searches the folder by file name.
 
 When the listing is cut off, the output ends with the range shown and the next command:
 
@@ -190,6 +191,43 @@ unique-cli ls /Reports/Q1 --all
 
 # Three folder levels as one tree
 unique-cli ls /Reports --depth 3
+```
+
+---
+
+### find
+
+Find files by part of their name in one call, instead of listing folder after folder with `ls`. Folders are not matched by name.
+
+**Synopsis:**
+
+```
+find <text> [--folder F] [--limit N] [--skip N]
+```
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `text` | Part of a file name. Every word (at most 6, 100 characters) must appear in the title or the file name, in any order. Case is ignored. A search of the whole knowledge base (no `--folder` or `--folder /`, and no task scope) needs one word with at least 3 letters or digits in a row. |
+| `--folder` | Optional. Search only this folder (name, path, or scope ID) and below. Defaults to the whole knowledge base, or the task scope when one is set. |
+| `--limit` | Files to read per call, 1-100 (default 25). |
+| `--skip` | Rows to skip (default 0). |
+
+**Output:** one row per file with `NAME  ID  FOLDER`, then a line with the rows read and the total. A result that exceeds 24,000 bytes is cut and ends with `more: unique-cli find ... --skip N`.
+
+**Task scope:** a file is shown only when `ls` would list it in its folder. Files the scope hides are never printed, and under a per-message filter the output carries no total. With `--folder` outside the scope, the command fails with `permission denied`, like `ls`.
+
+**Speed:** on current platform versions, words of three or more letters or digits are found through a name index. Shorter words, and older platform versions, check the name of every file in the search range, so the time grows with the number of files. `--folder` narrows the range. The command waits at most 20 seconds for the name search and then ends with `find: no result after 20 s, search stopped ...`. The folder lookups before and after the name search are outside this limit. Ending the wait does not cancel the request; current platform versions stop a query that runs too long on the server.
+
+**Paging:** the server returns matches in no fixed order (UN-32344), so a later `--skip` page can repeat or miss a row. Prefer more words or `--folder` over paging.
+
+**Examples:**
+
+```bash
+unique-cli find "annual report"
+unique-cli find budget --folder /Finance
+unique-cli find budget --folder /Finance --skip 25
 ```
 
 ---

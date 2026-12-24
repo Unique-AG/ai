@@ -202,6 +202,10 @@ def _depth_hint(label: str) -> str:
     return f"\nsubfolders with their contents: {command}"
 
 
+def _find_hint(scope_id: str) -> str:
+    return f"\nfile by name: unique-cli find <part of name> --folder {scope_id}"
+
+
 def _tree_target(state: ShellState, target: str) -> Target | Refusal:
     """Check one folder of a several-folder listing as ``cmd_ls`` checks its
     target; a refusal carries the text of that check without its ``ls:``."""
@@ -470,7 +474,7 @@ def cmd_ls(
             )
             output = format_ls(kept_folders, kept_files)
             if scope_id and kept_folders and first_default_window:
-                note += _depth_hint(label)
+                note += _depth_hint(label) + _find_hint(scope_id)
             if scoped:
                 # ``files`` is only the current API page, so the in-scope count is
                 # per-page, not the folder total. Report it as the shown-in-scope

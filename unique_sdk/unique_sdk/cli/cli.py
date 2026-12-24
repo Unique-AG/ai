@@ -63,6 +63,14 @@ from unique_sdk.cli.commands.files import (
 from unique_sdk.cli.commands.files import (
     is_upload_error_output as _is_upload_error_output,
 )
+from unique_sdk.cli.commands.find import (
+    FIND_DEFAULT_LIMIT,
+    FIND_MAX_LIMIT,
+    cmd_find,
+)
+from unique_sdk.cli.commands.find import (
+    is_find_error_output as _is_find_error_output,
+)
 from unique_sdk.cli.commands.folders import cmd_mkdir, cmd_mvdir, cmd_rmdir
 from unique_sdk.cli.commands.folders import (
     is_mkdir_error_output as _is_mkdir_error_output,
@@ -439,6 +447,57 @@ def ls(
         depth=depth,
     )
     emit(output, is_error=_is_ls_error_output)
+
+
+@main.command()
+@click.argument("query")
+@click.option(
+    "--folder",
+    "folder",
+    default=None,
+    help="Search only inside this folder (name, path, or scope ID) and below.",
+)
+@click.option(
+    "--limit",
+    "-l",
+    type=int,
+    default=FIND_DEFAULT_LIMIT,
+    show_default=True,
+    help=f"Files to read per call (1-{FIND_MAX_LIMIT}).",
+)
+@click.option("--skip", type=int, default=0, show_default=True, help="Rows to skip.")
+@click.pass_context
+def find(
+    ctx: click.Context,
+    query: str,
+    folder: str | None,
+    limit: int,
+    skip: int,
+) -> None:
+    """Find files by part of their name, in one call.
+
+    \b
+    Lists every file whose title or file name contains all words of QUERY,
+    in any order, ignoring case. Use it instead of browsing with ls when
+    you roughly know the name. Folders are not matched by name.
+    Without --folder or a task scope, one word needs at least 3 letters
+    or digits in a row.
+
+    \b
+    Output columns: NAME  ID  FOLDER
+    Only files that ls would list in their folder are shown. A cut result
+    ends with the command for the next page.
+
+    \b
+    Examples:
+      unique-cli find "annual report"
+      unique-cli find budget --folder /Finance
+      unique-cli find budget --folder /Finance --skip 25
+    """
+    emit(
+        cmd_find(LazyState.get(ctx), query, folder=folder, skip=skip, limit=limit),
+        is_error=_is_find_error_output,
+    )
 
 
 @main.command()
