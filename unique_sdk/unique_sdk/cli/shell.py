@@ -340,7 +340,8 @@ class UniqueShell(cmd.Cmd):
 
         Lists files whose title or file name contains every word of <text>,
         ignoring case. Folders are not matched by name. Only files that ls
-        would list in their folder are shown.
+        would list in their folder are shown. Without --folder or a task
+        scope, one word needs at least 3 letters or digits in a row.
 
         Examples:
           /> find annual report

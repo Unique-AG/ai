@@ -1,6 +1,6 @@
 component: SDK
 kind: Added
-body: '`unique-cli find <text> [--folder F]` finds files by part of their name in one call instead of listing folder after folder. It matches the title and file name, ignores case, shows each hit with its id and folder, and only returns files that `ls` would list under the same task scope. A search without an answer after 20 seconds stops with a message that names `--folder`.'
+body: '`unique-cli find <text> [--folder F]` finds files by part of their name in one call instead of listing folder after folder. It matches the title and file name, ignores case, shows each hit with its id and folder, and only returns files that `ls` would list under the same task scope. A search of the whole knowledge base needs one word with at least 3 letters or digits in a row. A search without an answer after 20 seconds stops with a message that names `--folder`.'
 time: 2026-12-23T13:00:00.000000+01:00
 custom:
     Audience: developer

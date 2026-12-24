@@ -417,6 +417,88 @@ def test_find_rejects_bad_arguments(
     assert api.filters == []
 
 
+SHORT_WORDS_ERROR = (
+    "find: use a word of at least 3 letters or digits, or name a folder with --folder"
+)
+
+
+@pytest.mark.parametrize("query", ["an", "a b", "v1 .2", "a-b c_d", "öl", "(1)"])
+def test_find_refuses_only_short_words_over_the_whole_knowledge_base(
+    api: FakeApi, query: str
+) -> None:
+    """Without --folder or a task scope, a query of short words fails before any API call."""
+    out = cmd_find(_state(), query)
+    assert out == SHORT_WORDS_ERROR
+    assert find_module.is_find_error_output(out)
+    assert api.filters == []
+
+
+def test_find_refuses_short_words_when_the_folder_is_the_root(api: FakeApi) -> None:
+    """--folder / covers the whole knowledge base, so short words are refused there too."""
+    assert cmd_find(_state(), "an", folder="/") == SHORT_WORDS_ERROR
+    assert api.filters == []
+
+
+def test_find_allows_short_words_inside_a_folder(api: FakeApi) -> None:
+    """With --folder a query of short words runs and finds its files."""
+    out = cmd_find(_state(), "an", folder="/Reports")
+    assert "Annual Report 2024.pdf" in out
+    assert "annual budget.pdf" in out
+    assert "Secret" not in out
+
+
+def test_find_allows_short_words_under_a_folder_scope(api: FakeApi) -> None:
+    """Under a task scope of folders a query of short words runs within the scope."""
+    state = _state()
+    state.workspace_scope_ids = ["scope_r"]
+    state._workspace_scope_paths = ["/Reports"]
+    out = cmd_find(state, "an")
+    assert "annual budget.pdf" in out
+    assert "scope_r" in json.dumps(api.filters[0])
+
+
+def test_find_allows_short_words_under_a_per_message_filter(api: FakeApi) -> None:
+    """Under a per-message filter a query of short words runs within the filter."""
+    out = cmd_find(_filtered_state(), "an")
+    assert "Annual Report 2024.pdf" in out
+    assert len(api.filters) == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "title"),
+    [
+        ("an report", "Annual Report 2024"),
+        ("v1 (draft)", "notes (draft) v1.2"),
+        ("202", "Annual Report 2024"),
+        ("üfb", "Prüfbericht"),
+        ("年度報", "年度報告"),
+    ],
+)
+def test_find_allows_a_query_with_one_word_of_three_letters_or_digits(
+    api: FakeApi, query: str, title: str
+) -> None:
+    """One long enough word is enough; non-ASCII letters and digits count."""
+    api.files = [
+        *FILES,
+        _file("Prüfbericht", "scope_r", 5),
+        _file("年度報告", "scope_r", 6),
+    ]
+    out = cmd_find(_state(), query)
+    assert f"{title}.pdf" in out
+
+
+def test_find_one_shot_exits_non_zero_on_short_words(api: FakeApi) -> None:
+    """The one-shot CLI exits 1 on the short-word refusal and 0 with --folder."""
+    runner = CliRunner()
+    with patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()):
+        refused = runner.invoke(main, ["find", "an"])
+        allowed = runner.invoke(main, ["find", "an", "--folder", "/Reports"])
+    assert refused.exit_code == 1
+    assert SHORT_WORDS_ERROR in refused.output
+    assert allowed.exit_code == 0
+    assert "annual budget.pdf" in allowed.output
+
+
 def test_find_one_shot_exits_non_zero_on_error(api: FakeApi) -> None:
     """Purpose: The one-shot CLI exits 1 and writes errors to stderr.
     Why this matters: Agent && chains must stop on a failed find.

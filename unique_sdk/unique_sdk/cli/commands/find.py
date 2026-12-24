@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -28,6 +29,10 @@ _TOO_SLOW = (
     "find: no result after {seconds:.0f} s, search stopped. Use a longer word or "
     "name a smaller folder with --folder."
 )
+_SHORT_WORDS = (
+    "find: use a word of at least 3 letters or digits, or name a folder with --folder"
+)
+_THREE_LETTERS_OR_DIGITS = re.compile(r"[^\W_]{3}")
 _REGEX_METACHARACTERS = frozenset(".^$*+?()[]{}|\\")
 # str.upper() turns "ß" into "SS", so its one-letter capital is named here.
 _SINGLE_LETTER_CAPITAL = {"ß": "ẞ"}
@@ -89,6 +94,10 @@ def _name_filter(words: list[str]) -> dict[str, Any]:
             for field in ("title", "key")
         ]
     }
+
+
+def _has_long_word(words: list[str]) -> bool:
+    return any(_THREE_LETTERS_OR_DIGITS.search(word) for word in words)
 
 
 def _search_roots(state: ShellState) -> list[str]:
@@ -196,6 +205,10 @@ def cmd_find(
                 roots = _search_roots(state)
         elif not filtered:
             roots = _search_roots(state)
+        # Over the whole knowledge base only a word of three letters or digits
+        # is answered fast; shorter words make the server check most files.
+        if not roots and not filtered and not _has_long_word(words):
+            return _SHORT_WORDS
 
         clauses: list[dict[str, Any]] = [_name_filter(words)]
         if state.workspace_metadata_filter is not None:
