@@ -172,12 +172,8 @@ def cmd_find(
     skip: int = 0,
     limit: int = FIND_DEFAULT_LIMIT,
 ) -> str:
-    """List files whose name contains every word of *query*, in one call.
-
-    Matching ignores case and looks at the title and the file name. Folders are
-    not matched by name. Results obey the same task-scope gates as ``ls``: a
-    file is shown only when ``ls`` would list it in its folder.
-    """
+    """List files whose title or file name contains every word of *query*, ignoring
+    case; a file is shown only when ``ls`` would list it in its folder."""
     words = query.split()
     if not words:
         return "find: give part of a file name"
