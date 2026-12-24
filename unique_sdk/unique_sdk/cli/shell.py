@@ -34,6 +34,7 @@ from unique_sdk.cli.commands.mcp import cmd_mcp
 from unique_sdk.cli.commands.navigation import (
     LS_DEFAULT_LIMIT,
     LS_DEPTH_PAGING_ERROR,
+    LS_SEVERAL_PAGING_ERROR,
     cmd_cd,
     cmd_ls,
     cmd_pwd,
@@ -228,7 +229,7 @@ class UniqueShell(cmd.Cmd):
     def do_ls(self, arg: str) -> None:
         """List folders and files in a directory.
 
-        Usage: ls [target] [--limit N] [--skip N] [--all] [--depth N]
+        Usage: ls [target ...] [--limit N] [--skip N] [--all] [--depth N]
 
         Without arguments, lists the current directory. With an argument,
         lists the specified folder (by name, path, or scope ID).
@@ -242,31 +243,39 @@ class UniqueShell(cmd.Cmd):
           DIR   Q1/           scope_jkl012              2025-01-15 08:00
           FILE  annual.pdf    cont_mno345     5.4 MB    2025-03-01 12:00
           1 folder(s), 1 file(s)
+          subfolders with their contents: unique-cli ls /Reports --depth 2
 
           /> ls /Reports/Q1
           /> ls scope_abc123
+          /> ls scope_abc123 scope_def456 --depth 2
         """
         try:
             parts = shlex.split(arg)
         except ValueError as e:
             self._print(f"ls: {e}")
             return
-        target: str | None = None
+        targets: list[str] = []
         skip = 0
         limit = LS_DEFAULT_LIMIT
         all_items = False
         depth = 1
         paging_given = False
+        skip_given = False
         # Accept --limit=20 / --skip=50 like the one-shot CLI does.
         expanded: list[str] = []
+        literal = False
         for part in parts:
             name, sep, value = part.partition("=")
-            if sep and name in ("--limit", "--skip", "--depth"):
+            if not literal and sep and name in ("--limit", "--skip", "--depth"):
                 expanded.extend([name, value])
             else:
                 expanded.append(part)
+            literal = literal or part == "--"
         it = iter(expanded)
         for part in it:
+            if part == "--":
+                targets.extend(it)
+                break
             if part in ("--all", "-a"):
                 all_items = True
                 paging_given = True
@@ -283,6 +292,7 @@ class UniqueShell(cmd.Cmd):
                     paging_given = True
                 if part == "--skip":
                     skip = number
+                    skip_given = True
                 elif part in ("--depth", "-d"):
                     depth = number
                 else:
@@ -290,18 +300,31 @@ class UniqueShell(cmd.Cmd):
             elif part.startswith("-") and len(part) > 1:
                 self._print(f"ls: unknown option {part}")
                 return
-            elif target is None:
-                target = part
             else:
-                self._print("ls: expected at most one target")
-                return
+                targets.append(part)
         if depth != 1 and paging_given:
             self._print(LS_DEPTH_PAGING_ERROR)
+            return
+        if len(targets) > 1 and (paging_given or skip_given):
+            self._print(LS_SEVERAL_PAGING_ERROR)
+            return
+        if len(targets) > 1:
+            self._print(
+                cmd_ls(
+                    self.state,
+                    targets[0],
+                    skip=skip,
+                    limit=limit,
+                    all_items=all_items,
+                    depth=depth,
+                    more_targets=targets[1:],
+                )
+            )
             return
         self._print(
             cmd_ls(
                 self.state,
-                target,
+                targets[0] if targets else None,
                 skip=skip,
                 limit=limit,
                 all_items=all_items,
