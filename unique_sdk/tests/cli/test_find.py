@@ -141,10 +141,7 @@ def _state() -> ShellState:
 
 
 def test_find_matches_words_in_any_order_ignoring_case(api: FakeApi) -> None:
-    """Purpose: One call returns files whose name holds every word, any case.
-    Why this matters: The agent knows the name roughly and must skip browsing.
-    Setup summary: Four files in three folders; query "REPORT annual".
-    """
+    """One call returns files whose name holds every word, any case."""
     out = cmd_find(_state(), "REPORT annual")
     assert "Annual Report 2024.pdf" in out
     assert "/Reports/A" in out
@@ -153,10 +150,7 @@ def test_find_matches_words_in_any_order_ignoring_case(api: FakeApi) -> None:
 
 
 def test_find_escapes_regex_characters_in_the_query(api: FakeApi) -> None:
-    """Purpose: Characters such as ( and . are matched literally.
-    Why this matters: The server reads the value as a regex; an unescaped "(" fails.
-    Setup summary: Query "(draft) v1.2" sends escaped patterns and finds the file.
-    """
+    """Characters such as ( and . are matched literally."""
     out = cmd_find(_state(), "(draft) v1.2")
     assert "notes (draft) v1.2.pdf" in out
     sent = json.dumps(api.filters[0])
@@ -164,20 +158,14 @@ def test_find_escapes_regex_characters_in_the_query(api: FakeApi) -> None:
 
 
 def test_find_without_scope_searches_everywhere(api: FakeApi) -> None:
-    """Purpose: With no task scope the search covers the whole knowledge base.
-    Why this matters: The point is to skip knowing which folder holds the file.
-    Setup summary: Files outside /Reports are found when no --folder is given.
-    """
+    """With no task scope the search covers the whole knowledge base."""
     out = cmd_find(_state(), "annual")
     assert "Secret Annual Plan.pdf" in out
     assert "folderIdPath" not in json.dumps(api.filters[0])
 
 
 def test_find_folder_option_limits_the_search_to_that_subtree(api: FakeApi) -> None:
-    """Purpose: --folder restricts results to that folder and below.
-    Why this matters: Agents narrow a search to a customer folder.
-    Setup summary: "annual" under /Reports finds two files, not the /Other one.
-    """
+    """--folder restricts results to that folder and below."""
     out = cmd_find(_state(), "annual", folder="/Reports")
     assert "Annual Report 2024.pdf" in out
     assert "annual budget.pdf" in out
@@ -185,11 +173,7 @@ def test_find_folder_option_limits_the_search_to_that_subtree(api: FakeApi) -> N
 
 
 def test_find_never_shows_a_file_outside_the_task_scope(api: FakeApi) -> None:
-    """Purpose: A file ls would hide is never shown, even when the server returns it.
-    Why this matters: The task scope is a security boundary.
-    Setup summary: Scope is /Reports; the server also returns a /Other file, which
-    is dropped and counted as hidden.
-    """
+    """A file ls would hide is never shown, even when the server returns it."""
     state = _state()
     state.workspace_scope_ids = ["scope_r"]
     state._workspace_scope_paths = ["/Reports"]
@@ -210,10 +194,7 @@ def test_find_never_shows_a_file_outside_the_task_scope(api: FakeApi) -> None:
 
 
 def test_find_scope_sends_the_scope_folders_to_the_server(api: FakeApi) -> None:
-    """Purpose: Under a scope the server filter is narrowed to the scope folders.
-    Why this matters: Out-of-scope names are not even fetched.
-    Setup summary: Scope /Reports; the sent filter names scope_r only.
-    """
+    """Under a scope the server filter is narrowed to the scope folders."""
     state = _state()
     state.workspace_scope_ids = ["scope_r"]
     state._workspace_scope_paths = ["/Reports"]
@@ -223,10 +204,7 @@ def test_find_scope_sends_the_scope_folders_to_the_server(api: FakeApi) -> None:
 
 
 def test_find_folder_outside_scope_is_denied_like_ls(api: FakeApi) -> None:
-    """Purpose: --folder outside the task scope fails with permission denied.
-    Why this matters: find must not search a folder that ls refuses to open.
-    Setup summary: Scope /Reports; --folder /Other.
-    """
+    """--folder outside the task scope fails with permission denied."""
     state = _state()
     state.workspace_scope_ids = ["scope_r"]
     state._workspace_scope_paths = ["/Reports"]
@@ -238,11 +216,7 @@ def test_find_folder_outside_scope_is_denied_like_ls(api: FakeApi) -> None:
 def test_find_metadata_filter_scope_hides_files_the_filter_excludes(
     api: FakeApi,
 ) -> None:
-    """Purpose: A per-message filter hides files it excludes, as ls does.
-    Why this matters: read and ls deny them, so find must too.
-    Setup summary: Filter admits folder scope_r and one contentId inside scope_a
-    folder; a file in scope_r that the filter's AND branch excludes is hidden.
-    """
+    """A per-message filter hides files it excludes, as ls does."""
     state = _state()
     state.workspace_metadata_filter = {
         "and": [
@@ -293,12 +267,7 @@ def _filtered_state() -> ShellState:
 
 
 def test_find_sends_the_per_message_filter_to_the_server(api: FakeApi) -> None:
-    """Purpose: Under a per-message filter the server query contains that filter.
-    Why this matters: Excluded files must never be fetched, so nothing about their
-    names can reach the output.
-    Setup summary: Filter and name query; the sent filter holds both, and the
-    folder clause only when --folder is given.
-    """
+    """Under a per-message filter the server query contains that filter."""
     state = _filtered_state()
     cmd_find(state, "annual")
     sent = api.filters[0]
@@ -315,13 +284,7 @@ def test_find_sends_the_per_message_filter_to_the_server(api: FakeApi) -> None:
 def test_find_output_does_not_depend_on_files_the_filter_excludes(
     api: FakeApi,
 ) -> None:
-    """Purpose: Names of excluded files cannot be told apart through find's output.
-    Why this matters: A hidden count or a total per name query lets an agent rebuild
-    titles of files the task scope hides.
-    Setup summary: A server that ignores the filter and returns only excluded rows
-    (limit 1 and a full page of 2) must print the same as a server returning
-    nothing, except for a trailing more: line on a full page.
-    """
+    """Names of excluded files cannot be told apart through find's output."""
     excluded = [FILES[1], FILES[2]]
 
     def serve(rows: list[dict[str, Any]], total: int = 7) -> Any:
@@ -356,10 +319,7 @@ def test_find_output_does_not_depend_on_files_the_filter_excludes(
 
 
 def test_find_pages_and_names_the_next_command(api: FakeApi) -> None:
-    """Purpose: A result larger than --limit ends with the command for the next page.
-    Why this matters: The agent must reach every hit without guessing.
-    Setup summary: Three "annual" files, --limit 2, then --skip 2.
-    """
+    """A result larger than --limit ends with the command for the next page."""
     first = cmd_find(_state(), "annual", limit=2)
     assert "rows 1-2 of 3 read" in first
     assert "more: unique-cli find annual --skip 2 --limit 2" in first
@@ -369,10 +329,7 @@ def test_find_pages_and_names_the_next_command(api: FakeApi) -> None:
 
 
 def test_find_cuts_output_at_the_byte_limit(api: FakeApi) -> None:
-    """Purpose: The output never exceeds the shared 24,000 byte limit.
-    Why this matters: Long output wastes the agent's context.
-    Setup summary: 100 files with long names; the result is cut with a next command.
-    """
+    """The output never exceeds the shared 24,000 byte limit."""
     api.files = [
         _file("budget " + "x" * 400 + str(i), "scope_r", i) for i in range(100)
     ]
@@ -384,10 +341,7 @@ def test_find_cuts_output_at_the_byte_limit(api: FakeApi) -> None:
 
 
 def test_find_no_match_says_folders_are_not_searched(api: FakeApi) -> None:
-    """Purpose: An empty result tells the agent what find does not cover.
-    Why this matters: A folder name query returns nothing; the agent must fall back to ls.
-    Setup summary: Query with no matching file.
-    """
+    """An empty result tells the agent what find does not cover."""
     out = cmd_find(_state(), "zzzz")
     assert "no file name matches" in out
     assert "Folders are not searched by name" in out
@@ -408,10 +362,7 @@ def test_find_no_match_says_folders_are_not_searched(api: FakeApi) -> None:
 def test_find_rejects_bad_arguments(
     api: FakeApi, kwargs: dict[str, Any], message: str
 ) -> None:
-    """Purpose: Bad input fails before any API call.
-    Why this matters: The server caps take at 100 and rejects larger values.
-    Setup summary: Empty, long, many-word, and out-of-range arguments.
-    """
+    """Bad input fails before any API call."""
     out = cmd_find(_state(), **kwargs)
     assert out.startswith("find:") and message in out
     assert api.filters == []
@@ -500,10 +451,7 @@ def test_find_one_shot_exits_non_zero_on_short_words(api: FakeApi) -> None:
 
 
 def test_find_one_shot_exits_non_zero_on_error(api: FakeApi) -> None:
-    """Purpose: The one-shot CLI exits 1 and writes errors to stderr.
-    Why this matters: Agent && chains must stop on a failed find.
-    Setup summary: Run `find` with a limit of 0 through the click group.
-    """
+    """The one-shot CLI exits 1 and writes errors to stderr."""
     runner = CliRunner()
     with patch("unique_sdk.cli.cli.LazyState.get", return_value=_state()):
         bad = runner.invoke(main, ["find", "a", "--limit", "0"])
@@ -514,10 +462,7 @@ def test_find_one_shot_exits_non_zero_on_error(api: FakeApi) -> None:
 
 
 def test_find_shell_command_parses_options(api: FakeApi) -> None:
-    """Purpose: The interactive shell accepts the same words and options.
-    Why this matters: Both entry points must behave alike.
-    Setup summary: `find annual --folder=/Reports --limit 1` in the shell.
-    """
+    """The interactive shell accepts the same words and options."""
     shell = UniqueShell(_state())
     printed: list[str] = []
     with patch.object(shell, "_print", side_effect=printed.append):
@@ -530,10 +475,7 @@ def test_find_shell_command_parses_options(api: FakeApi) -> None:
 
 
 def test_find_shell_command_reads_a_double_dash_as_an_option_value() -> None:
-    """Purpose: A `--` that follows `--folder` is the folder, and later options still count.
-    Why this matters: Reading it as the end of options reported `--limit=2` as unknown.
-    Setup summary: `find --folder -- --limit=2 annual`, then a real `--` before a dashed word.
-    """
+    """A `--` that follows `--folder` is the folder, and later options still count."""
     shell = UniqueShell(_state())
     printed: list[str] = []
     with (
@@ -554,11 +496,7 @@ def test_find_shell_command_reads_a_double_dash_as_an_option_value() -> None:
 
 
 def test_find_stops_with_a_message_when_the_server_is_slow() -> None:
-    """Purpose: A search the server does not answer in time ends with a clear message.
-    Why this matters: The name match checks every file in range, so a large tenant
-        could hold the turn for minutes.
-    Setup summary: The content query blocks; the time limit is set to 50 ms.
-    """
+    """A search the server does not answer in time ends with a clear message."""
     release = threading.Event()
 
     def blocked(**_params: Any) -> dict[str, Any]:
@@ -579,10 +517,7 @@ def test_find_stops_with_a_message_when_the_server_is_slow() -> None:
 
 
 def test_find_reports_a_server_error_from_the_timed_query() -> None:
-    """Purpose: An API error inside the timed query is reported like before.
-    Why this matters: The query runs on a helper thread; its error must not be lost.
-    Setup summary: The content query raises a UniqueError.
-    """
+    """An API error inside the timed query is reported as a find error."""
     with patch(
         "unique_sdk.Content.get_infos", side_effect=unique_sdk.UniqueError("boom")
     ):
@@ -592,10 +527,7 @@ def test_find_reports_a_server_error_from_the_timed_query() -> None:
 
 
 def test_find_lists_a_file_whose_title_looks_like_an_error(api: FakeApi) -> None:
-    """Purpose: A hit titled `find: ...` is a listing, with exit code 0.
-    Why this matters: Read as an error it went to stderr and stopped an agent's && chain.
-    Setup summary: One file titled "find: budget"; cmd, error predicate and click entry.
-    """
+    """A hit titled `find: ...` is a listing, with exit code 0."""
     api.files = [_file("find: budget", "scope_r", 1)]
     out = cmd_find(_state(), "budget")
     assert out.startswith("find: budget")
@@ -607,10 +539,7 @@ def test_find_lists_a_file_whose_title_looks_like_an_error(api: FakeApi) -> None
 
 
 def test_word_pattern_matches_both_forms_of_sharp_s() -> None:
-    """Purpose: A query with either one-letter sharp s matches both.
-    Why this matters: `"ß".upper()` is "SS", so the lower-case query missed the capital.
-    Setup summary: Patterns for "ß" and "ẞ" against both letters.
-    """
+    """A query with either one-letter sharp s matches both."""
     for query in ("ß", "ẞ"):
         pattern = find_module._word_pattern(query)
         assert re.fullmatch(pattern, "ß")
@@ -619,20 +548,14 @@ def test_word_pattern_matches_both_forms_of_sharp_s() -> None:
 
 
 def test_word_pattern_is_case_insensitive_and_literal() -> None:
-    """Purpose: The pattern builder matches both cases and escapes metacharacters.
-    Why this matters: The server regex is case-sensitive and treats "." as any char.
-    Setup summary: Compile the pattern and test it against sample strings.
-    """
+    """The pattern builder matches both cases and escapes metacharacters."""
     pattern = re.compile(find_module._word_pattern("a.b(1)"))
     assert pattern.search("xA.B(1)y")
     assert not pattern.search("axb(1)")
 
 
 def test_find_keeps_a_letter_whose_other_case_is_two_letters_literal() -> None:
-    """Purpose: A letter such as ß, whose upper case is "SS", is matched as itself.
-    Why this matters: A character class [ßSS] would also match a plain "S".
-    Setup summary: The pattern for "Straße" holds ß outside any class.
-    """
+    """A letter such as ß, whose upper case is "SS", is matched as itself."""
     pattern = find_module._word_pattern("Straße")
     assert "[ßSS]" not in pattern
     assert re.search(pattern, "strasse") is None
@@ -640,10 +563,7 @@ def test_find_keeps_a_letter_whose_other_case_is_two_letters_literal() -> None:
 
 
 def test_find_shows_a_row_whose_name_is_longer_than_the_output(api: FakeApi) -> None:
-    """Purpose: A page always shows at least one row and its next command moves on.
-    Why this matters: A row above the output limit would repeat its own page forever.
-    Setup summary: Two files with 30,000-character titles; the first call shows both, clipped.
-    """
+    """A page always shows at least one row and its next command moves on."""
     api.files = [
         {
             **_file("budget " + "y" * 30_000 + str(i), "scope_r", i),
@@ -659,10 +579,7 @@ def test_find_shows_a_row_whose_name_is_longer_than_the_output(api: FakeApi) -> 
 
 
 def test_find_does_not_print_a_next_command_it_would_refuse(api: FakeApi) -> None:
-    """Purpose: Past the largest --skip the output says so and prints no command.
-    Why this matters: The agent would copy a command that fails.
-    Setup summary: Five matches, skip limit patched to 2, page read from row 2.
-    """
+    """Past the largest --skip the output says so and prints no command."""
     api.files = [_file(f"annual {i}", "scope_r", i) for i in range(5)]
     with patch.object(find_module, "FIND_MAX_SKIP", 2):
         out = cmd_find(_state(), "annual", skip=1, limit=2)
@@ -671,10 +588,7 @@ def test_find_does_not_print_a_next_command_it_would_refuse(api: FakeApi) -> Non
 
 
 def test_find_next_command_protects_a_word_with_a_leading_dash(api: FakeApi) -> None:
-    """Purpose: The printed next command runs when a query word starts with a dash.
-    Why this matters: A leading dash is read as an option, so the copied command would fail.
-    Setup summary: Three "-draft" files, --limit 2; the next command puts options first, then --.
-    """
+    """The printed next command runs when a query word starts with a dash."""
     api.files = [_file(f"-draft {i}", "scope_r", i) for i in range(3)]
     out = cmd_find(_state(), "-draft", limit=2)
     assert "more: unique-cli find --skip 2 --limit 2 -- -draft" in out
