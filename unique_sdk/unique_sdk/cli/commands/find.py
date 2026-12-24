@@ -192,6 +192,7 @@ def cmd_find(
     filtered = state.workspace_metadata_filter is not None
     try:
         roots: list[str] = []
+        next_folder = folder
         if folder is not None:
             _, scope_id = state.resolve_path(folder)
             if scope_id is not None:
@@ -201,6 +202,8 @@ def cmd_find(
                         f"({state.scope_denial_hint()})."
                     )
                 roots = [scope_id]
+                # A long path repeated in the next command could pass the output limit.
+                next_folder = scope_id
             elif not filtered:
                 roots = _search_roots(state)
         elif not filtered:
@@ -262,7 +265,7 @@ def cmd_find(
             else _NO_MATCH.format(query=query)
         )
         if len(rows) == limit:
-            text += "\n" + _more_line(query, folder, skip + len(rows), limit)
+            text += "\n" + _more_line(query, next_folder, skip + len(rows), limit)
         return text
     if not filtered and not rows and skip == 0:
         return _NO_MATCH.format(query=query)
@@ -282,5 +285,5 @@ def cmd_find(
     if cut_at is not None:
         lines.append(f"output limit {TREE_MAX_OUTPUT_BYTES} bytes reached")
     if more:
-        lines.append(_more_line(query, folder, read_to, limit))
+        lines.append(_more_line(query, next_folder, read_to, limit))
     return "\n".join(lines)

@@ -328,6 +328,13 @@ def test_find_pages_and_names_the_next_command(api: FakeApi) -> None:
     assert "more:" not in second
 
 
+def test_find_next_command_names_the_folder_by_id(api: FakeApi) -> None:
+    """The next command carries the folder's id, however long the given path is."""
+    out = cmd_find(_state(), "annual", folder="/Reports", limit=1)
+    assert "more: unique-cli find annual --folder scope_r --skip 1 --limit 1" in out
+    assert "/Reports --skip" not in out
+
+
 def test_find_cuts_output_at_the_byte_limit(api: FakeApi) -> None:
     """The output never exceeds the shared 24,000 byte limit."""
     api.files = [

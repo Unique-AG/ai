@@ -209,7 +209,7 @@ find <text> [--folder F] [--limit N] [--skip N]
 
 | Argument | Description |
 |----------|-------------|
-| `text` | Part of a file name. Every word (at most 6, 100 characters) must appear in the title or the file name, in any order. Case is ignored. A search of the whole knowledge base (no `--folder`, no task scope) needs one word with at least 3 letters or digits in a row. |
+| `text` | Part of a file name. Every word (at most 6, 100 characters) must appear in the title or the file name, in any order. Case is ignored. A search of the whole knowledge base (no `--folder` or `--folder /`, and no task scope) needs one word with at least 3 letters or digits in a row. |
 | `--folder` | Optional. Search only this folder (name, path, or scope ID) and below. Defaults to the whole knowledge base, or the task scope when one is set. |
 | `--limit` | Files to read per call, 1-100 (default 25). |
 | `--skip` | Rows to skip (default 0). |
