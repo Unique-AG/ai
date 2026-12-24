@@ -109,6 +109,7 @@ FILE  annual.pdf         cont_mno345      5.4 MB    2025-03-01 12:00
 FILE  summary.docx       cont_xyz789      128 KB    2025-03-10 09:15
 2 folder(s), 2 file(s)
 subfolders with their contents: unique-cli ls /Reports --depth 2
+file by name: unique-cli find <part of name> --folder scope_abc123
 ```
 
 Each line shows:

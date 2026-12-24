@@ -244,6 +244,7 @@ class UniqueShell(cmd.Cmd):
           FILE  annual.pdf    cont_mno345     5.4 MB    2025-03-01 12:00
           1 folder(s), 1 file(s)
           subfolders with their contents: unique-cli ls /Reports --depth 2
+          file by name: unique-cli find <part of name> --folder scope_abc123
 
           /> ls /Reports/Q1
           /> ls scope_abc123
