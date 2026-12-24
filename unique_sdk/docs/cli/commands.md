@@ -122,7 +122,7 @@ Each line shows:
 | Size | File size (human-readable). Empty for folders. |
 | Updated | Last modification date |
 
-The summary line shows total counts. When the folder has subfolders, the first listing of it (no `--skip`, `--limit` or `--all`) ends with the `--depth` command that lists them with their contents in one call.
+The summary line shows total counts. When the folder has subfolders, the first listing of it (no `--skip`, `--limit` or `--all`) ends with the `--depth` command that lists them with their contents in one call, and with the `find` command that searches the folder by file name.
 
 When the listing is cut off, the output ends with the range shown and the next command:
 
