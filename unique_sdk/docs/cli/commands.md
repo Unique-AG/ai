@@ -217,7 +217,7 @@ find <text> [--folder F] [--limit N] [--skip N]
 
 **Task scope:** a file is shown only when `ls` would list it in its folder. Files the scope hides are never printed, and under a per-message filter the output carries no total. With `--folder` outside the scope, the command fails with `permission denied`, like `ls`.
 
-**Speed:** the server checks the name of every file in the search range, so the time grows with the number of files. `--folder` narrows the range through an indexed folder filter. A search that has no answer after 20 seconds stops with `find: no result after 20 s, search stopped ...`.
+**Speed:** on current platform versions, words of three or more letters or digits are found through a name index. Shorter words, and older platform versions, check the name of every file in the search range, so the time grows with the number of files. `--folder` narrows the range. A search that has no answer after 20 seconds stops with `find: no result after 20 s, search stopped ...`.
 
 **Paging:** the server returns matches in no fixed order (UN-32344), so a later `--skip` page can repeat or miss a row. Prefer more words or `--folder` over paging.
 

@@ -25,8 +25,8 @@ _NO_MATCH = (
 )
 _CELL_MAX_CHARS = 300
 _TOO_SLOW = (
-    "find: no result after {seconds:.0f} s, search stopped. A name search checks "
-    "every file in its range: name a smaller folder with --folder."
+    "find: no result after {seconds:.0f} s, search stopped. Use a longer word or "
+    "name a smaller folder with --folder."
 )
 _REGEX_METACHARACTERS = frozenset(".^$*+?()[]{}|\\")
 # str.upper() turns "ß" into "SS", so its one-letter capital is named here.
@@ -57,22 +57,8 @@ class _SearchTimeout(Exception):
 
 
 def _get_infos_within(seconds: float, **params: Any) -> Any:
-    """Run the content query, giving up after *seconds*.
-
-    The server matches a name with a regex that no index serves, so the time
-    grows with the number of files in range. The request runs on a daemon
-    thread: the command returns at the limit and the process can exit.
-
-    Args:
-        seconds: Longest wait for the answer.
-        **params: Arguments for ``unique_sdk.Content.get_infos``.
-
-    Returns:
-        The paginated content infos.
-
-    Raises:
-        _SearchTimeout: No answer arrived within *seconds*.
-    """
+    """Run the content query on a daemon thread, so the command returns after
+    *seconds* and the process can exit; raise ``_SearchTimeout`` at the limit."""
     outcome: dict[str, Any] = {}
 
     def run() -> None:
