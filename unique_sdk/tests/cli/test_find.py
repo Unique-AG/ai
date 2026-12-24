@@ -554,6 +554,21 @@ def test_word_pattern_matches_both_forms_of_sharp_s() -> None:
         assert not re.fullmatch(pattern, "SS")
 
 
+def test_word_pattern_matches_every_form_of_greek_sigma() -> None:
+    """A query in either case matches a name with a final sigma, and the reverse."""
+    for query in ("ΦΩΣ", "φως", "φωσ"):
+        pattern = find_module._word_pattern(query)
+        for name in ("ΦΩΣ", "φως", "φωσ"):
+            assert re.fullmatch(pattern, name)
+    assert find_module._word_pattern("Σ.") == "[σςΣ]\\."
+
+
+def test_find_matches_a_name_that_ends_in_final_sigma(api: FakeApi) -> None:
+    """An upper-case Greek query finds a lower-case name that ends in ς."""
+    api.files = [_file("φως", "scope_r", 1)]
+    assert "φως.pdf" in cmd_find(_state(), "ΦΩΣ")
+
+
 def test_word_pattern_is_case_insensitive_and_literal() -> None:
     """The pattern builder matches both cases and escapes metacharacters."""
     pattern = re.compile(find_module._word_pattern("a.b(1)"))

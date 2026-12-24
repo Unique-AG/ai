@@ -34,8 +34,9 @@ _SHORT_WORDS = (
 )
 _THREE_LETTERS_OR_DIGITS = re.compile(r"[^\W_]{3}")
 _REGEX_METACHARACTERS = frozenset(".^$*+?()[]{}|\\")
-# str.upper() turns "ß" into "SS", so its one-letter capital is named here.
-_SINGLE_LETTER_CAPITAL = {"ß": "ẞ"}
+# Letters that str.lower() and str.upper() do not pair one to one: "ß" becomes
+# "SS", and "Σ" is "σ" inside a word and "ς" at its end.
+_CASE_FORMS = {char: forms for forms in ("ßẞ", "σςΣ") for char in forms}
 
 
 def _word_pattern(word: str) -> str:
@@ -44,8 +45,8 @@ def _word_pattern(word: str) -> str:
     for char in word:
         if char in _REGEX_METACHARACTERS:
             parts.append(f"\\{char}")
-        elif char in _SINGLE_LETTER_CAPITAL:
-            parts.append(f"[{char}{_SINGLE_LETTER_CAPITAL[char]}]")
+        elif char in _CASE_FORMS:
+            parts.append(f"[{_CASE_FORMS[char]}]")
         elif (
             char.lower() != char.upper()
             and len(char.lower()) == 1
