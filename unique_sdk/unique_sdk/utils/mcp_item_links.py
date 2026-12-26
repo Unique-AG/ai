@@ -3,6 +3,7 @@ Jira issues, Confluence content and Slack messages."""
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -22,6 +23,9 @@ _SLACK_TS = re.compile(r"Message(?: TS|_ts): (\d+\.\d+)\s*")
 _SLACK_PERMALINK = re.compile(
     r"Permalink: \[link\]\((https://[a-z0-9-]+(?:\.enterprise)?\.slack\.com/archives/[^\s()]+)\)\s*"
 )
+_SLACK_CODE = re.compile(r"<([^<>|]+)(?:\|([^<>]*))?>")
+_SLACK_EMOJI = re.compile(r"(?<![\w:]):[a-z0-9_+'-]*[a-z_+][a-z0-9_+'-]*:(?![\w])")
+_SLACK_BOLD = re.compile(r"(?<!\w)\*(?=\S)([^*\n]+)(?<=\S)\*(?!\w)")
 _SLACK_REPLIES_HEADER = "=== THREAD REPLIES"
 _SLACK_TITLE_CHARS = 80
 _TITLE_CHARS = 200
@@ -150,11 +154,31 @@ def slack_items(text: str) -> list[dict[str, Any]]:
     return [_slack_item(**item) for item in items]
 
 
+def _readable_slack_code(match: re.Match[str]) -> str:
+    target, label = match.group(1), (match.group(2) or "").strip()
+    if target.startswith(("@", "#")):
+        # Slack leaves the name out for some people and channels.
+        return f"{target[0]}{label.lstrip('@#')}" if label else ""
+    if target.startswith("!"):
+        return label or ("" if "^" in target else f"@{target[1:]}")
+    return label or target.removeprefix("mailto:")
+
+
+def _readable_slack_line(line: str) -> str:
+    """The line as Slack shows it, without the codes of mentions, links and emoji."""
+    line = _SLACK_CODE.sub(_readable_slack_code, line)
+    line = _SLACK_BOLD.sub(r"\1", _SLACK_EMOJI.sub(" ", line))
+    return " ".join(html.unescape(line).split())
+
+
 def _slack_item(
     *, author: str | None, time: str | None, typed: list[str], url: str
 ) -> dict[str, Any]:
     body = "\n".join(typed).strip()
-    first_line = _one_line(body.partition("\n")[0], max_chars=_SLACK_TITLE_CHARS)
+    readable = (_readable_slack_line(line) for line in typed)
+    first_line = _one_line(
+        next((line for line in readable if line), ""), max_chars=_SLACK_TITLE_CHARS
+    )
     name = _one_line(author or "Slack message", max_chars=_SLACK_TITLE_CHARS)
     return {
         "title": f"{name}: {first_line}" if first_line else name,
