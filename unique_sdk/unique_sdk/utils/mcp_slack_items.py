@@ -1,18 +1,10 @@
-"""Links to records whose connector result names the record but gives no link:
-Jira issues, Confluence content and Slack messages."""
+"""The messages of a Slack connector result, each with a readable title and a link."""
 
 from __future__ import annotations
 
 import html
 import re
-from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlsplit
-
-_ATLASSIAN_HOST = re.compile(r"[a-z0-9-]+\.atlassian\.net")
-_ISSUE_KEY = re.compile(r"[A-Z][A-Z0-9_]+-\d+")
-_CONTENT_ID = re.compile(r"\d+")
-_CONFLUENCE_CONTENT_TYPES = ("page", "blogpost")
 
 _SLACK_CHANNEL = re.compile(r"Channel: .*\((?:ID: )?([CDG][A-Z0-9]{6,})\)\s*")
 _SLACK_AUTHOR = re.compile(
@@ -28,7 +20,6 @@ _SLACK_EMOJI = re.compile(r"(?<![\w:]):[a-z0-9_+'-]*[a-z_+][a-z0-9_+'-]*:(?![\w]
 _SLACK_BOLD = re.compile(r"(?<!\w)\*(?=\S)([^*\n]+)(?<=\S)\*(?!\w)")
 _SLACK_REPLIES_HEADER = "=== THREAD REPLIES"
 _SLACK_TITLE_CHARS = 80
-_TITLE_CHARS = 200
 # A longer read stays one source, so the Sources block does not outgrow the result.
 _MAX_SLACK_MESSAGES = 30
 
@@ -36,87 +27,6 @@ _MAX_SLACK_MESSAGES = 30
 def _one_line(text: str, *, max_chars: int) -> str:
     line = " ".join(text.split())
     return line if len(line) <= max_chars else line[:max_chars].rstrip() + "…"
-
-
-def _atlassian_site(url: object) -> str | None:
-    """``https://<site>.atlassian.net`` of a URL on that host, else None."""
-    if not isinstance(url, str):
-        return None
-    try:
-        parts = urlsplit(url.strip())
-        host = (parts.hostname or "").lower()
-    except ValueError:
-        return None
-    if parts.scheme != "https" or not _ATLASSIAN_HOST.fullmatch(host):
-        return None
-    return f"https://{host}"
-
-
-def atlassian_sites_in(parsed: Any) -> dict[str, str]:
-    """Site address by cloud id, from the result that lists the reachable sites:
-    ``[{"cloudId", "url"}]``, also under ``resources`` or ``data.resources``."""
-    if isinstance(parsed, dict):
-        data = parsed.get("data")
-        parsed = (data if isinstance(data, dict) else parsed).get("resources")
-    if not isinstance(parsed, list):
-        return {}
-    sites: dict[str, str] = {}
-    for entry in parsed:
-        if not isinstance(entry, dict):
-            continue
-        cloud_id = entry.get("cloudId")
-        site = _atlassian_site(entry.get("url"))
-        if isinstance(cloud_id, str) and site:
-            sites.setdefault(cloud_id, site)
-    return sites
-
-
-def atlassian_site_for_call(
-    arguments: Mapping[str, Any] | None, *, sites: Mapping[str, str]
-) -> str | None:
-    """The site a call read from: the one its ``cloudId`` names, by id or by
-    address. Without the argument, the only known site; None when unclear."""
-    cloud_id = (arguments or {}).get("cloudId")
-    if isinstance(cloud_id, str) and cloud_id.strip():
-        cloud_id = cloud_id.strip()
-        named = cloud_id if "://" in cloud_id else f"https://{cloud_id}"
-        return _atlassian_site(sites.get(cloud_id)) or _atlassian_site(named)
-    known = {site for site in map(_atlassian_site, sites.values()) if site}
-    return known.pop() if len(known) == 1 else None
-
-
-def atlassian_item(record: Any, *, site: str | None) -> tuple[str, str] | None:
-    """Title and browser link of a Jira issue or a Confluence page, else None."""
-    if not isinstance(record, dict):
-        return None
-    fields = record.get("fields")
-    key = record.get("key")
-    if isinstance(fields, dict) and isinstance(key, str) and _ISSUE_KEY.fullmatch(key):
-        site = _atlassian_site(record.get("self")) or site
-        if not site:
-            return None
-        summary = fields.get("summary")
-        summary = (
-            _one_line(summary, max_chars=_TITLE_CHARS)
-            if isinstance(summary, str)
-            else ""
-        )
-        title = f"{key} — {summary}" if summary else key
-        return title, f"{site}/browse/{key}"
-    title = record.get("title")
-    content_id = record.get("id")
-    if (
-        site
-        and record.get("type") in _CONFLUENCE_CONTENT_TYPES
-        and "spaceId" in record
-        and isinstance(title, str)
-        and title.strip()
-        and isinstance(content_id, str)
-        and _CONTENT_ID.fullmatch(content_id)
-    ):
-        link = f"{site}/wiki/pages/viewpage.action?pageId={content_id}"
-        return _one_line(title, max_chars=_TITLE_CHARS), link
-    return None
 
 
 def slack_items(text: str) -> list[dict[str, Any]]:

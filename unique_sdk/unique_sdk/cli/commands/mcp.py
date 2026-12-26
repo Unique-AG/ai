@@ -23,11 +23,7 @@ from unique_sdk.cli.formatting import format_mcp_response
 from unique_sdk.cli.state import ShellState
 from unique_sdk.cli.workspace import manifest_path as workspace_manifest_path
 from unique_sdk.cli.workspace import unique_dir as workspace_unique_dir
-from unique_sdk.utils.mcp_citations import (
-    extract_mcp_citation_items,
-    parsed_results,
-)
-from unique_sdk.utils.mcp_item_links import atlassian_site_for_call, atlassian_sites_in
+from unique_sdk.utils.mcp_citations import extract_mcp_citation_items
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,11 +58,6 @@ _MCP_REFS_LOCK_FILENAME = "mcp-refs.lock"
 # its per-turn reset. Absent/unreadable → seed 0 → identical to pre-seed
 # behavior (forward/backward compatible).
 _MCP_REFS_SEED_FILENAME = "mcp-refs-seed.json"
-# Site address per server and cloud id. Kept between turns like the seed, since
-# the agent looks its sites up once per chat.
-_MCP_SITES_FILENAME = "mcp-sites.json"
-_MCP_SITES_LOCK_FILENAME = "mcp-sites.lock"
-_MAX_SITES_PER_SERVER = 50
 
 # Canonical ``toolName`` written to both manifests: the **bare advertised tool
 # name** (the payload ``name`` the agent passes to ``unique-cli mcp``).
@@ -137,99 +128,15 @@ def _write_mcp_refs_seed(seed_path: Path, value: int) -> None:
     try:
         if value <= _read_mcp_refs_seed(seed_path):
             return
-        _replace_json_file(seed_path, {"maxSourceNumber": value})
+        seed_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = seed_path.with_suffix(seed_path.suffix + ".tmp")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(tmp_path, flags, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"maxSourceNumber": value}))
+        os.replace(tmp_path, seed_path)
     except OSError as exc:
         _LOGGER.warning("mcp: failed to write refs seed: %s", exc)
-
-
-def _replace_json_file(path: Path, value: object) -> None:
-    """Write ``value`` as JSON through a temp file, so a reader never sees half a
-    file. The caller holds the lock when several processes may write."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(tmp_path, flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(value))
-    os.replace(tmp_path, path)
-
-
-def _read_mcp_sites(sites_path: Path) -> dict[str, dict[str, str]]:
-    """The remembered site address by cloud id, per server. Empty when the file is
-    missing or malformed."""
-    try:
-        stored = json.loads(sites_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(stored, dict):
-        return {}
-    return {
-        server: {k: v for k, v in sites.items() if isinstance(v, str)}
-        for server, sites in stored.items()
-        if isinstance(sites, dict)
-    }
-
-
-def _site_of_call(
-    response: Any,
-    *,
-    sites_path: Path,
-    server_name: str | None,
-    arguments: dict[str, Any] | None,
-) -> str | None:
-    """The Atlassian site a call read from. Sites a result lists are remembered
-    per server, so one connector's site never links another's records. A known
-    cloud id keeps its first site, so no later result can redirect its links."""
-    if not server_name:
-        return atlassian_site_for_call(arguments, sites={})
-    listed: dict[str, str] = {}
-    for parsed in parsed_results(response):
-        listed = {**atlassian_sites_in(parsed), **listed}
-    known = _read_mcp_sites(sites_path).get(server_name, {})
-    if not listed.keys() <= known.keys():
-        known = _with_new_sites(known, listed)
-        try:
-            _remember_sites(sites_path, server_name=server_name, sites=listed)
-        except (OSError, UnsafeRefsLogPathError) as exc:
-            _LOGGER.warning("mcp: failed to remember sites: %s", exc)
-    return atlassian_site_for_call(arguments, sites=known)
-
-
-def _with_new_sites(known: dict[str, str], listed: dict[str, str]) -> dict[str, str]:
-    """``known`` plus the ids it lacks, up to the cap."""
-    new = [entry for entry in listed.items() if entry[0] not in known]
-    return known | dict(new[: max(0, _MAX_SITES_PER_SERVER - len(known))])
-
-
-def _site_or_none(
-    response: Any,
-    *,
-    sites_path: Path,
-    server_name: str | None,
-    arguments: dict[str, Any] | None,
-) -> str | None:
-    """``_site_of_call``, where a failure costs the built links, not the sources."""
-    try:
-        return _site_of_call(
-            response,
-            sites_path=sites_path,
-            server_name=server_name,
-            arguments=arguments,
-        )
-    except Exception as exc:
-        _LOGGER.warning("mcp: no site for built links: %s", type(exc).__name__)
-        return None
-
-
-def _remember_sites(
-    sites_path: Path, *, server_name: str, sites: dict[str, str]
-) -> None:
-    """Add ``sites`` to the ones stored for ``server_name``. The lock spans the read
-    and the write, so parallel calls keep each other's sites."""
-    with _locked_turn_refs_manifest(sites_path, lock_filename=_MCP_SITES_LOCK_FILENAME):
-        stored = _read_mcp_sites(sites_path)
-        merged = _with_new_sites(stored.get(server_name, {}), sites)
-        _replace_json_file(sites_path, {**stored, server_name: merged})
 
 
 def _item_dedup_key(tool_name: str, item: dict[str, Any]) -> str:
@@ -307,7 +214,6 @@ def _annotate_mcp_results_for_citations(
     refs_log_path: Path | None = None,
     reference_mapping: dict[str, Any] | None = None,
     fallback_text: str | None = None,
-    arguments: dict[str, Any] | None = None,
     build_links: bool = False,
 ) -> list[tuple[int, dict[str, Any]]]:
     """Assign per-turn ``[mcpsourceN]`` numbers to each retrieved item and append
@@ -331,14 +237,6 @@ def _annotate_mcp_results_for_citations(
             reference_mapping=reference_mapping,
             fallback_text=fallback_text,
             build_links=build_links,
-            atlassian_site=_site_or_none(
-                response,
-                sites_path=refs_log_path.parent / _MCP_SITES_FILENAME,
-                server_name=server_name,
-                arguments=arguments,
-            )
-            if build_links
-            else None,
         )
         with _locked_turn_refs_manifest(
             refs_log_path, lock_filename=_MCP_REFS_LOCK_FILENAME
@@ -607,13 +505,11 @@ def record_mcp_citation_sources(
     unique_dir: Path,
     formatted_text: str,
     reference_mapping: dict[str, Any] | None = None,
-    arguments: dict[str, Any] | None = None,
     build_links: bool = False,
 ) -> McpCitationSources:
     """Write both per-turn MCP manifests under the ``.unique`` directory ``unique_dir``, as ``record_mcp_citations``
     does by calling this, and return the Sources block with the number and label of each source it lists, in order.
-    ``build_links`` is the option of ``extract_mcp_citation_items``. An Atlassian ``cloudId`` in the call's ``arguments``
-    picks the site that Jira and Confluence links are built from."""
+    ``build_links`` is the option of ``extract_mcp_citation_items``."""
     _append_mcp_output_manifest(
         tool_name,
         formatted_text,
@@ -627,7 +523,6 @@ def record_mcp_citation_sources(
         refs_log_path=unique_dir / _MCP_REFS_LOG_RELATIVE_PATH.name,
         reference_mapping=reference_mapping,
         fallback_text=formatted_text,
-        arguments=arguments,
         build_links=build_links,
     )
     sources = tuple(

@@ -1,7 +1,0 @@
-component: SDK
-kind: Added
-body: Add an off-by-default `build_links` option to the MCP citation functions, which completes relative links such as those of Confluence search.
-time: 2026-12-23T11:00:00.000000Z
-custom:
-    Audience: developer
-    Ticket: UN-32141
