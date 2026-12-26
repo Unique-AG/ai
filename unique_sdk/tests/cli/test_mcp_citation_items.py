@@ -199,31 +199,3 @@ def test_each_entry_is_a_line_of_the_sources_block(tmp_path: Path) -> None:
     assert sources.block.split("\n", 1)[1] == "\n".join(
         f"  [mcpsource{number}] {label}" for number, label in expected
     )
-
-
-@pytest.mark.ai
-@pytest.mark.parametrize(
-    ("option", "url"),
-    [({}, None), ({"build_links": True}, "https://acme.example/pages/42")],
-    ids=["default", "on"],
-)
-def test_a_built_link_is_stored_only_with_the_option(
-    tmp_path: Path, option: dict[str, bool], url: str | None
-) -> None:
-    body = json.dumps(
-        {
-            "results": [{"title": "Runbook", "url": "/pages/42"}],
-            "baseUrl": "https://acme.example",
-        }
-    )
-
-    record_mcp_citation_sources(
-        _FakeMCPResponse(content=[{"type": "text", "text": body}], mcp_server_id="d"),
-        tool_name="search_pages",
-        server_name="docs",
-        unique_dir=tmp_path / ".unique",
-        formatted_text=body,
-        **option,
-    )
-
-    assert [row.get("url") for row in _refs(tmp_path / ".unique")] == [url]

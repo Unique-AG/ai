@@ -1,6 +1,6 @@
 component: SDK
 kind: Added
-body: The `build_links` option of the MCP citation functions also builds links to Jira issues, Confluence pages and Slack messages, whose connectors return none. `record_mcp_citation_sources` takes the call's `arguments` for it.
+body: Add an off-by-default `build_links` option to the MCP citation functions. With it, each message of a Slack read or search is a source of its own that links to the message.
 time: 2026-12-23T12:00:00.000000Z
 custom:
     Audience: developer
