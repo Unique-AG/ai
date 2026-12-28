@@ -34,6 +34,7 @@ def _zip_bytes(members: dict[str, bytes]) -> bytes:
 
 
 def _media(docx_bytes: bytes) -> set[bytes]:
+    """Return the contents of the DOCX's media files, not their names."""
     with zipfile.ZipFile(io.BytesIO(docx_bytes)) as archive:
         return {
             archive.read(name)
@@ -100,7 +101,6 @@ def test_pandoc_markdown_to_docx__passes_reference_doc__with_path_template(
     call_kwargs = mock_convert.call_args.kwargs
     extra_args = call_kwargs.get("extra_args", [])
     assert any("--reference-doc=" in str(a) for a in extra_args)
-    assert str(template_path) in str(extra_args)
 
 
 @pytest.mark.ai
@@ -270,6 +270,44 @@ def test_pandoc_markdown_to_docx__raises__when_media_is_not_from_template(
     # Act / Assert
     with pytest.raises(DocxEmbeddedFileError):
         pandoc_markdown_to_docx("# Hi", template=template)
+
+
+@pytest.mark.ai
+def test_pandoc_markdown_to_docx__converts_from_a_copy__of_path_template(
+    mocker, tmp_path: Path
+) -> None:
+    """
+    Purpose: Verify pandoc reads a copy of a path template, not the file itself.
+    Why this matters: The media check and pandoc must see the same template,
+        even when the file is replaced during the conversion.
+    Setup summary: Mock convert_text and read the --reference-doc file while it exists.
+    """
+    # Arrange
+    template_path = tmp_path / "template.dotx"
+    template_path.write_bytes(_zip_bytes({"word/media/image1.png": b"logo"}))
+    seen: dict[str, object] = {}
+
+    def _capture(
+        source: str, to: str, format: str, outputfile: str, **kwargs: object
+    ) -> None:
+        extra_args = kwargs["extra_args"]
+        assert isinstance(extra_args, list)
+        ref_args = [a for a in extra_args if a.startswith("--reference-doc=")]
+        ref_path = Path(ref_args[0].split("=", 1)[1])
+        seen["path"] = ref_path
+        seen["bytes"] = ref_path.read_bytes()
+        _fake_convert_write_output(source, to, format, outputfile)
+
+    mocker.patch(_CONVERT_TEXT, side_effect=_capture)
+
+    # Act
+    pandoc_markdown_to_docx("# Hi", template=template_path)
+
+    # Assert
+    assert seen["path"] != template_path
+    assert isinstance(seen["path"], Path)
+    assert seen["path"].suffix == ".dotx"
+    assert seen["bytes"] == template_path.read_bytes()
 
 
 @pytest.mark.ai

@@ -67,14 +67,18 @@ def pandoc_markdown_to_docx(
 
         extra_args = [f"--lua-filter={filter_path}"]
         template_bytes: bytes | None = None
-        if isinstance(template, bytes):
-            template_bytes = template
-            ref_path = tmp_path / "ref.docx"
-            ref_path.write_bytes(template)
+        if template is not None:
+            suffix = ".docx"
+            if isinstance(template, bytes):
+                template_bytes = template
+            else:
+                template_bytes = Path(template).read_bytes()
+                suffix = Path(template).suffix or suffix
+            # pandoc gets the bytes the media check compares against, so a
+            # template replaced on disk mid-conversion cannot fail the export.
+            ref_path = tmp_path / f"ref{suffix}"
+            _ = ref_path.write_bytes(template_bytes)
             extra_args.append(f"--reference-doc={ref_path}")
-        elif template is not None:
-            template_bytes = Path(template).read_bytes()
-            extra_args.append(f"--reference-doc={str(template)}")
 
         pypandoc.convert_text(
             source,
