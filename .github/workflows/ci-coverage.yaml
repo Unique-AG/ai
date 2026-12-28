@@ -86,10 +86,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install pandoc
-        if: matrix.needs_pandoc
-        uses: ./.github/actions/install-pandoc
-
       - name: Run coverage check
         uses: ./.github/actions/run-coverage-check
         with:
