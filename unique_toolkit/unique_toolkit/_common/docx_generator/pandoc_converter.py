@@ -47,6 +47,9 @@ def pandoc_markdown_to_docx(
     result can only come from the template. pandoc runs in sandbox mode, so it
     reads no file other than the ones this function passes to it.
 
+    Needs a pandoc build that carries its data files in the binary, such as the
+    official release.
+
     Args:
         source: Markdown content as string.
         template: Optional reference document for styles. Can be:
@@ -67,7 +70,7 @@ def pandoc_markdown_to_docx(
         _ = filter_path.write_text(_LUA_FILTER)
 
         # Sandbox mode needs a pandoc that carries its data files in the binary,
-        # as the build shipped with pypandoc-binary does.
+        # as the official release does. Debian's and Ubuntu's packages do not.
         extra_args = ["--sandbox", f"--lua-filter={filter_path}"]
         template_bytes: bytes | None = None
         if template is not None:
