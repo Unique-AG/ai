@@ -65,7 +65,7 @@ def _matches(row: dict[str, Any], node: dict[str, Any]) -> bool:
     if node["operator"] == "in":
         return row["id"] in node["value"]
     if field == "folderIdPath":
-        return node["value"] in row["metadata"]["folderIdPath"]
+        return node["value"] in (row["metadata"] or {}).get("folderIdPath", "")
     return re.search(node["value"], str(row.get(field, ""))) is not None
 
 
@@ -162,7 +162,22 @@ def test_find_without_scope_searches_everywhere(api: FakeApi) -> None:
     """With no task scope the search covers the whole knowledge base."""
     out = cmd_find(_state(), "annual")
     assert "Secret Annual Plan.pdf" in out
-    assert "folderIdPath" not in json.dumps(api.filters[0])
+    assert "Annual Report 2024.pdf" in out and "annual budget.pdf" in out
+
+
+def test_find_leaves_out_files_attached_to_a_chat(api: FakeApi) -> None:
+    """Chat files are not listed and do not use up a page of results."""
+    attached = {
+        "key": "annual upload.pdf",
+        "title": "annual upload.pdf",
+        "ownerId": "chat_1",
+        "metadata": None,
+    }
+    api.files = [{**attached, "id": f"cont_chat_{i}"} for i in range(5)] + FILES
+    out = cmd_find(_state(), "annual", limit=3)
+    assert "cont_chat_" not in out
+    assert "Annual Report 2024.pdf" in out and "Secret Annual Plan.pdf" in out
+    assert "rows 1-3 of 3 read" in out
 
 
 def test_find_folder_option_limits_the_search_to_that_subtree(api: FakeApi) -> None:

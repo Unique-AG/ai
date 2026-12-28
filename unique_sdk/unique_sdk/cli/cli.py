@@ -481,6 +481,7 @@ def find(
     Lists every file whose title or file name contains all words of QUERY,
     in any order, ignoring case. Use it instead of browsing with ls when
     you roughly know the name. Folders are not matched by name.
+    Files attached to a chat are not searched.
     Without --folder or a task scope, one word needs at least 3 letters
     or digits in a row.
 

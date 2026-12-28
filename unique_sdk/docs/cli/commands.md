@@ -197,7 +197,7 @@ unique-cli ls /Reports --depth 3
 
 ### find
 
-Find files by part of their name in one call, instead of listing folder after folder with `ls`. Folders are not matched by name.
+Find files by part of their name in one call, instead of listing folder after folder with `ls`. Folders are not matched by name, and files attached to a chat are not searched.
 
 **Synopsis:**
 

@@ -26,6 +26,7 @@ _NO_MATCH = (
     "list folders with unique-cli ls."
 )
 _CELL_MAX_CHARS = 300
+_IN_ANY_FOLDER = "scope_"
 _TOO_SLOW = (
     "find: no result after {seconds:.0f} s, search stopped. Use a longer word or "
     "name a smaller folder with --folder."
@@ -244,6 +245,10 @@ def cmd_find(
             clauses.append(state.workspace_metadata_filter)
         if roots:
             clauses.append({"or": [_leaf("folderIdPath", root) for root in roots]})
+        elif not filtered:
+            # Files attached to a chat have no folder; filtering them here, on the
+            # server, keeps them from filling whole pages.
+            clauses.append(_leaf("folderIdPath", _IN_ANY_FOLDER))
         metadata_filter = clauses[0] if len(clauses) == 1 else {"and": clauses}
         result = _get_infos_within(
             FIND_TIME_LIMIT_S,
