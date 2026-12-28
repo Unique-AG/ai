@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.48.2](https://github.com/Unique-AG/ai/compare/unique-search-proxy-v2026.48.1...unique-search-proxy-v2026.48.2) (2026-12-28)
+
+
+### Miscellaneous
+
+* **unique-search-proxy:** Synchronize ai versions
+
 ## [2026.48.1](https://github.com/Unique-AG/ai/compare/unique-search-proxy-v2026.48.0...unique-search-proxy-v2026.48.1) (2026-11-26)
 
 
