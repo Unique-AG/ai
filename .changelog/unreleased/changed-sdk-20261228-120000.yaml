@@ -1,0 +1,7 @@
+component: SDK
+kind: Changed
+body: 'The file and search skills and the first lines of `unique-cli --help` now name `unique-cli find`, so agents use it instead of browsing folders. `find` no longer lists files attached to a chat.'
+time: 2026-12-28T12:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32275
