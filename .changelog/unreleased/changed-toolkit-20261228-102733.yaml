@@ -1,0 +1,13 @@
+component: Toolkit
+kind: Changed
+body: >-
+  The toolkit depends on `pypandoc-binary` instead of `pypandoc`, so the Word
+  export no longer needs a system pandoc. An installation grows by about 170 MB.
+
+  Behavior change: the Word export runs pandoc in sandbox mode. A pandoc set
+  through `PYPANDOC_PANDOC`, or a system pandoc newer than the bundled one, must
+  support `--sandbox`; otherwise the Word export fails.
+time: 2026-12-28T10:27:33.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32461

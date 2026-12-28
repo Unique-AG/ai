@@ -199,6 +199,23 @@ def test_pandoc_markdown_to_docx__turns_off_raw_tex__in_input_format(mocker) -> 
 
 
 @pytest.mark.ai
+def test_pandoc_markdown_to_docx__runs_pandoc_in_sandbox_mode(mocker) -> None:
+    """
+    Purpose: Verify pandoc is started in sandbox mode.
+    Why this matters: The conversion reads no file other than the ones it is given.
+    Setup summary: Mock convert_text, convert, assert the sandbox argument.
+    """
+    # Arrange
+    mock_convert = mocker.patch(_CONVERT_TEXT, side_effect=_fake_convert_write_output)
+
+    # Act
+    pandoc_markdown_to_docx("# Hi")
+
+    # Assert
+    assert "--sandbox" in mock_convert.call_args.kwargs["extra_args"]
+
+
+@pytest.mark.ai
 def test_pandoc_markdown_to_docx__passes_filter_that_strips_images_and_raw(
     mocker,
 ) -> None:

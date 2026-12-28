@@ -44,7 +44,8 @@ def pandoc_markdown_to_docx(
 
     The DOCX is built from the markdown text alone: images are replaced by their
     alt text, and raw blocks and LaTeX commands are not interpreted. Media in the
-    result can only come from the template.
+    result can only come from the template. pandoc runs in sandbox mode, so it
+    reads no file other than the ones this function passes to it.
 
     Args:
         source: Markdown content as string.
@@ -65,7 +66,9 @@ def pandoc_markdown_to_docx(
         filter_path = tmp_path / "strip.lua"
         _ = filter_path.write_text(_LUA_FILTER)
 
-        extra_args = [f"--lua-filter={filter_path}"]
+        # Sandbox mode needs a pandoc that carries its data files in the binary,
+        # as the build shipped with pypandoc-binary does.
+        extra_args = ["--sandbox", f"--lua-filter={filter_path}"]
         template_bytes: bytes | None = None
         if template is not None:
             suffix = ".docx"
