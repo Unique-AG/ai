@@ -32,6 +32,9 @@ end
 
 _MEDIA_PREFIX = "word/media/"
 
+# What pandoc reports when sandbox mode keeps it from its data files on disk.
+_MISSING_DATA_FILE = "Could not find data file"
+
 
 class DocxEmbeddedFileError(Exception):
     """The converted DOCX holds a file that did not come from the template."""
@@ -59,6 +62,8 @@ def pandoc_markdown_to_docx(
 
     Raises:
         DocxEmbeddedFileError: The DOCX holds a file that is not in the template.
+        RuntimeError: pandoc failed, for example because the installed build
+            cannot run in sandbox mode.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -83,13 +88,22 @@ def pandoc_markdown_to_docx(
             _ = ref_path.write_bytes(template_bytes)
             extra_args.append(f"--reference-doc={ref_path}")
 
-        pypandoc.convert_text(
-            source,
-            to="docx",
-            format=_INPUT_FORMAT,
-            outputfile=str(out_path),
-            extra_args=extra_args,
-        )
+        try:
+            pypandoc.convert_text(
+                source,
+                to="docx",
+                format=_INPUT_FORMAT,
+                outputfile=str(out_path),
+                extra_args=extra_args,
+            )
+        except RuntimeError as error:
+            if _MISSING_DATA_FILE in str(error):
+                raise RuntimeError(
+                    "pandoc cannot run in sandbox mode because this build keeps its "
+                    "data files outside the binary. Install the official pandoc "
+                    "release."
+                ) from error
+            raise
         docx_bytes = out_path.read_bytes()
 
     _raise_on_embedded_files(docx_bytes, template_bytes)

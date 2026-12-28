@@ -267,6 +267,48 @@ def test_pandoc_markdown_to_docx__raises__when_output_embeds_a_file(mocker) -> N
 
 
 @pytest.mark.ai
+def test_pandoc_markdown_to_docx__names_the_fix__when_pandoc_lacks_bundled_data(
+    mocker,
+) -> None:
+    """
+    Purpose: Verify the error says what to install when pandoc cannot run sandboxed.
+    Why this matters: pandoc's own message names a missing data file, which does
+        not tell an operator that the installed build is the problem.
+    Setup summary: Mock convert_text to fail the way a pandoc without bundled
+        data files does.
+    """
+    # Arrange
+    mocker.patch(
+        _CONVERT_TEXT,
+        side_effect=RuntimeError(
+            'Pandoc died with exitcode "97" during conversion: '
+            "Could not find data file data/docx/[Content_Types].xml"
+        ),
+    )
+
+    # Act / Assert
+    with pytest.raises(RuntimeError, match="official pandoc release"):
+        pandoc_markdown_to_docx("# Hi")
+
+
+@pytest.mark.ai
+def test_pandoc_markdown_to_docx__keeps_the_error__for_other_pandoc_failures(
+    mocker,
+) -> None:
+    """
+    Purpose: Verify other pandoc failures are raised unchanged.
+    Why this matters: The install hint would mislead for an unrelated failure.
+    Setup summary: Mock convert_text to fail with a different message.
+    """
+    # Arrange
+    mocker.patch(_CONVERT_TEXT, side_effect=RuntimeError("Unknown input format"))
+
+    # Act / Assert
+    with pytest.raises(RuntimeError, match="Unknown input format"):
+        pandoc_markdown_to_docx("# Hi")
+
+
+@pytest.mark.ai
 def test_pandoc_markdown_to_docx__raises__when_media_is_not_from_template(
     mocker,
 ) -> None:
@@ -577,6 +619,35 @@ class TestPandocConverterIntegration:
             document = archive.read("word/document.xml").decode()
         assert "revenue chart" in document
         assert document.count("margin chart") == 1
+
+    @pytest.mark.ai
+    def test_pandoc_markdown_to_docx__adds_no_media__for_inline_image_data(
+        self,
+    ) -> None:
+        """
+        Purpose: Verify an image given as a data URI adds no media to the DOCX.
+        Why this matters: pandoc needs no file or network access for such an
+            image, so only the filter keeps it out of the DOCX.
+        Setup summary: Convert an image whose source is a base64 PNG with real
+            pandoc; list the DOCX members and read document.xml.
+        """
+        if not self._pandoc_available():
+            pytest.skip("pandoc not installed")
+
+        # Arrange
+        png = (
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA"
+            "60e6kgAAAABJRU5ErkJggg=="
+        )
+        source = f"![inline chart](data:image/png;base64,{png})"
+
+        # Act
+        result = pandoc_markdown_to_docx(source)
+
+        # Assert
+        with zipfile.ZipFile(io.BytesIO(result)) as archive:
+            assert not [n for n in archive.namelist() if n.startswith("word/media/")]
+            assert "inline chart" in archive.read("word/document.xml").decode()
 
     @pytest.mark.ai
     def test_pandoc_markdown_to_docx__fetches_no_url(self) -> None:
