@@ -6,6 +6,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import patch
@@ -621,6 +622,34 @@ def test_find_matches_a_name_that_ends_in_final_sigma(api: FakeApi) -> None:
     """An upper-case Greek query finds a lower-case name that ends in ς."""
     api.files = [_file("φως", "scope_r", 1)]
     assert "φως.pdf" in cmd_find(_state(), "ΦΩΣ")
+
+
+@pytest.mark.parametrize("query_form", ["NFC", "NFD"])
+@pytest.mark.parametrize("name_form", ["NFC", "NFD"])
+@pytest.mark.parametrize(
+    ("query", "name"),
+    [("MÜLLER", "Müller Übersicht"), ("übersicht", "Müller Übersicht"), ("ệ", "Việt")],
+)
+def test_find_matches_accented_names_in_both_unicode_forms(
+    api: FakeApi, query: str, name: str, query_form: Any, name_form: Any
+) -> None:
+    """A query in either Unicode form finds a name stored in either form."""
+    stored = unicodedata.normalize(name_form, name)
+    api.files = [_file(stored, "scope_r", 1), _file("Muller Ubersicht", "scope_r", 2)]
+    out = cmd_find(
+        _state(), unicodedata.normalize(query_form, query), folder="/Reports"
+    )
+    assert f"{stored}.pdf" in out
+    assert "Muller" not in out
+
+
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_find_counts_accented_letters_alike_in_both_unicode_forms(
+    api: FakeApi, form: Any
+) -> None:
+    """The 3-letter rule gives the same answer for both Unicode forms."""
+    assert cmd_find(_state(), unicodedata.normalize(form, "öäü")) != SHORT_WORDS_ERROR
+    assert cmd_find(_state(), unicodedata.normalize(form, "öä")) == SHORT_WORDS_ERROR
 
 
 def test_word_pattern_is_case_insensitive_and_literal() -> None:

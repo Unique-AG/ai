@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 import threading
+import unicodedata
 from typing import Any
 
 import unique_sdk
@@ -39,22 +40,29 @@ _REGEX_METACHARACTERS = frozenset(".^$*+?()[]{}|\\")
 _CASE_FORMS = {char: forms for forms in ("ßẞ", "σςΣ") for char in forms}
 
 
+def _char_pattern(char: str) -> str:
+    if char in _REGEX_METACHARACTERS:
+        return f"\\{char}"
+    if char in _CASE_FORMS:
+        return f"[{_CASE_FORMS[char]}]"
+    lower, upper = char.lower(), char.upper()
+    if lower != upper and len(lower) == 1 and len(upper) == 1:
+        return f"[{lower}{upper}]"
+    return char
+
+
 def _word_pattern(word: str) -> str:
-    """Case-insensitive literal pattern for the server's case-sensitive regex match."""
+    """Case-insensitive literal pattern for the server's case-sensitive regex match.
+
+    A letter such as "ü" matches as one character and as "u" plus a combining mark.
+    """
     parts: list[str] = []
-    for char in word:
-        if char in _REGEX_METACHARACTERS:
-            parts.append(f"\\{char}")
-        elif char in _CASE_FORMS:
-            parts.append(f"[{_CASE_FORMS[char]}]")
-        elif (
-            char.lower() != char.upper()
-            and len(char.lower()) == 1
-            and len(char.upper()) == 1
-        ):
-            parts.append(f"[{char.lower()}{char.upper()}]")
-        else:
-            parts.append(char)
+    for char in unicodedata.normalize("NFC", word):
+        pattern = _char_pattern(char)
+        decomposed = unicodedata.normalize("NFD", char)
+        if decomposed != char:
+            pattern = f"({pattern}|{''.join(map(_char_pattern, decomposed))})"
+        parts.append(pattern)
     return "".join(parts)
 
 
@@ -98,7 +106,11 @@ def _name_filter(words: list[str]) -> dict[str, Any]:
 
 
 def _has_long_word(words: list[str]) -> bool:
-    return any(_THREE_LETTERS_OR_DIGITS.search(word) for word in words)
+    # A combining mark is no letter and would break the run in a decomposed word.
+    return any(
+        _THREE_LETTERS_OR_DIGITS.search(unicodedata.normalize("NFC", word))
+        for word in words
+    )
 
 
 def _search_roots(state: ShellState) -> list[str]:
