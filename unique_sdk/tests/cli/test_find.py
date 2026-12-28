@@ -203,6 +203,49 @@ def test_find_scope_sends_the_scope_folders_to_the_server(api: FakeApi) -> None:
     assert "scope_r" in sent and "scope_x" not in sent
 
 
+def test_find_looks_up_each_folder_path_once_under_a_folder_scope(
+    api: FakeApi,
+) -> None:
+    """25 hits in 25 folders cost one path request each, plus one for the scope."""
+    paths = {"scope_r": "/Reports"} | {
+        f"scope_{i}": f"/Reports/F{i}" for i in range(25)
+    }
+    api.files = [
+        {
+            **_file(f"annual {i}", "scope_r", i),
+            "ownerId": f"scope_{i}",
+        }
+        for i in range(25)
+    ]
+    state = _state()
+    state.workspace_scope_ids = ["scope_r"]
+    with patch(
+        "unique_sdk.Folder.get_folder_path",
+        side_effect=lambda **params: {"folderPath": paths[params["scope_id"]]},
+    ) as lookups:
+        out = cmd_find(state, "annual")
+    assert "25 file(s) shown" in out
+    assert lookups.call_count == 26
+
+
+@pytest.mark.parametrize("path", ["", "Other", "/Reports-old", "/Other"])
+def test_find_hides_a_hit_whose_folder_path_is_not_in_the_scope(
+    api: FakeApi, path: str
+) -> None:
+    """A folder without a path, or with one outside the scope, is not shown."""
+    api.files = [{**_file("annual", "scope_r", 1), "ownerId": "scope_z"}]
+    state = _state()
+    state.workspace_scope_ids = ["scope_r"]
+    state._scope_id, state._path = "scope_r", "/Reports"
+    with patch(
+        "unique_sdk.Folder.get_folder_path",
+        side_effect=lambda **params: {
+            "folderPath": "/Reports" if params["scope_id"] == "scope_r" else path
+        },
+    ):
+        assert "annual.pdf" not in cmd_find(state, "annual")
+
+
 def test_find_refuses_a_folder_path_that_resolves_to_an_ancestor(api: FakeApi) -> None:
     """A path the server answers with an ancestor folder is refused before any search."""
     with patch(

@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import shlex
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import unique_sdk
@@ -107,6 +106,22 @@ def _search_roots(state: ShellState) -> list[str]:
     if state.workspace_metadata_filter is not None:
         return state.navigable_folder_ids()
     return list(state.workspace_scope_ids)
+
+
+def _owner_navigable(state: ShellState, owner: str) -> bool:
+    """``state.folder_navigable`` for the folder of a hit, on its cached path."""
+    if (
+        state.workspace_metadata_filter is not None
+        or not state.workspace_scope_ids
+        or owner in state.workspace_scope_ids
+    ):
+        return state.folder_navigable(owner)
+    path = state._resolve_scope_path(owner)
+    if path is None:
+        return False
+    # Without a leading slash the path would be read relative to the current folder.
+    target = path if path.startswith("/") else owner
+    return state.is_folder_target_within_workspace(target)
 
 
 def _row_visible(
@@ -233,8 +248,7 @@ def cmd_find(
         owners = list(dict.fromkeys(str(row.get("ownerId") or "") for row in rows))
         owners = [owner for owner in owners if owner]
         state.prefetch_scope_paths(owners, workers=TREE_WORKERS)
-        with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
-            navigable = dict(zip(owners, pool.map(state.folder_navigable, owners)))
+        navigable = {owner: _owner_navigable(state, owner) for owner in owners}
         visible: list[tuple[int, list[str]]] = []
         for index, row in enumerate(rows):
             if not _row_visible(state, row, navigable):
