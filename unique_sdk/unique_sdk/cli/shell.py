@@ -25,6 +25,10 @@ from unique_sdk.cli.commands.files import (
     cmd_upload,
     cmd_versions,
 )
+from unique_sdk.cli.commands.find import (
+    FIND_DEFAULT_LIMIT,
+    cmd_find,
+)
 from unique_sdk.cli.commands.folders import cmd_mkdir, cmd_mvdir, cmd_rmdir
 from unique_sdk.cli.commands.mcp import cmd_mcp
 from unique_sdk.cli.commands.navigation import (
@@ -56,6 +60,7 @@ OVERVIEW_HELP = textwrap.dedent("""\
       pwd                       Print current working directory
       cd <path|scope_id>        Change directory (supports .. and /)
       ls [path]                 List folders and files
+      find <text> [--folder F]  Find files by part of their name
 
     Folder operations:
       mkdir <name>              Create a new folder
@@ -239,6 +244,7 @@ class UniqueShell(cmd.Cmd):
           FILE  annual.pdf    cont_mno345     5.4 MB    2025-03-01 12:00
           1 folder(s), 1 file(s)
           subfolders with their contents: unique-cli ls /Reports --depth 2
+          file by name: unique-cli find <part of name> --folder scope_abc123
 
           /> ls /Reports/Q1
           /> ls scope_abc123
@@ -325,6 +331,67 @@ class UniqueShell(cmd.Cmd):
                 all_items=all_items,
                 depth=depth,
             )
+        )
+
+    def do_find(self, arg: str) -> None:
+        """Find files by part of their name, in one call.
+
+        Usage: find <text> [--folder <path or id>] [--limit N] [--skip N]
+        Put -- before a text that starts with a dash.
+
+        Lists files whose title or file name contains every word of <text>,
+        ignoring case. Folders are not matched by name. Only files that ls
+        would list in their folder are shown. Without --folder or a task
+        scope, one word needs at least 3 letters or digits in a row.
+
+        Examples:
+          /> find annual report
+          /> find budget --folder /Finance
+        """
+        try:
+            parts = shlex.split(arg)
+        except ValueError as e:
+            self._print(f"find: {e}")
+            return
+        words: list[str] = []
+        folder: str | None = None
+        skip = 0
+        limit = FIND_DEFAULT_LIMIT
+        it = iter(parts)
+        for part in it:
+            if part == "--":
+                words.extend(it)
+                break
+            name, sep, inline = part.partition("=")
+            value: str | None
+            if sep and name in ("--folder", "--limit", "--skip"):
+                option, value = name, inline
+            elif part in ("--folder", "--limit", "-l", "--skip"):
+                # The next token is this option's value, also when it is "--".
+                option, value = part, next(it, None)
+                if value is None:
+                    self._print(f"find: {part} needs a value")
+                    return
+            elif part.startswith("-") and len(part) > 1:
+                self._print(f"find: unknown option {part}")
+                return
+            else:
+                words.append(part)
+                continue
+            if option == "--folder":
+                folder = value
+                continue
+            try:
+                number = int(value)
+            except ValueError:
+                self._print(f"find: {option} needs a whole number")
+                return
+            if option == "--skip":
+                skip = number
+            else:
+                limit = number
+        self._print(
+            cmd_find(self.state, " ".join(words), folder=folder, skip=skip, limit=limit)
         )
 
     # -- Folder operations --

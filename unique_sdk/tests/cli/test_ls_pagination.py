@@ -152,7 +152,10 @@ def test_cmd_ls_names_depth_when_the_folder_has_subfolders() -> None:
     Setup summary: 2 folders and 3 files listed plainly, paged, and from the root;
     only the plain listing of a folder names --depth.
     """
-    hint = "\nsubfolders with their contents: unique-cli ls /Reports --depth 2"
+    hint = (
+        "\nsubfolders with their contents: unique-cli ls /Reports --depth 2"
+        "\nfile by name: unique-cli find <part of name> --folder scope_r"
+    )
     root = _state()
     root._path, root._scope_id = "/", None
     with _Backend(files=3, folders=2):
@@ -165,7 +168,45 @@ def test_cmd_ls_names_depth_when_the_folder_has_subfolders() -> None:
         ]
     assert out.endswith("2 folder(s), 3 file(s)" + hint)
     assert all("--depth" not in other for other in others)
+    assert all("unique-cli find" not in other for other in others)
     assert all("folder(s)" in other for other in others)
+
+
+@pytest.mark.ai
+def test_cmd_ls_names_find_once_and_only_when_the_folder_has_subfolders() -> None:
+    """A plain listing names find once when it shows subfolders, and never without them."""
+    with _Backend(files=3, folders=2):
+        assert cmd_ls(_state()).count("unique-cli find") == 1
+    with _Backend(files=3):
+        assert "unique-cli find" not in cmd_ls(_state())
+
+
+@pytest.mark.ai
+def test_cmd_ls_depth_listing_does_not_name_find() -> None:
+    """A --depth listing carries no find hint."""
+    with _Backend(files=3, folders=2):
+        out = cmd_ls(_state(), depth=2)
+    assert "dir-0001" in out
+    assert "unique-cli find" not in out
+
+
+@pytest.mark.ai
+@pytest.mark.parametrize("name_chars", range(590, 650, 3))
+def test_cmd_ls_counts_the_hints_in_the_output_limit(name_chars: int) -> None:
+    """A listing cut at the output limit stays within it with both hints printed."""
+    folders = [{**row, "name": "d" * name_chars + row["name"]} for row in _folders(50)]
+    with (
+        _Backend(files=0),
+        patch(
+            "unique_sdk.Folder.get_infos",
+            side_effect=_fake_infos("folderInfos", folders, []),
+        ),
+    ):
+        out = cmd_ls(_state())
+    assert "output limit 24000 bytes reached" in out
+    assert out.count("--depth 2") == 1
+    assert out.count("unique-cli find") == 1
+    assert len(out.encode("utf-8")) <= 24_000
 
 
 @pytest.mark.ai
