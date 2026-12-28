@@ -246,6 +246,7 @@ Examples:
   unique-cli                        Launch interactive shell
   unique-cli ls                     List root folders
   unique-cli ls /Reports            List a specific folder
+  unique-cli find "annual report"   Find files by part of their name
   unique-cli search "revenue" -l 50 Search with custom limit
   unique-cli upload ./file.pdf      Upload versioned to current folder
   unique-cli download cont_abc123   Download by content ID

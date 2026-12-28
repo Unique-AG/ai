@@ -33,6 +33,13 @@ UNIQUE_APP_ID     # App ID — optional on localhost / secured cluster
 Run commands directly from the shell without entering the interactive mode:
 
 ```bash
+# Find files when you know part of the name: one call over all folders.
+# Prints name, ID and folder of each file whose name or title has all words.
+# Use it instead of listing folders to look for a file.
+# For knowledge-base files. Open files attached to the chat directly.
+unique-cli find "annual report"
+unique-cli find budget --folder /Finance   # only this folder and those below it
+
 # List root folders
 unique-cli ls
 
