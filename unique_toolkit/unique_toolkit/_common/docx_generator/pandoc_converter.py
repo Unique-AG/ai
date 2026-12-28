@@ -1,14 +1,50 @@
 import asyncio
+import hashlib
+import io
 import tempfile
+import zipfile
 from pathlib import Path
 
 import pypandoc
+
+# The export takes plain markdown: LaTeX commands stay literal text.
+_INPUT_FORMAT = "markdown-raw_tex-latex_macros"
+
+# The DOCX is built from the markdown text alone: an image becomes its alt text
+# and raw blocks are left out, so pandoc resolves nothing the markdown points at.
+_LUA_FILTER = """
+function Image(el)
+  return el.caption
+end
+
+function RawInline()
+  return {}
+end
+
+function RawBlock()
+  return {}
+end
+
+function Figure(el)
+  return el.content
+end
+"""
+
+_MEDIA_PREFIX = "word/media/"
+
+
+class DocxEmbeddedFileError(Exception):
+    """The converted DOCX holds a file that did not come from the template."""
 
 
 def pandoc_markdown_to_docx(
     source: str, *, template: bytes | Path | str | None = None
 ) -> bytes:
     """Convert markdown to DOCX via pandoc.
+
+    The DOCX is built from the markdown text alone: images are replaced by their
+    alt text, and raw blocks and LaTeX commands are not interpreted. Media in the
+    result can only come from the template.
 
     Args:
         source: Markdown content as string.
@@ -19,28 +55,64 @@ def pandoc_markdown_to_docx(
 
     Returns:
         DOCX file content as bytes.
+
+    Raises:
+        DocxEmbeddedFileError: The DOCX holds a file that is not in the template.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         out_path = tmp_path / "out.docx"
+        filter_path = tmp_path / "strip.lua"
+        _ = filter_path.write_text(_LUA_FILTER)
 
-        if template is None:
-            extra_args = []
-        elif isinstance(template, bytes):
+        extra_args = [f"--lua-filter={filter_path}"]
+        template_bytes: bytes | None = None
+        if isinstance(template, bytes):
+            template_bytes = template
             ref_path = tmp_path / "ref.docx"
             ref_path.write_bytes(template)
-            extra_args = [f"--reference-doc={ref_path}"]
-        else:
-            extra_args = [f"--reference-doc={str(template)}"]
+            extra_args.append(f"--reference-doc={ref_path}")
+        elif template is not None:
+            template_bytes = Path(template).read_bytes()
+            extra_args.append(f"--reference-doc={str(template)}")
 
         pypandoc.convert_text(
             source,
             to="docx",
-            format="md",
+            format=_INPUT_FORMAT,
             outputfile=str(out_path),
             extra_args=extra_args,
         )
-        return out_path.read_bytes()
+        docx_bytes = out_path.read_bytes()
+
+    _raise_on_embedded_files(docx_bytes, template_bytes)
+    return docx_bytes
+
+
+def _raise_on_embedded_files(docx_bytes: bytes, template_bytes: bytes | None) -> None:
+    """Fail when the DOCX holds media that the template did not bring along."""
+    embedded = _media_digests(docx_bytes)
+    if not embedded:
+        return
+
+    allowed: set[str] = (
+        _media_digests(template_bytes) if template_bytes is not None else set()
+    )
+    foreign = embedded - allowed
+    if foreign:
+        count = len(foreign)
+        raise DocxEmbeddedFileError(
+            f"The converted DOCX holds {count} embedded file(s) not in the template"
+        )
+
+
+def _media_digests(docx_bytes: bytes) -> set[str]:
+    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as archive:
+        return {
+            hashlib.sha256(archive.read(name)).hexdigest()
+            for name in archive.namelist()
+            if name.lower().startswith(_MEDIA_PREFIX)
+        }
 
 
 async def pandoc_markdown_to_docx_async(
