@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.50.3](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.50.2...unique-toolkit-v2026.50.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **toolkit:** harden the pandoc docx export [UN-32461] ([#3024](https://github.com/Unique-AG/ai/issues/3024)) ([719cdf6](https://github.com/Unique-AG/ai/commit/719cdf64c097b092f9372ac931e5794c2b888c86))
+
 ## [2026.50.2](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.50.1...unique-toolkit-v2026.50.2) (2026-12-16)
 
 
