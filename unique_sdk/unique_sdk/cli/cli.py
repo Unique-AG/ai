@@ -246,6 +246,7 @@ Examples:
   unique-cli                        Launch interactive shell
   unique-cli ls                     List root folders
   unique-cli ls /Reports            List a specific folder
+  unique-cli find "annual report"   Find files by part of their name
   unique-cli search "revenue" -l 50 Search with custom limit
   unique-cli upload ./file.pdf      Upload versioned to current folder
   unique-cli download cont_abc123   Download by content ID
@@ -480,6 +481,7 @@ def find(
     Lists every file whose title or file name contains all words of QUERY,
     in any order, ignoring case. Use it instead of browsing with ls when
     you roughly know the name. Folders are not matched by name.
+    Files attached to a chat are not searched.
     Without --folder or a task scope, one word needs at least 3 letters
     or digits in a row.
 

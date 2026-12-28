@@ -23,6 +23,7 @@ description: >-
 | Situation | Command |
 |-----------|---------|
 | You have a **query or topic** and want to find relevant chunks across documents | `unique-cli search "<query>"` |
+| You know **part of a file's name** and want its ID or folder | `unique-cli find "<part of the name>"` |
 | You already have a **`cont_*` ID** and want the **full indexed text** of that document | `unique-cli read <cont_id>` |
 
 **What "full indexed text" means:** the platform has already ingested the document — OCR for scanned pages, extracted text from PDFs and Office files, and image descriptions from figures/charts. `read` returns that pre-processed text directly; you do **not** need to download the file or run OCR yourself. If `read` returns no chunks after ingestion should be complete, download the file with `unique-cli download` and inspect it directly — ingestion occasionally fails and the raw file must be checked.
@@ -33,7 +34,7 @@ Use `read` after a `ls` or `search` surfaces a content ID and you need to go dee
 
 Search the Unique knowledge base using combined vector + full-text search via the `unique-cli search` command. Every invocation wraps each result in a `<sourceN>...</sourceN>` block and records a per-turn citation manifest at `.unique/kb-search-refs.jsonl`, so any fact you cite as `[sourceN]` is rendered with a footnote and a clickable reference chip in the chat UI.
 
-> **Limitation:** Excel (`.xlsx`/`.xls`), CSV (`.csv`), and image files are **not** full-text indexed. They will not appear in search results. To find these files, use the `unique-cli-file-management` skill and browse folders with `unique-cli ls` to locate them by name (`ls` shows 50 files at a time; follow its "more:" line or use `--all` for larger folders).
+> **Limitation:** Excel (`.xlsx`/`.xls`), CSV (`.csv`), and image files are **not** full-text indexed. They will not appear in search results. To find these files by name, use `unique-cli find "<part of the name>"`: one call over all folders that prints each file's ID and folder. To see what a folder holds, use `unique-cli ls` (see the `unique-cli-file-management` skill).
 
 
 ## Basic Search
