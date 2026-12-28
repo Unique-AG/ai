@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.52.2](https://github.com/Unique-AG/ai/compare/unique-skill-tool-v2026.52.1...unique-skill-tool-v2026.52.2) (2026-12-28)
+
+
+### Miscellaneous
+
+* **unique-skill-tool:** Synchronize ai versions
+
 ## [2026.52.1](https://github.com/Unique-AG/ai/compare/unique-skill-tool-v2026.52.0...unique-skill-tool-v2026.52.1) (2026-12-22)
 
 
