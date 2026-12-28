@@ -1,0 +1,16 @@
+component: Toolkit
+kind: Changed
+body: >-
+  The Word export runs pandoc in sandbox mode.
+
+  Behavior change: the pandoc that `pypandoc` finds must carry its data files in
+  the binary, as the official pandoc release does. With Debian's or Ubuntu's
+  `pandoc` package the Word export fails.
+
+  Behavior change: without a template the Word export uses pandoc's built-in
+  styles. A `reference.docx` in pandoc's user data directory is no longer picked
+  up; pass it as the template instead.
+time: 2026-12-28T10:27:33.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32461
