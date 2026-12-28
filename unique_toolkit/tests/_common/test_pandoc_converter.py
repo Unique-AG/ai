@@ -33,6 +33,15 @@ def _zip_bytes(members: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
+def _media(docx_bytes: bytes) -> set[bytes]:
+    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as archive:
+        return {
+            archive.read(name)
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        }
+
+
 def _fake_convert(members: dict[str, bytes]) -> Callable[..., None]:
     """Build a convert_text side effect that writes a DOCX with these members."""
 
@@ -288,8 +297,8 @@ def test_pandoc_markdown_to_docx__keeps_template_media(mocker, tmp_path: Path) -
     from_path = pandoc_markdown_to_docx("# Hi", template=template_path)
 
     # Assert
-    assert from_bytes.startswith(_DOCX_MAGIC)
-    assert from_path.startswith(_DOCX_MAGIC)
+    assert _media(from_bytes) == {b"logo"}
+    assert _media(from_path) == {b"logo"}
 
 
 @pytest.mark.ai
@@ -601,17 +610,6 @@ class TestPandocConverterIntegration:
         )
 
         # Assert
-        with zipfile.ZipFile(template_path) as archive:
-            template_media = {
-                archive.read(n)
-                for n in archive.namelist()
-                if n.startswith("word/media/")
-            }
-        with zipfile.ZipFile(io.BytesIO(result)) as archive:
-            output_media = {
-                archive.read(n)
-                for n in archive.namelist()
-                if n.startswith("word/media/")
-            }
+        template_media = _media(template_path.read_bytes())
         assert template_media
-        assert output_media <= template_media
+        assert _media(result) == template_media
