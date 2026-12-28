@@ -42,18 +42,15 @@ def pandoc_markdown_to_docx(
 ) -> bytes:
     """Convert markdown to DOCX via pandoc.
 
-    The DOCX is built from the markdown text alone: images are replaced by their
-    alt text, and raw blocks and LaTeX commands are not interpreted. Media in the
-    result can only come from the template. pandoc runs in sandbox mode, so it
-    reads no file other than the ones this function passes to it.
-
-    Needs a pandoc build that carries its data files in the binary, such as the
+    Images become their alt text; raw blocks and LaTeX commands are not
+    interpreted. Needs a pandoc build with bundled data files, such as the
     official release.
 
     Args:
         source: Markdown content as string.
         template: Optional reference document for styles. Can be:
-            - None: use pandoc defaults
+            - None: pandoc's built-in defaults; a reference.docx in pandoc's
+              user data directory is not used
             - Path or str: path to .docx template file
             - bytes: template content in memory (written to temp file)
 
