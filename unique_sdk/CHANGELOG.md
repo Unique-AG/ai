@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.3](https://github.com/Unique-AG/ai/compare/unique-sdk-v2026.52.2...unique-sdk-v2026.52.3) (2026-12-29)
+
+
+### Features
+
+* **cli:** list several folder levels with ls --depth [UN-32275] ([#2989](https://github.com/Unique-AG/ai/issues/2989)) ([3bfe9f6](https://github.com/Unique-AG/ai/commit/3bfe9f6db1278508217de09a85eea721ccb51146))
+
 ## [2026.52.2](https://github.com/Unique-AG/ai/compare/unique-sdk-v2026.52.1...unique-sdk-v2026.52.2) (2026-12-28)
 
 

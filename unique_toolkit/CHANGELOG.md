@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026.52.3](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.52.2...unique-toolkit-v2026.52.3) (2026-12-29)
+
+
+### Features
+
+* **toolkit:** keep the permission of an MCP tool on the chat event [UN-31830] ([#2995](https://github.com/Unique-AG/ai/issues/2995)) ([f587cb0](https://github.com/Unique-AG/ai/commit/f587cb051b9b5a132e13d3e658894baf10392750))
+
 ## [2026.52.2](https://github.com/Unique-AG/ai/compare/unique-toolkit-v2026.52.1...unique-toolkit-v2026.52.2) (2026-12-28)
 
 
