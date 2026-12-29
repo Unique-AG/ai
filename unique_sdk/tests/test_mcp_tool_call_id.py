@@ -184,6 +184,23 @@ def test_call_tool__sends_callers_id_only_as_header__when_given(
 
 
 @pytest.mark.ai
+@both_variants
+@pytest.mark.parametrize("tool_call_id", ["", "has space", "a\n", "x" * 129])
+def test_call_tool__rejects_unusable_id__before_sending(
+    server: RecordingServer, call: Callable[..., None], tool_call_id: str
+) -> None:
+    """
+    Purpose: Verify an id in another format raises instead of being sent.
+    Why this matters: A caller that repeats a call must notice its id is unusable.
+    Setup summary: Pass an unusable id, assert the error and that nothing was sent.
+    """
+    # Act / Assert
+    with pytest.raises(ValueError, match="tool_call_id"):
+        call(tool_call_id=tool_call_id)
+    assert server.received == []
+
+
+@pytest.mark.ai
 def test_other_endpoints__send_no_tool_call_id(server: RecordingServer) -> None:
     """
     Purpose: Verify only tool calls carry the id.
