@@ -1,3 +1,5 @@
+import re
+import uuid
 from typing import (
     Any,
     Literal,
@@ -11,6 +13,19 @@ from typing_extensions import NotRequired
 from unique_sdk._api_resource import APIResource
 from unique_sdk._request_options import RequestOptions
 from unique_sdk._util import classproperty
+
+_TOOL_CALL_ID_HEADER = "x-tool-call-id"
+_TOOL_CALL_ID_PATTERN = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+
+
+def _tool_call_id_header(tool_call_id: str | None) -> dict[str, str]:
+    if tool_call_id is None:
+        tool_call_id = uuid.uuid4().hex
+    elif not _TOOL_CALL_ID_PATTERN.fullmatch(tool_call_id):
+        raise ValueError(
+            "tool_call_id must be 1 to 128 characters from A-Z a-z 0-9 _ . : -"
+        )
+    return {_TOOL_CALL_ID_HEADER: tool_call_id}
 
 
 class CallToolTextResourceDto(TypedDict):
@@ -99,6 +114,8 @@ class MCP(APIResource["MCP"]):
         cls,
         user_id: str,
         company_id: str,
+        *,
+        tool_call_id: str | None = None,
         **params: Unpack["MCP.CallToolParams"],
     ) -> "MCP":
         """
@@ -107,10 +124,17 @@ class MCP(APIResource["MCP"]):
         Args:
             user_id: The ID of the user making the request
             company_id: The ID of the company
+            tool_call_id: Identifies this call and stays the same when the
+                request is retried. Generated for each call when omitted. Pass
+                your own only to repeat a call yourself: 1 to 128 characters
+                from ``A-Z a-z 0-9 _ . : -``.
             **params: Tool parameters including name and arguments
 
         Returns:
             MCP: The response from the MCP tool call
+
+        Raises:
+            ValueError: If ``tool_call_id`` has another format.
         """
         return cast(
             "MCP",
@@ -120,6 +144,7 @@ class MCP(APIResource["MCP"]):
                 user_id,
                 company_id,
                 params=params,
+                supplied_headers=_tool_call_id_header(tool_call_id),
             ),
         )
 
@@ -128,6 +153,8 @@ class MCP(APIResource["MCP"]):
         cls,
         user_id: str,
         company_id: str,
+        *,
+        tool_call_id: str | None = None,
         **params: Unpack["MCP.CallToolParams"],
     ) -> "MCP":
         """
@@ -136,10 +163,17 @@ class MCP(APIResource["MCP"]):
         Args:
             user_id: The ID of the user making the request
             company_id: The ID of the company
+            tool_call_id: Identifies this call and stays the same when the
+                request is retried. Generated for each call when omitted. Pass
+                your own only to repeat a call yourself: 1 to 128 characters
+                from ``A-Z a-z 0-9 _ . : -``.
             **params: Tool parameters including name and arguments
 
         Returns:
             MCP: The response from the MCP tool call
+
+        Raises:
+            ValueError: If ``tool_call_id`` has another format.
         """
         return cast(
             "MCP",
@@ -149,6 +183,7 @@ class MCP(APIResource["MCP"]):
                 user_id,
                 company_id,
                 params=params,
+                supplied_headers=_tool_call_id_header(tool_call_id),
             ),
         )
 

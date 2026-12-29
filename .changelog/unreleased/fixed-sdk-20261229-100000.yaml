@@ -1,0 +1,7 @@
+component: SDK
+kind: Fixed
+body: '`MCP.call_tool` and `MCP.call_tool_async` send one `x-tool-call-id` header per call, and it stays the same when the SDK retries the request, so a retry can be told apart from a new call. Pass `tool_call_id` to use your own id when you repeat a call yourself.'
+time: 2026-12-29T10:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32519
