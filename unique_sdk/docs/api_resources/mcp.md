@@ -18,6 +18,7 @@ Use `unique_sdk.MCP` when you want to trigger one tool call from an assistant co
     - `messageId` (str, required) - Message ID associated with the tool call
     - `chatId` (str, required) - Chat ID associated with the tool call
     - `arguments` (dict[str, Any], required) - Tool arguments payload
+    - `tool_call_id` (str, optional) - Identifies this call and stays the same when the SDK retries the request. Generated for each call when omitted. Pass your own only when you repeat a call yourself: 1 to 128 characters from `A-Z a-z 0-9 _ . : -`
 
     **Returns:**
 

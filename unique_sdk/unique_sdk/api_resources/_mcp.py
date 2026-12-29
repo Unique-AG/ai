@@ -1,3 +1,4 @@
+import uuid
 from typing import (
     Any,
     Literal,
@@ -11,6 +12,8 @@ from typing_extensions import NotRequired
 from unique_sdk._api_resource import APIResource
 from unique_sdk._request_options import RequestOptions
 from unique_sdk._util import classproperty
+
+_TOOL_CALL_ID_HEADER = "x-tool-call-id"
 
 
 class CallToolTextResourceDto(TypedDict):
@@ -99,6 +102,8 @@ class MCP(APIResource["MCP"]):
         cls,
         user_id: str,
         company_id: str,
+        *,
+        tool_call_id: str | None = None,
         **params: Unpack["MCP.CallToolParams"],
     ) -> "MCP":
         """
@@ -107,6 +112,10 @@ class MCP(APIResource["MCP"]):
         Args:
             user_id: The ID of the user making the request
             company_id: The ID of the company
+            tool_call_id: Identifies this call and stays the same when the
+                request is retried. Generated for each call when omitted. Pass
+                your own only to repeat a call yourself: 1 to 128 characters
+                from ``A-Z a-z 0-9 _ . : -``.
             **params: Tool parameters including name and arguments
 
         Returns:
@@ -120,6 +129,9 @@ class MCP(APIResource["MCP"]):
                 user_id,
                 company_id,
                 params=params,
+                supplied_headers={
+                    _TOOL_CALL_ID_HEADER: tool_call_id or uuid.uuid4().hex
+                },
             ),
         )
 
@@ -128,6 +140,8 @@ class MCP(APIResource["MCP"]):
         cls,
         user_id: str,
         company_id: str,
+        *,
+        tool_call_id: str | None = None,
         **params: Unpack["MCP.CallToolParams"],
     ) -> "MCP":
         """
@@ -136,6 +150,10 @@ class MCP(APIResource["MCP"]):
         Args:
             user_id: The ID of the user making the request
             company_id: The ID of the company
+            tool_call_id: Identifies this call and stays the same when the
+                request is retried. Generated for each call when omitted. Pass
+                your own only to repeat a call yourself: 1 to 128 characters
+                from ``A-Z a-z 0-9 _ . : -``.
             **params: Tool parameters including name and arguments
 
         Returns:
@@ -149,6 +167,9 @@ class MCP(APIResource["MCP"]):
                 user_id,
                 company_id,
                 params=params,
+                supplied_headers={
+                    _TOOL_CALL_ID_HEADER: tool_call_id or uuid.uuid4().hex
+                },
             ),
         )
 
