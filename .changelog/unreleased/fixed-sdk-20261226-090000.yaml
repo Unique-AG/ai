@@ -1,0 +1,7 @@
+component: SDK
+kind: Fixed
+body: Slack sources of the MCP citation functions with `build_links` have a readable title. Mentions, channels, links and emoji no longer show as Slack codes such as `<@U123|Name>`.
+time: 2026-12-26T09:00:00.000000Z
+custom:
+    Audience: developer
+    Ticket: UN-32141
