@@ -947,6 +947,46 @@ class TestKnowledgeBaseServiceDownload:
         )
 
     @pytest.mark.ai
+    @pytest.mark.parametrize(
+        ("output_filename", "content_disposition"),
+        [
+            ("{victim}", ""),
+            ("../../victim.txt", ""),
+            ("..", ""),
+            (None, "attachment; filename*=UTF-8''..%2F..%2Fvictim.txt"),
+        ],
+    )
+    @patch("unique_toolkit.content.functions.request_content_by_id")
+    def test_download_content_to_file__raises__with_path_in_filename(
+        self,
+        mock_request: Mock,
+        output_filename: str | None,
+        content_disposition: str,
+        base_kb_service: KnowledgeBaseService,
+        tmp_path: Path,
+    ) -> None:
+        """A filename carrying a path must not write outside the output directory."""
+        victim = tmp_path / "victim.txt"
+        victim.write_text("original")
+        output_dir = tmp_path / "out"
+        output_dir.mkdir()
+        mock_request.return_value = Mock(
+            status_code=200,
+            content=b"overwritten",
+            headers={"Content-Disposition": content_disposition},
+        )
+
+        with pytest.raises(ValueError, match="directory components"):
+            base_kb_service.download_content_to_file(
+                content_id="cont_test123",
+                output_dir_path=output_dir,
+                output_filename=output_filename
+                and output_filename.format(victim=victim),
+            )
+
+        assert victim.read_text() == "original"
+
+    @pytest.mark.ai
     @patch("unique_toolkit.services.knowledge_base.download_content_to_bytes")
     def test_download_content_to_bytes__returns_bytes__with_content_id(
         self,

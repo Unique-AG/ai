@@ -824,12 +824,12 @@ class TestContentServiceUnit:
         mock_get.return_value = mock_response
 
         result = self.service.download_content_to_file_by_id(
-            content_id="test_content_id", filename="custom_name.txt"
+            content_id="test_content_id", filename="report..final v2.pdf"
         )
 
         assert isinstance(result, Path)
         assert result.exists()
-        assert result.name == "custom_name.txt"
+        assert result.name == "report..final v2.pdf"
         assert result.read_bytes() == b"Test content"
 
         mock_get.assert_called_once_with(
