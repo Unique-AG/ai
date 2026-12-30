@@ -8,9 +8,6 @@ import httpx
 import pytest
 from google.genai.errors import APIError
 from openai.types.responses.response_failed_event import ResponseFailedEvent
-from unique_search_proxy_core.agent_engines.bing.grounding import (
-    BingGroundingConfiguration,
-)
 from unique_search_proxy_core.context import EntryPoint, RequestContext
 from unique_search_proxy_core.errors import (
     EmptySearchResultsError,
@@ -24,18 +21,17 @@ from unique_search_proxy_sdk.errors import UniqueSearchProxyClientError
 from unique_web_search import search_report
 from unique_web_search.search_report import SearchOutcome, SearchReport
 from unique_web_search.services.search_engine.base import SearchEngine
+from unique_web_search.services.search_engine.bing import BingSearch, BingSearchConfig
 from unique_web_search.services.search_engine.custom_api import (
     CustomAPI,
     CustomAPIConfig,
 )
 from unique_web_search.services.search_engine.google import GoogleSearch
-from unique_web_search.services.search_engine.utils.grounding.bing.runner import (
-    create_and_process_run,
-)
 
 pytestmark = pytest.mark.ai
 
 _BASE = "unique_web_search.services.search_engine.base"
+_BING = "unique_web_search.services.search_engine.bing"
 _GOOGLE = "unique_web_search.services.search_engine.google"
 
 
@@ -225,7 +221,7 @@ async def test_google_swallows_the_failure__report_keeps_the_outcome(
     assert _outcomes(reporter) == [outcome]
 
 
-async def test_failed_bing_run__is_reported_and_still_returns_an_empty_answer(
+async def test_failed_bing_run__direct_route__is_a_server_error(
     mocker: Any, reporter: Mock
 ) -> None:
     async def events():
@@ -233,28 +229,38 @@ async def test_failed_bing_run__is_reported_and_still_returns_an_empty_answer(
 
     stream = MagicMock()
     stream.__aiter__.side_effect = events
+    mocker.patch(f"{_BING}.get_project_client", return_value=MagicMock())
     mocker.patch(
         "unique_web_search.services.search_engine.utils.grounding.bing.runner.get_openai_client",
         return_value=Mock(responses=Mock(create=AsyncMock(return_value=stream))),
     )
-    answers = []
+    engine = BingSearch(BingSearchConfig(), request_context=_context())
 
-    class _BingEngine(_Engine):
-        async def _legacy_search(self, query, params):
-            answers.append(
-                await create_and_process_run(
-                    Mock(),
-                    query=query,
-                    grounding=BingGroundingConfiguration(fetch_size=5),
-                    generation_instructions="",
-                )
-            )
-            return []
+    assert await engine.search("news") == []
 
-    assert await _BingEngine().search("news") == []
-
-    assert answers == [("", [])]
     assert _outcomes(reporter) == [SearchOutcome.SERVER_ERROR]
+
+
+@pytest.mark.parametrize(
+    ("answer", "outcome"),
+    [
+        ("", SearchOutcome.SERVER_ERROR),
+        ("I found no sources.", SearchOutcome.SUCCESS),
+    ],
+)
+async def test_bing_without_results__proxy_route__fails_only_without_text(
+    mocker: Any, reporter: Mock, answer: str, outcome: SearchOutcome
+) -> None:
+    mocker.patch(f"{_BASE}.search_proxy_client_enabled", True)
+    client = AsyncMock()
+    client.agent_search.search.return_value = Mock(answer=answer, citations=[])
+    open_client = mocker.patch(f"{_BASE}.open_search_proxy_client")
+    open_client.return_value.__aenter__.return_value = client
+    engine = BingSearch(BingSearchConfig(), request_context=_context())
+
+    assert await engine.search("news") == []
+
+    assert _outcomes(reporter) == [outcome]
 
 
 async def test_custom_api_client_error__uses_the_response_status(

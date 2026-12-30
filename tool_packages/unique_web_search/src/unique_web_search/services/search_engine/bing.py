@@ -13,6 +13,7 @@ from unique_search_proxy_core.context import LOCAL_REQUEST_CONTEXT, RequestConte
 from unique_search_proxy_core.param_policy.exposed_params import ExposedParams
 from unique_search_proxy_core.schema import AnswerSpanCitation
 
+from unique_web_search import search_report
 from unique_web_search.metrics import (
     grounding_dropped_citations,
     grounding_dropped_lines,
@@ -32,6 +33,9 @@ from unique_web_search.services.search_engine.utils.grounding.bing import (
     credentials_are_valid,
     get_credentials,
     get_project_client,
+)
+from unique_web_search.services.search_engine.utils.grounding.bing.citation_parsing import (
+    GroundingParseFailureReason,
 )
 
 
@@ -133,4 +137,7 @@ class BingSearch(SearchEngine[BingSearchConfig]):
             grounding_parse_failures.labels(
                 engine=engine, reason=parsed.failure.value
             ).inc()
+        if parsed.failure is GroundingParseFailureReason.NO_TEXT:
+            # A failed run comes back as an empty answer, on the proxy route too.
+            search_report.note_swallowed_error(RuntimeError("Bing gave no answer"))
         return parsed.results
