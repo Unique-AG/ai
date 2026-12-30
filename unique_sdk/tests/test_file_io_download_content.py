@@ -78,7 +78,8 @@ class TestDownloadContentTargetPath:
                 companyId="company-1",
                 userId="user-1",
                 content_id="cont_test",
-                filename="ignored.pdf",
+                # Not a plain name on purpose: uqadm passes the raw remote key.
+                filename="folder/../ignored.pdf",
                 target_path=target,
             )
 

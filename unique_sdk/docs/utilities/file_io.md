@@ -85,7 +85,7 @@ The File I/O utilities simplify:
     - `companyId` (required) - Company ID
     - `userId` (required) - User ID
     - `content_id` (required) - Content ID to download
-    - `filename` (required) - Filename used when falling back to the auto-generated `/tmp` directory; ignored when `target_path` is set
+    - `filename` (required) - Plain file name (no directory parts) used inside the auto-generated `/tmp` directory; ignored when `target_path` is set
     - `chat_id` (optional) - Chat ID if file is in a chat
     - `target_path` (optional) - `str | Path` destination; parent directories are created on demand. When omitted, the bytes land in `/tmp/<rand>/<filename>` (legacy behaviour)
 
@@ -95,6 +95,7 @@ The File I/O utilities simplify:
 
     **Raises:**
 
+    - `ValueError` if `target_path` is omitted and `filename` is not a plain file name (for example `../report.pdf` or an absolute path).
     - `Exception` if the HTTP response is non-200. The destination is only created after a successful response, so a 404/5xx never leaves a half-written file behind when `target_path` is supplied.
 
     **Example:**

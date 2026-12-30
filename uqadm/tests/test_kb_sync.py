@@ -775,3 +775,79 @@ def test_validation_error_on_lookup_is_not_treated_as_missing(
     folder.create_paths.assert_not_called()
     upload.assert_not_called()
     assert "new: a.txt" not in capsys.readouterr().out
+
+
+@pytest.mark.ai
+@patch("uqadm.kb.sync.upload_file")
+@patch("uqadm.kb.sync.Content")
+@patch("uqadm.kb.sync.Folder")
+def test_symlinks_leaving_the_source_are_not_synced(
+    folder: MagicMock,
+    content: MagicMock,
+    upload: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "key.txt").write_text("secret", encoding="utf-8")
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "ok.txt").write_text("ok", encoding="utf-8")
+    (source / "leak.txt").symlink_to(outside / "key.txt")
+    (source / "leakdir").symlink_to(outside, target_is_directory=True)
+    folder.resolve_scope_id_from_folder_path.return_value = "scope1"
+    content.get_infos.return_value = _no_remote()
+
+    with pytest.raises(SystemExit) as exit_info:
+        cmd_sync(
+            _cfg(),
+            local_dir=source,
+            folder_path="/X",
+            scope_id=None,
+            recursive=True,
+            dry_run=False,
+        )
+
+    assert exit_info.value.code == 1
+    assert [c.args[3] for c in upload.call_args_list] == ["ok.txt"]
+    # The linked directory must not be mirrored as a remote folder either.
+    assert [
+        c.kwargs["folder_path"]
+        for c in folder.resolve_scope_id_from_folder_path.call_args_list
+    ] == ["/X"]
+    captured = capsys.readouterr()
+    assert "failed: leak.txt:" in captured.err
+    assert "failed: leakdir/key.txt:" in captured.err
+    assert "1 new, 0 replaced, 2 failed" in captured.out
+
+
+@pytest.mark.ai
+@patch("uqadm.kb.sync.upload_file")
+@patch("uqadm.kb.sync.Content")
+@patch("uqadm.kb.sync.Folder")
+def test_symlinks_staying_inside_a_symlinked_source_are_synced(
+    folder: MagicMock,
+    content: MagicMock,
+    upload: MagicMock,
+    tmp_path: Path,
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "a.txt").write_text("a", encoding="utf-8")
+    (real / "alias.txt").symlink_to(real / "a.txt")
+    source = tmp_path / "source"
+    source.symlink_to(real, target_is_directory=True)
+    folder.resolve_scope_id_from_folder_path.return_value = "scope1"
+    content.get_infos.return_value = _no_remote()
+
+    cmd_sync(
+        _cfg(),
+        local_dir=source,
+        folder_path="/X",
+        scope_id=None,
+        recursive=True,
+        dry_run=False,
+    )
+
+    assert [c.args[3] for c in upload.call_args_list] == ["a.txt", "alias.txt"]

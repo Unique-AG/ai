@@ -584,6 +584,9 @@ destructive mirror**: files that exist in the upstream KB scope but are missing
 locally are **left untouched — `kb sync` never deletes remote files**. Requires
 exactly one of ``--folder-path`` or ``--scope-id``. Without ``--recursive`` only
 top-level files are synced; with it, subdirectories are recreated as child folders.
+Symlinks are followed only while they stay inside the local folder; a file that
+resolves outside it is reported as failed, is not uploaded, and the command exits
+non-zero.
 
 By default, replaced files **archive prior blobs** (restorable via
 ``unique-cli versions`` / ``restore-version``). Content ids are unchanged on
