@@ -1,0 +1,10 @@
+component: Web Search
+kind: Added
+body: >-
+  Host apps can register a reporter with `set_search_reporter` to receive one
+  usage report per web search query made in Unique AI chats and in Deep Research
+  with the Unique engine. Nothing is reported until a reporter is registered.
+time: 2026-12-30T11:00:00.000000+01:00
+custom:
+    Audience: developer
+    Ticket: UN-32560

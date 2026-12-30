@@ -551,6 +551,7 @@ class DeepResearchTool(Tool[DeepResearchToolConfig]):
                     company_id=self.company_id,
                     user_id=self.user_id,
                     chat_id=self.chat_id,
+                    assistant_id=self.event.payload.assistant_id,
                     user_metadata=self.event.payload.user_metadata or {},
                     entry_point=EntryPoint.DEEP_RESEARCH,
                 ),

@@ -17,7 +17,7 @@ from unique_search_proxy_core.param_policy.exposable_param import (
 from unique_search_proxy_core.param_policy.exposed_params import ExposedParams
 from unique_search_proxy_core.search_engines.base import SearchEngineType
 
-from unique_web_search import activity_record
+from unique_web_search import activity_record, search_report
 from unique_web_search.services.httpx_logging import hide_httpx_request_logs
 from unique_web_search.services.proxy.bridge import (
     open_search_proxy_client,
@@ -149,12 +149,15 @@ class SearchEngine(ABC, Generic[SearchEngineConfig]):
             endpoint = (
                 env_settings.search_proxy_base_url if via_proxy else self.endpoint
             )
-            with activity_record.search_request(
-                query,
-                params=params,
-                via_search_proxy=via_proxy,
-                endpoint=endpoint,
-                destination=self.endpoint if via_proxy else None,
+            with (
+                search_report.report_search(self._request_context),
+                activity_record.search_request(
+                    query,
+                    params=params,
+                    via_search_proxy=via_proxy,
+                    endpoint=endpoint,
+                    destination=self.endpoint if via_proxy else None,
+                ),
             ):
                 if proxy_engine is not None:
                     return await self._proxy_search(query, params, proxy_engine)

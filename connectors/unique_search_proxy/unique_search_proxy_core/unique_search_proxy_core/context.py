@@ -57,6 +57,8 @@ class RequestContext(BaseModel):
     caller: str = "unknown"
     # Reserved for analytics; optional until callers send it.
     message_id: str | None = None
+    # Space of the search; used in-process for usage reports, never sent as a header.
+    assistant_id: str | None = None
     user_metadata: dict[str, Any] = Field(default_factory=dict)
 
     @property

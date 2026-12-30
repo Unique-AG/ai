@@ -11,7 +11,7 @@ from unique_search_proxy_core.param_policy.exposed_params import ExposedParams
 from unique_search_proxy_core.search_engines.base import SearchEngineType
 from unique_search_proxy_core.search_engines.google.schema import GoogleConfig
 
-from unique_web_search import activity_record
+from unique_web_search import activity_record, search_report
 from unique_web_search.client_settings import get_google_search_settings
 from unique_web_search.services.client.http_client import client_for
 from unique_web_search.services.search_engine.base import SearchEngine, SearchEngineMode
@@ -73,6 +73,9 @@ class GoogleSearch(SearchEngine[GoogleConfig]):
         except Exception as e:
             # A transport error never got a response; a later parse error already noted one.
             activity_record.note_no_response()
+            # Google leaves out "items" when nothing matches; that is not a failure.
+            if not (isinstance(e, KeyError) and e.args == ("items",)):
+                search_report.note_swallowed_error(e)
             _LOGGER.exception(f"Failed to extract URLs from search response: {e}")
             search_results = []
 
@@ -96,6 +99,7 @@ class GoogleSearch(SearchEngine[GoogleConfig]):
         client = await client_for(self._request_context)
         response = await client.get(**request_params)
         activity_record.note_response_received()
+        search_report.note_status_code(response.status_code)
         return response
 
     def _validate_url(self, url: str) -> bool:

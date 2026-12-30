@@ -94,6 +94,7 @@ class WebSearchTool(Tool[WebSearchConfig]):
             company_id=self.event.company_id,
             user_id=self.event.user_id,
             chat_id=self.event.payload.chat_id,
+            assistant_id=self.event.payload.assistant_id,
             user_metadata=self.event.payload.user_metadata or {},
             entry_point=EntryPoint.CHAT_TOOL,
         )

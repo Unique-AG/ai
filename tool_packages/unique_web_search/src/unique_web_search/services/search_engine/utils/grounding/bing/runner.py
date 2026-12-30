@@ -14,6 +14,7 @@ from azure.ai.projects.models import (
 from openai.types.responses import ResponseStreamEvent
 from openai.types.responses.response import Response
 from openai.types.responses.response_completed_event import ResponseCompletedEvent
+from openai.types.responses.response_failed_event import ResponseFailedEvent
 from openai.types.responses.response_output_message import ResponseOutputMessage
 from openai.types.responses.response_output_text import (
     AnnotationURLCitation,
@@ -26,6 +27,7 @@ from unique_search_proxy_core.agent_engines.bing.grounding import (
 )
 from unique_search_proxy_core.schema import AnswerSpanCitation
 
+from unique_web_search import search_report
 from unique_web_search.invocation_stats import collector
 from unique_web_search.services.search_engine.utils.grounding.bing.client import (
     get_openai_client,
@@ -276,6 +278,8 @@ async def _run_responses_agent(
                     usage=event.response.usage,
                     source="web_search.grounding.bing",
                 )
+            elif isinstance(event, ResponseFailedEvent):
+                search_report.note_swallowed_error(RuntimeError("Bing run failed"))
 
     answer = completed_answer if completed_answer is not None else "".join(answer_parts)
     return answer, citations
