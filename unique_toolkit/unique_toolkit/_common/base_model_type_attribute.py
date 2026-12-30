@@ -8,6 +8,7 @@ This is useful for:
 """
 
 import json
+import warnings
 from enum import StrEnum
 from typing import Annotated, Any, TypeVar, Union, get_args, get_origin
 
@@ -18,6 +19,13 @@ from pydantic import (
     BeforeValidator,
     Field,
     create_model,
+)
+
+warnings.warn(
+    "unique_toolkit._common.base_model_type_attribute is deprecated and will be "
+    "removed in unique_toolkit 2027.06.",
+    DeprecationWarning,
+    stacklevel=2,
 )
 
 
@@ -123,6 +131,23 @@ def create_pydantic_model_from_parameter_list(
     return create_model(title, **fields)
 
 
+def _assert_safe_ref_names(node: Any, root_title: Any) -> None:
+    """Jambo turns ref target names into ForwardRef strings that pydantic evals."""
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and (ref == "#" or ref.startswith("#/$defs/")):
+            name = root_title if ref == "#" else ref.rsplit("/", 1)[-1]
+            if not (isinstance(name, str) and name.isidentifier()):
+                raise ValueError(
+                    f"Unsafe name {name!r} for $ref {ref!r}: must be a valid identifier"
+                )
+        for child in node.values():
+            _assert_safe_ref_names(child, root_title)
+    elif isinstance(node, list):
+        for child in node:
+            _assert_safe_ref_names(child, root_title)
+
+
 def convert_to_base_model_type(
     value: type[BaseModel] | str | list[Parameter] | None,
 ) -> type[BaseModel]:
@@ -142,7 +167,9 @@ def convert_to_base_model_type(
 
     converter = SchemaConverter()
     if isinstance(value, str):
-        return converter.build(JSONSchema(**json.loads(value)))
+        schema = JSONSchema(**json.loads(value))
+        _assert_safe_ref_names(schema, schema.get("title"))
+        return converter.build(schema)
 
     raise ValueError(f"Invalid value: {value}")
 
