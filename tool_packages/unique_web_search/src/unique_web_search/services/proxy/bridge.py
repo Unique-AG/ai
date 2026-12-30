@@ -11,7 +11,7 @@ from unique_search_proxy_core.context import (
 )
 from unique_search_proxy_sdk import UniqueSearchProxyClient
 
-from unique_web_search import activity_record
+from unique_web_search import activity_record, search_report
 from unique_web_search.settings import env_settings
 
 SERVICE_ID = "assistants-core"
@@ -19,8 +19,9 @@ SERVICE_ID = "assistants-core"
 search_proxy_client_enabled = env_settings.search_proxy_base_url is not None
 
 
-async def _note_response(_: httpx.Response) -> None:
+async def _note_response(response: httpx.Response) -> None:
     activity_record.note_response_received()
+    search_report.note_status_code(response.status_code)
 
 
 @asynccontextmanager

@@ -1141,6 +1141,7 @@ class TestWebSearchToolRequestContext:
         event.company_id = "test-company"
         event.user_id = "test-user"
         event.payload.chat_id = "test-chat"
+        event.payload.assistant_id = "test-assistant"
         event.payload.user_metadata = user_metadata
 
         mocker.patch("unique_web_search.service.get_search_engine_service")
@@ -1172,6 +1173,7 @@ class TestWebSearchToolRequestContext:
         assert tool.request_context.company_id == "test-company"
         assert tool.request_context.user_id == "test-user"
         assert tool.request_context.chat_id == "test-chat"
+        assert tool.request_context.assistant_id == "test-assistant"
 
     @pytest.mark.ai
     def test_defaults_to_empty_dict_when_payload_has_no_user_metadata(
