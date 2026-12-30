@@ -16,6 +16,8 @@ from unique_search_proxy_core.errors import EmptySearchResultsError
 _LOGGER = logging.getLogger(__name__)
 
 # Flows that are counted here. Any other entry point is counted elsewhere or not at all.
+# CHAT_TOOL is the WebSearch tool in any space, whatever started the run
+# (chat UI, API message, scheduled task or benchmark).
 _ENTRY_POINT_PATHS = {
     EntryPoint.CHAT_TOOL: "/web-search/unique-ai",
     EntryPoint.DEEP_RESEARCH: "/web-search/deep-research/unique",
