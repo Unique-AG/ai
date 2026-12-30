@@ -25,6 +25,8 @@ _ENTRY_POINT_PATHS = {
 
 
 class SearchOutcome(StrEnum):
+    """How a query ended, by the same rule as unique-api: 422 is a ``SERVER_ERROR``."""
+
     SUCCESS = "SUCCESS"
     CLIENT_ERROR = "CLIENT_ERROR"
     SERVER_ERROR = "SERVER_ERROR"
@@ -32,6 +34,8 @@ class SearchOutcome(StrEnum):
 
 @dataclass(frozen=True)
 class SearchReport:
+    """What the host app gets for one query: who, which flow and how it ended, no query text."""
+
     company_id: str
     user_id: str
     assistant_id: str | None
@@ -56,6 +60,8 @@ def set_search_reporter(reporter: SearchReporter | None) -> None:
 
 @dataclass
 class _Request:
+    """What is known so far about one running query, used to work out its outcome."""
+
     status_code: int | None = None
     error: BaseException | None = None
 
