@@ -14,8 +14,8 @@ out/
 .env.development.local
 .env.test.local
 .env.production.local
-.access-token.txt
-.msal-cache.json
+.access-token.txt*
+.msal-cache.json*
 .cache-id
 
 # Logs

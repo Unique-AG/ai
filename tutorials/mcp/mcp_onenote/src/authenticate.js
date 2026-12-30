@@ -43,11 +43,16 @@ async function authenticate() {
     const response = await pca.acquireTokenByDeviceCode(deviceCodeRequest);
     
     // Save access token
-    fs.writeFileSync(tokenFilePath, JSON.stringify({ token: response.accessToken }));
+    // Rename into place: readers never see a missing file, and `mode` always applies
+    const tokenTmpPath = `${tokenFilePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tokenTmpPath, JSON.stringify({ token: response.accessToken }), { mode: 0o600 });
+    fs.renameSync(tokenTmpPath, tokenFilePath);
     
     // Save the cache (includes refresh token)
     const cache = pca.getTokenCache().serialize();
-    fs.writeFileSync(cacheFilePath, cache);
+    const cacheTmpPath = `${cacheFilePath}.${process.pid}.tmp`;
+    fs.writeFileSync(cacheTmpPath, cache, { mode: 0o600 });
+    fs.renameSync(cacheTmpPath, cacheFilePath);
     
     console.log('\nAuthentication successful!');
     console.log('Access token saved to:', tokenFilePath);

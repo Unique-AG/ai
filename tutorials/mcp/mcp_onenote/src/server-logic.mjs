@@ -56,7 +56,10 @@ function getMsalClient() {
 function saveCache() {
   if (pca) {
     const cacheData = pca.getTokenCache().serialize();
-    fs.writeFileSync(cacheFilePath, cacheData);
+    // Rename into place: readers never see a missing file, and `mode` always applies
+    const cacheTmpPath = `${cacheFilePath}.${process.pid}.tmp`;
+    fs.writeFileSync(cacheTmpPath, cacheData, { mode: 0o600 });
+    fs.renameSync(cacheTmpPath, cacheFilePath);
     return Buffer.from(cacheData).toString('base64');
   }
   return null;
